@@ -1,6 +1,79 @@
 # Changelog
 
-## [Unreleased]
+## v0.6.0 - 2026-11-29
+
+Coordinated family release: `v3` analysis, summary and baseline schemas, `gruff.hook.v2`, one scoring curve across all five ports, measured rule confidence, retired low-precision rules, and callable doc checks on by default.
+
+[`UPGRADING.md`](UPGRADING.md) has the migration for each break below, and how to pin `0.5.x` with your old config and baseline.
+
+### Breaking changes
+
+- **BREAKING: JSON moves to `gruff.analysis.v3` and `gruff.summary.v3`, with no `v2` writer** - Scores, paths and changed-region counts move to new keys, and Go-only data to the `go` extensions.
+- **BREAKING: Baselines move to `gruff.baseline.v3`, and finding identities change once** - Entries no longer depend on line numbers; migrate a 0.5 file with `gruff-go baseline --migrate-baseline <old> --out <new>`.
+- **BREAKING: Secret findings cannot be baselined** - Fix the credential or add a reason-bearing `sensitiveExclusions` entry.
+- **BREAKING: SARIF fingerprints re-key once** - Same-named declarations become separate alerts, and `sensitive-data.*` results carry no fingerprint.
+- **BREAKING: Every score changes under the family scoring curve** - Error weight drops from `30` to `12` and warning from `8` to `4`, so duplicating a codebase no longer lowers its grade; grade boundaries are unchanged.
+- **BREAKING: Composite scores have two decimals and are `null` when no Go file was evaluated** - Empty or unparseable targets used to report `100` / `A`.
+- **BREAKING: `score.pillars` lists every rule-backed pillar** - Each row has an `applicable` flag, so count finding-bearing pillars by `findings`.
+- **BREAKING: Rule confidence follows measured precision** - Eight rules change score weight and `--min-confidence` results: `complexity.cognitive` drops to `low`; `docs.exported-symbol-comment`, `docs.suppression-without-rationale` and `naming.identifier-quality` rise to `high`; `security.http-client-no-timeout`, `security.tls-insecure-config`, `test-quality.sleep-in-test` and `test-quality.tempdir-misuse` drop to `medium`.
+- **BREAKING: Exit gates move from a `minimumSeverity:` map to `failOn:`** - A 0.5 map exits `2`, `minimumSeverity` is now only a display floor, and `--min-severity` is refused until it returns in `0.7.0` as a display filter; run `gruff-go migrate-config`.
+- **BREAKING: `allowlists.secretPreviews` and `sensitiveData.previewAllowlist` are removed** - Either key exits `2`, including the empty list 0.5 `init` wrote; `gruff-go migrate-config` removes them.
+- **BREAKING: Configs without `schemaVersion` exit `2`** - Run `gruff-go init --force` to add it and keep your tuning.
+- **BREAKING: `summary` exits `0` unless gated** - Pass `--fail-on` or set `failOn.summary` (0.5 `init` configs already set it); `analyse` still gates at `advisory`.
+- **BREAKING: Agent hooks move to `gruff.hook.v2`** - The envelope adds required `run` and `suppressions` keys, and exits are strictly `0` clean, `1` for a finding gated by an explicit `--fail-on`, `--fail-on-new` or `--fail-on-diagnostics`, and `2` for a run failure.
+- **BREAKING: `list-rules` always shows built-in defaults, and its JSON renames `severity` to `defaultSeverity`** - The analysis report's embedded rule list keeps `severity`.
+- **BREAKING: Eight low-precision rules are removed** - `design.hotspot-file` (0/25), `maintainability.production-panic` (12/50), `security.sensitive-data-logging` (0/16), `security.sql-string-query` (1/9), `sensitive-data.high-entropy-string` (4/24, with its lockfile skip), `naming.negated-boolean`, `test-quality.no-failure-path` and `test-quality.skipped-test` scored below 50% on the 0.6.0 corpus (ADR-021). Configs naming them exit `2` until `gruff-go migrate-config` drops them, and composites may dip slightly because `design` has no rules left.
+- **BREAKING: Ten rules move to opt-in** - `dependency.go-mod-local-replace`, `security.insecure-random-secret`, `sensitive-data.aws-access-key`, `sensitive-data.connection-string`, `sensitive-data.gcp-service-account`, `sensitive-data.github-token`, `sensitive-data.google-api-key`, `complexity.cyclomatic` (23/40 upper-band), `security.open-redirect-candidate` and `security.request-body-without-limit` had small samples or below-floor precision (ADR-021). Enable any with `rules.<id>.enabled: true`; 0.5 `init` configs keep them on.
+- **BREAKING: Every `sensitive-data.*` rule defaults to `warning`** - Thirteen were `error`, so `--fail-on=error` no longer fails on default secret findings unless you set `severity: error`.
+- **BREAKING: Size and complexity findings below 1.5x their limit report as `advisory`** - `--fail-on=warning` and `--fail-on=error` ignore them; at 1.5x or above they keep their severity, `limitBand` says which, and baselines keep matching.
+- **BREAKING: Default discovery follows the family fallback policy** - `vendor`, `vendors`, `third_party`, `third-party`, `bower_components`, `dist` and `*.min.*` are skipped at any depth even when Git tracks them, and fallback skips defer to any governing `.gitignore`; name a file or pass `--include-ignored` to scan one.
+- **BREAKING: An empty `--changed-ranges=` exits `2`** - `analyse` and `hook` used to scan the whole tree instead.
+- **BREAKING: `sensitive-data.secret-pattern` skips Go raw strings** - Backtick literals usually hold docs, templates and samples; the other secret rules are unchanged.
+- **BREAKING: Methods on generic types report as `Type.Method`** - `(*Stack[T]).Push` becomes `Stack.Push`, a one-time identity change, and `docs.exported-symbol-comment` now checks exported generic methods. Reviews from the opt-in `naming.get-prefix` and `naming.receiver-consistency` come back as new after `--migrate-baseline`.
+- **BREAKING: The local dashboard returns `403` for non-loopback `Host` headers** - Pass `--allow-public` when serving behind another host.
+- **BREAKING: Targets from unrelated external projects exit `2`** - Scan each project separately.
+- **BREAKING: A rule configured under both its canonical ID and its legacy alias exits `2`** - Keep only the canonical ID.
+- **BREAKING: `--diff staged` exits `2` when staged files have unstaged edits** - Stage or stash those edits first.
+
+### Added
+
+- **Display filters** - `--show-rule`, `--hide-rule`, `--show-pillar` and `--hide-pillar` narrow `analyse` and `report` output without changing totals, scores or exit codes. The old `--include-rules`, `--exclude-rules`, `--include-pillars` and `--exclude-pillars` still work with a warning.
+- **`gruff-go migrate-config`** - Writes a 0.6 copy of a 0.5 config, adding `schemaVersion` and `failOn` and removing the preview keys and retired rules 0.6 refuses, and leaves the original untouched.
+- **`baseline --migrate-baseline`** - Carries identifiable 0.5 reviews into a new `v3` file and leaves the original untouched.
+- **Automatic root baseline** - `analyse` applies a root `gruff-baseline.json` (`--no-baseline` turns it off) and won't overwrite a 0.5 file there without `--force`.
+- **Callable doc checks, on by default** - `docs.missing-param-doc` and `docs.missing-return-doc` flag documented functions, methods and function-literal vars whose comment skips a parameter, return value or error case, even under 0.5 `init` configs; plain Go prose counts, and `rules.<id>.enabled: false` turns either off.
+- **`test-quality.duplicate-test-body`, on by default** - Flags four or more tests in one file that differ only in literals, even under 0.5 `init` configs; table-driven suites are skipped, and `rules.<id>.enabled: false` turns it off.
+- **`sensitiveExclusions`** - Suppresses one `sensitive-data.*` rule in one file with a required `reason`, and every report counts each entry under `suppressions`.
+- **Other tools' suppression comments** - Well-formed `#nosec` (`G101`, `G112`, `G204`, `G402` or bare), `//nolint` (`funlen`, `all`, `gosec` or bare) and `# zizmor: ignore[unpinned-uses|dangerous-triggers]` comments suppress matching findings in Go, YAML and dotenv files, counted as `inline` rows and SARIF `inSource` suppressions; prose and malformed directives never suppress.
+- **More machine metadata** - `score.evaluatedFiles`, `score.scoredPillars`, `falsePositiveShapes` in `list-rules` JSON, and `generated`/`source` baseline fields; release archives include `UPGRADING.md`.
+
+### Changed
+
+- **Security and secret rules skip test, fixture and example paths** - Every `security.*`, `dependency.go-mod-*` and `sensitive-data.*` rule skips `test`, `tests`, `__tests__`, `spec`, `testdata`, `fixtures` and `examples` paths and test-named files, counting each skip. **Trade-off:** real credentials or security mistakes committed there are no longer reported.
+- **Sample secrets stay quiet and `ASIA` tokens report** - Twenty published sample values (AWS example keys, the jwt.io token, the reCAPTCHA v2 test key and 14 test card numbers) and all-`X` masked AWS keys no longer warn, and `sensitive-data.aws-access-key` also flags `ASIA` session tokens.
+- **Complexity rules skip tests and flat dispatch** - `complexity.cyclomatic` and `complexity.cognitive` ignore `_test.go` files, count a `switch` or `select` as one decision, and stop penalising flat switch cases and early-exit guards.
+- **More code measured** - Size, complexity and callable-doc rules measure `var Mix = func(...)` declarations, and `size.function-length` counts a keyed literal argument as one line.
+- **Clearer score context** - Text output hints when ignore rules skip every target path, and `score.coverage.caveat` names any failing (`F`) pillar inside an `A` or `B` composite.
+- **Smaller rule refinements** - `docs.exported-symbol-comment` lists the missing doc elements, `dead-code.unused-private-{const,type,var}` suggest next steps, `naming.contextual-generic` counts code lines only, and `test-quality.empty-test` flags a test whose only statement is `t.Parallel()`.
+- **Steadier per-file scores and baselines** - `score.topOffenders` uses the project curve, symbol-less baseline entries keep matching as line counts grow, collisions show a `baseline` diagnostic, and budget-skipped Go files are counted separately.
+- **Scoped rule execution** - Explicit rule includes run only those rules, and an external single-file scan uses its enclosing project's config.
+- **Built with Go `1.27.4`** - Release binaries parse Go 1.27 generic methods instead of exiting `2` (source builds need Go 1.27 or newer), and the toolchain fixes `GO-2026-6809` (`crypto/x509`) and `GO-2026-6859` (`net/http` `MaxBytesReader` race, reachable in `dashboard`).
+
+### Fixed
+
+- **`sensitive-data.private-key`** - PEM headers in regex patterns and PEM normalization calls with empty replacements no longer warn; real key bodies still do.
+- **`dead-code.empty-block`** - Deliberate empty loops, channel drains, `select {}` and commented blocks stay quiet: 84 fewer corpus false positives.
+- **GitHub Actions and HTTP security rules** - `security.github-actions-secrets-in-pr` checks only `pull_request_target` workflows (38 → 2 corpus findings), and `security.open-redirect-candidate`, `security.request-body-without-limit` and the weak-key check skip more safe patterns.
+- **Test-quality rules** - `test-quality.helper-missing-t-helper` skips benchmarks, 30+ line `testXxx` bodies and `t.Run` closures, and `test-quality.sleep-in-test` skips `synctest`, test doubles and bounded polls.
+- **Path traversal and request taint** - In `security.archive-path-traversal`, bare `filepath.Clean` and discarded checks no longer count as containment while `filepath.IsLocal`, `filepath.Localize` and `os.OpenInRoot` do; `security.request-*` taint follows `range` loops and reassignments.
+- **Workflow YAML** - Actions rules parse indentless and flow-style YAML such as `on: {pull_request_target: ...}`, and ignore comments inside `on:`.
+- **Suppression rationale and unreachable code** - `docs.suppression-without-rationale` accepts prose and multi-line `/* ... */` rationales but still flags a bare `#nosec G101,G204`, and `dead-code.unreachable-code` skips a locally shadowed `panic`.
+- **Any launch directory** - Commands, config discovery and relative baseline paths resolve the same from any working directory, without leaking host paths.
+- **Baseline edge cases** - A method that starts warning can't take a reviewed method's ordinal, symbols containing `#` no longer abort, and SARIF `baselineState: "new"` marks only new findings.
+- **Changed-region diffs** - `--changed-scope=symbol` includes attached doc comments, pure deletions anchor correctly, Git-quoted diff paths decode, and truncated `--diff=-` hunks are rejected.
+- **Hooks fail closed** - Hook base exports ignore `.gitattributes` `export-ignore`, and hooks, including `--fail-on-new`, fail closed on invalid baselines or incomplete Git comparisons.
+- **Parse errors, SARIF URIs and discovery** - Go parser diagnostics redact quoted literals, SARIF URIs percent-encode special characters, and discovery skips walked symlinks and non-regular files.
+- **Config and JSON errors** - The YAML parser handles quoted keys, in-token `#` and apostrophes, `--format json` refusals emit valid `gruff.analysis.v3` envelopes, and `init --force` keeps the original config on error.
 
 ## v0.5.0 - 2026-08-16
 
