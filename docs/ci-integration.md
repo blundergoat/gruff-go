@@ -8,7 +8,7 @@ This page is a copy-paste cheat sheet for common runners and the recommended rol
 
 ## Recommended rollout pattern
 
-Adopting any new static analysis tool on a real codebase tends to trigger a baseline avalanche. `gruff-go` handles this with a three-step rollout:
+Adopting a static analysis tool on a real codebase usually buries the team in existing findings. `gruff-go` handles this with a three-step rollout:
 
 1. **First run** - generate a baseline of the current state. Don't fail the build.
 
@@ -108,7 +108,7 @@ The `--format github` output is one workflow command per finding, so each one sh
           category: gruff-go
 ```
 
-Code Scanning will track findings over time, surface them in the Security tab, and dedupe across runs using the `partialFingerprints.gruffFingerprint` value `gruff-go` emits.
+Code Scanning tracks findings over time, shows them in the Security tab, and matches them across runs by the `partialFingerprints.gruffFingerprint` value `gruff-go` emits. `sensitive-data.*` results carry no fingerprint, so Code Scanning tracks them by location.
 
 ### Archive the HTML report as an artefact
 
@@ -132,15 +132,15 @@ Reviewers can download the artefact and open it locally. The HTML report is self
 ```yaml
 # .gitlab-ci.yml
 gruff-go:
-  image: golang:1.25
+  image: golang:1.27
   stage: test
   script:
     - go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.6.0
-    - gruff-go analyse --baseline gruff-baseline.json --format sarif . > gruff-report.sarif
+    - gruff-go analyse --baseline gruff-baseline.json --format sarif --fail-on none . > gruff-report.sarif
   artifacts:
     when: always
     reports:
-      sast: gruff-report.sarif
+      sarif: gruff-report.sarif
     paths:
       - gruff-report.sarif
   rules:
@@ -148,7 +148,7 @@ gruff-go:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
 ```
 
-GitLab's SAST report consumer picks up SARIF directly. To scope MR pipelines to changed lines, add `--since $CI_MERGE_REQUEST_DIFF_BASE_SHA`.
+GitLab Ultimate ingests SARIF 2.1.0 through `reports: sarif` (generally available since GitLab 19.2). It ingests findings only when the job succeeds, so this job passes `--fail-on none`; gate in a separate job. To scope MR pipelines to changed lines, add `--since $CI_MERGE_REQUEST_DIFF_BASE_SHA`.
 
 ## CircleCI
 
@@ -159,7 +159,7 @@ version: 2.1
 jobs:
   gruff-go:
     docker:
-      - image: cimg/go:1.25
+      - image: cimg/go:1.27
     steps:
       - checkout
       - run:
@@ -183,7 +183,7 @@ jobs:
 pipeline {
     agent any
     tools {
-        go '1.25'
+        go '1.27'
     }
     stages {
         stage('gruff-go') {
@@ -224,13 +224,13 @@ repos:
 
 The one flag most CI configurations end up tuning:
 
-- `--fail-on` - the binary default is **per command**, not a single value: `advisory` for the gating command (`analyse`) and `none` for `summary` and the artifact generators (`report`, `dashboard`). A CI job that gates on `summary` passes `--fail-on` or sets `failOn.summary`. [`configuration.md`](configuration.md#failon) carries the authoritative table. `advisory` is the broadest gate: every finding can fail the run. `warning` narrows the gate to warning and error findings; `error` narrows it to error findings only; `none` disables finding-driven exit `1`. The four values (`advisory | warning | error | none`) live on `finding.FailThreshold`; the three severity-equivalent values reuse the vocabulary from [ADR-009](../.goat-flow/learning-loop/decisions/ADR-009-three-severity-model.md). `none` and the per-command defaults were added in v0.2.0 per [ADR-010](../.goat-flow/learning-loop/decisions/ADR-010-per-command-minimum-severity.md).
+- `--fail-on` - the binary default is **per command**, not a single value: `advisory` for the gating command (`analyse`) and `none` for `summary` and the artifact generators (`report`, `dashboard`). A CI job that gates on `summary` passes `--fail-on` or sets `failOn.summary`. [`configuration.md`](configuration.md#failon) carries the authoritative table. `advisory` is the broadest gate: every finding can fail the run. `warning` narrows the gate to warning and error findings; `error` narrows it to error findings only; `none` disables finding-driven exit `1`.
 
 Migrating from 0.5: `--min-severity` is refused in 0.6.0 and returns in 0.7.0 as a display filter. The config key [`minimumSeverity`](configuration.md#minimumseverity) already carries that display floor, and never changes an exit code.
 
 ### `--fail-on=error` is not a security gate
 
-With the built-in v0.6.0 registry, all 17 default-enabled `security.*` rules are below error: 15 advisory and 2 warning. An error-only gate therefore ignores every built-in `security.*` finding, including `security.shell-command` (`security.sql-string-query`, which this sentence named, was removed in 0.6.0). No default-enabled `sensitive-data.*` rule reaches error either: since 0.6.0 every one defaults to warning, so an error-only gate ignores every built-in secret finding too.
+With the built-in v0.6.0 registry, all 17 default-enabled `security.*` rules are below error: 15 advisory and 2 warning. An error-only gate therefore ignores every built-in `security.*` finding, including `security.shell-command`. No default-enabled `sensitive-data.*` rule reaches error either: since 0.6.0 every one defaults to warning, so an error-only gate ignores every built-in secret finding too.
 
 The below-error invariant is enforced in tests: `TestDefaultSecurityRulesStayBelowError` in `internal/rule/` reads the built-in registry and fails the build if any default-enabled `security.*` rule reaches `error`, citing this section in its failure message. Verify the live counts yourself with `gruff-go list-rules --no-config --format json` (`list-rules` always prints the built-in defaults; `--no-config` skips validating your local `.gruff-go.yaml`).
 

@@ -16,7 +16,7 @@ gruff exists to make AI-generated code something a human can trust. Its primary 
 - **Secure where the eye fails** — it catches the security classes human review reliably misses.
 - **Tested for real, not padded** — it forces high-signal tests and rejects low-signal test ceremony.
 
-The framing it encodes: *you are a coding agent, and a human who didn't write this code has to read, review, and trust it.* That is also why doc comments are required even on a private one-liner — not as ceremony, but because coding agents routinely produce code that superficially works while misunderstanding the requirement. Forcing the agent to state intent, usage, contract, and failure behaviour in prose gives the reviewer something to check the implementation against; a mismatch between the doc comment and the code is a signal the change needs a deeper look.
+The framing it encodes: *you are a coding agent, and a human who didn't write this code has to read, review, and trust it.* That is also why gruff can require doc comments even on a private one-liner (`docs.comment-rubric`) — not as ceremony, but because coding agents routinely produce code that superficially works while misunderstanding the requirement. Forcing the agent to state intent, usage, contract, and failure behaviour in prose gives the reviewer something to check the implementation against; a mismatch between the doc comment and the code is a signal the change needs a deeper look.
 
 gruff is heuristic static analysis, not a proof: it can create the artifact a reviewer checks (a doc comment, an assertion) but cannot verify that artifact is truthful. Run it beside `go vet`, `staticcheck`, `govulncheck`, tests, and human review — as the forcing function that makes that review tractable, not a replacement for it.
 
@@ -43,7 +43,7 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 - Git only for changed-region scans (`--diff-base`, `--since`, or `--diff`).
 - No runtime dependencies outside the Go standard library.
 
-The project-pinned install flow uses Go's `tool` directive, which needs Go `1.24` or newer. The binary itself requires Go `1.25+`, so that is the effective floor.
+gruff-go parses code with the Go it was built with. To scan code that declares generic methods, use a release binary or build with Go `1.27` or newer.
 
 ## Install
 
@@ -156,7 +156,7 @@ SARIF upload jobs can use:
 go tool gruff-go analyse --format sarif --fail-on error . > gruff-go.sarif
 ```
 
-For incremental rollout, generate a baseline first, commit it after review, then run with `--baseline gruff-baseline.json`. See [`docs/ci-integration.md`](https://github.com/blundergoat/gruff-go/blob/main/docs/ci-integration.md) for GitHub Actions and GitLab examples.
+For incremental rollout, generate a baseline first and commit it after review; `analyse` applies a root `gruff-baseline.json` automatically. See [`docs/ci-integration.md`](https://github.com/blundergoat/gruff-go/blob/main/docs/ci-integration.md) for GitHub Actions and GitLab examples.
 
 ## Configuration
 
@@ -167,7 +167,6 @@ schemaVersion: gruff-go.config.v0.1
 
 paths:
   ignore:
-    - "vendor/"
     - "internal/generated/"
 
 allowlists:
@@ -212,7 +211,7 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 
 See [`docs/rules.md`](https://github.com/blundergoat/gruff-go/blob/main/docs/rules.md) for rule IDs, severities, thresholds, and remediation guidance.
 
-`list-rules` reports the built-in catalogue: its default severities, enablement and thresholds, as every gruff port lists them. A project `.gruff-go.yaml` is still loaded and a broken one is refused with exit 2, but its overrides are not shown; they are in the file itself.
+`list-rules` always shows the built-in defaults (severities, enablement and thresholds), as every gruff port does. It still loads `.gruff-go.yaml` and exits `2` if that file is broken, but it doesn't show the file's overrides.
 
 ## Baselines And Changed-Code Scans
 
@@ -223,7 +222,7 @@ go tool gruff-go analyse --generate-baseline gruff-baseline.json .
 go tool gruff-go analyse --baseline gruff-baseline.json .
 ```
 
-Matching is count-aware and line-insensitive. `gruff.baseline.v3` records each reviewed finding under a 16-hex SHA-256 `identity` (tool language, rule ID, project-relative path, and symbol plus declaration ordinal or normalized message) and an occurrence `count`. Reviewed findings stay quiet after line or metric shifts, while extra duplicates past the recorded count report as new. Older `0.5` baselines fail closed until migrated with `gruff-go baseline --migrate-baseline`. The agent hook uses the same matcher for baseline and git-base new-only filtering.
+`analyse` also applies a root `gruff-baseline.json` without `--baseline`; pass `--no-baseline` to see every finding. Matching is count-aware and line-insensitive. `gruff.baseline.v3` records each reviewed finding under a 16-hex SHA-256 `identity` (tool language, rule ID, project-relative path, and symbol plus declaration ordinal or normalized message) and an occurrence `count`. Reviewed findings stay quiet after line or metric shifts, while extra duplicates past the recorded count report as new. Older `0.5` baselines fail closed until migrated with `gruff-go baseline --migrate-baseline`. The agent hook uses the same matcher for baseline and git-base new-only filtering.
 
 Changed-region scans use Git only when requested:
 
@@ -254,7 +253,7 @@ Default scans are local source inspections. `gruff-go` parses Go source and sele
 
 ## Stability Contract
 
-While gruff is pre-1.0, the CLI surface, rule IDs, finding fingerprints, baseline identity, and schemas named in this README are compatibility-sensitive within a patch series. Breaking changes to those surfaces land in a minor release and are called out in [`CHANGELOG.md`](CHANGELOG.md). Rule precision is calibrated by dogfooding this repository and by scanning a separate Go service corpus before release.
+While gruff is pre-1.0, the CLI surface, rule IDs, finding fingerprints, baseline identity, and schemas named in this README are compatibility-sensitive within a patch series. Breaking changes to those surfaces land in a minor release and are called out in [`CHANGELOG.md`](CHANGELOG.md). Rule precision is calibrated by dogfooding this repository and by judging findings on the 12-repository Go corpus behind the 0.6.0 precision measurement.
 
 ## How It Compares
 
@@ -269,12 +268,11 @@ While gruff is pre-1.0, the CLI surface, rule IDs, finding fingerprints, baselin
 ## Development
 
 ```bash
-go test ./...
-go vet ./...
-make check
+make check                        # gofmt, go vet, go test
+bash scripts/preflight-checks.sh  # full release gate
 ```
 
-`make check` is the release gate together with a dogfood scan that must return grade A with zero findings on this repository. Read [`CONTRIBUTING.md`](https://github.com/blundergoat/gruff-go/blob/main/CONTRIBUTING.md) for workflow and test conventions.
+`make check` is the edit-time floor. The release gate is `scripts/preflight-checks.sh`, which adds dependency and vulnerability audits, shell checks, docs drift checks, and a dogfood scan that must return grade A with zero findings on this repository. Read [`CONTRIBUTING.md`](https://github.com/blundergoat/gruff-go/blob/main/CONTRIBUTING.md) for workflow and test conventions.
 
 ## Documentation
 

@@ -47,8 +47,8 @@ sensitiveExclusions: []       # suppress one sensitive-data rule in one file, wi
 selection:
   rules: []           # if non-empty, only these rule IDs run (allowlist)
   excludeRules: []    # remove these rule IDs (denylist; layered on top of `rules`)
-  pillars: []         # if non-empty, only findings in these pillars run
-  excludePillars: []  # remove findings in these pillars
+  pillars: []         # if non-empty, only rules in these pillars run
+  excludePillars: []  # skip rules in these pillars
 
 rules:
   # Per-rule overrides. Every key is optional; only specified keys override defaults.
@@ -112,7 +112,7 @@ Through `0.5` this key carried the per-command exit gate as a map. That shape no
 Additional path prefixes or globs to skip during discovery. Built-in discovery exclusions follow four layers:
 
 - **Always blocked:** VCS internals (`.git/`, `.hg/`, `.svn/`). Neither explicit file operands nor `--include-ignored` bypass these or `paths.ignore`.
-- **Skipped at any depth (even under `.gitignore`):** third-party copies (`vendor`, `vendors`, `third_party`, `third-party`, `bower_components`, reason `dependency`), build output (`dist`, reason `build-output`), and minified files with `.min.` before the final extension such as `jquery.min.js` (reason `generated`).
+- **Skipped at any depth (even when Git tracks them):** third-party copies (`vendor`, `vendors`, `third_party`, `third-party`, `bower_components`, reason `dependency`), build output (`dist`, reason `build-output`), and minified files with `.min.` before the final extension such as `jquery.min.js` (reason `generated`).
 - **Fallback when no `.gitignore` governs the path:** `.fleet/`, `.idea/`, `.vscode/`, `build/`, `coverage/`, and `node_modules/`. Any `.gitignore` from the scan root to the file's parent takes ownership of these names. Committed control metadata (`.agents/`, `.claude/`, `.codex/`, `.github/`, `.goat-flow/`) remains scannable unless Git or `paths.ignore` excludes it.
 - **Generated Go files:** skipped when leading comments contain both `generated` and `DO NOT EDIT` (case-insensitive).
 
@@ -121,7 +121,6 @@ Explicit supported file operands and `--include-ignored` bypass Git, third-party
 ```yaml
 paths:
   ignore:
-    - "third_party/"
     - "internal/generated/"
     - "api/*_pb.go"
 ```
@@ -169,7 +168,6 @@ One built-in skip also hides findings and counts each skip in `suppressions`: ev
 sensitiveExclusions:
   - rule: sensitive-data.aws-access-key    # exactly one rule ID, sensitive-data pillar only
     path: internal/rule/testdata/aws.env   # exactly one project-relative path
-    symbol: Fixtures.AWSSample             # optional; narrows the scope further
     reason: Synthetic key used by the loader fixture; not a live credential.
 ```
 
@@ -241,7 +239,7 @@ The CLI flags `--show-rule`, `--hide-rule`, `--show-pillar`, and `--hide-pillar`
 Per-rule overrides. Every field is optional:
 
 - `enabled` - toggle a rule on or off. Most built-in rules are enabled by default; opt-in rules start disabled and can be enabled with `true`.
-- `threshold` - shorthand for rules with a single named threshold (most metric rules use `maxComplexity`, `maxLength`, `maxParameters`, etc.; see [`docs/rules.md`](rules.md) for each rule's threshold key).
+- `threshold` - shorthand for rules with a single named threshold (most metric rules use `maxComplexity`, `maxDepth`, `maxLines`, or `maxParameters`; see [`docs/rules.md`](rules.md) for each rule's threshold key).
 - `thresholds` - for rules with multiple thresholds, name them explicitly.
 - `severity` - one of `advisory`, `warning`, or `error`. The vocabulary collapsed from the previous five-bucket scale in v0.2.0 (ADR-009); old names (`critical`, `high`, `medium`, `low`, `info`, `notice`, `warn`) are rejected at load.
 - `options` - opaque per-rule map for rules with bespoke options.
@@ -331,7 +329,7 @@ Any of these failures emits a `config:` diagnostic and exits the scan with code 
 
 ## Backwards-compatible rule IDs
 
-`gruff-go` emits **dotted** rule IDs (`size.file-length`, `complexity.cyclomatic`). Older configs that use legacy hyphenated IDs (`size-file-length`) or `documentation.*` aliases are still accepted and canonicalised on load. New configs should use the dotted form.
+`gruff-go` emits **dotted** rule IDs (`size.file-length`, `complexity.cyclomatic`). Older configs that use legacy hyphenated IDs (`size-file-length`) or `documentation.*` aliases are still accepted and canonicalised on load, but listing one rule under both its dotted ID and a legacy alias exits `2`. New configs should use the dotted form.
 
 ## Where defaults live
 

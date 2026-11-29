@@ -12,7 +12,7 @@ gruff-go dashboard --project .
 # http://127.0.0.1:8765/
 ```
 
-The terminal prints the launch URL and a one-liner controls hint. The dashboard stays in the foreground until you press `Ctrl+C` (clean shutdown via SIGINT) or send `SIGTERM`.
+The terminal prints the launch URL and a one-line hint about the controls. The dashboard stays in the foreground until you press `Ctrl+C` (clean shutdown via SIGINT) or send `SIGTERM`.
 
 ## All flags
 
@@ -43,9 +43,10 @@ The dashboard is **local-only** by design:
 
 - The listener binds to `127.0.0.1` unless `--host` says otherwise.
 - If `--host` resolves to a non-loopback address, the server **refuses to start** without `--allow-public`. The refusal includes the host name in the error so it's obvious in scripts.
-- Unless `--allow-public` is set, the HTTP handler rejects requests with a non-loopback `Host` header (`403 Forbidden`) to block DNS-rebinding attacks, and sets `X-Frame-Options: SAMEORIGIN` plus `Content-Security-Policy: frame-ancestors 'self'`.
+- Unless `--allow-public` is set, the HTTP handler rejects requests with a non-loopback `Host` header (`403 Forbidden`) to block DNS-rebinding attacks.
+- Every response sets `X-Frame-Options: SAMEORIGIN` and `Content-Security-Policy: frame-ancestors 'self'`, so other origins cannot frame the dashboard.
 - When `--allow-public` is set with a non-loopback host, the server prints a `WARNING: binding dashboard to non-loopback host …` line at start-up.
-- The dashboard accepts only `GET` requests. `POST` returns `405 Method Not Allowed`; unknown paths return `404 Not Found`.
+- The dashboard accepts only `GET` requests. Any other method returns `405 Method Not Allowed`; unknown paths return `404 Not Found`.
 - Every query-string value (project root, paths, config path, baseline path, fail-on, scope, include-ignored, and interactive-report state) is HTML-escaped before it reaches the rendered shell or report. The same escaping path the static HTML reporter uses is reused here.
 - `/scan` runs the analyser **in-process** - there is no `exec`, no template substitution into a shell command, no eval. The "command" string shown in the controls panel is a human-readable rendering of what the analyser would be invoked with, not a string passed to a shell.
 - The iframe `postMessage` listener accepts events only from `window.location.origin`. Cross-origin or sandboxed iframes attempting to spoof scan-complete metadata are ignored.

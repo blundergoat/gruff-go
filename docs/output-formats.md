@@ -217,7 +217,7 @@ therefore retain the analysis values for the same run.
 
 ## `sarif`
 
-SARIF 2.1.0, compatible with [GitHub Code Scanning](https://docs.github.com/en/code-security/code-scanning), [GitLab SAST integration](https://docs.gitlab.com/ee/user/application_security/sast/), and any other SARIF consumer.
+SARIF 2.1.0, compatible with [GitHub Code Scanning](https://docs.github.com/en/code-security/code-scanning), [GitLab SARIF reports](https://docs.gitlab.com/user/application_security/detect/sarif/), and any other SARIF consumer.
 
 ```bash
 gruff-go analyse --format sarif . > gruff-go.sarif

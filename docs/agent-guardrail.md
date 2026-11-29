@@ -136,9 +136,11 @@ Treat every finding as requiring one explicit action before handoff:
 
 - **`--fail-on advisory` inside the agent loop.** The agent should clear
   everything; do not let it defer findings to the human reviewer.
-- **Keep `docs.comment-rubric`'s signal floor.** `minWordsBeyondSymbol` is what
-  stops the agent from satisfying the doc requirement with a comment that just
-  restates the symbol name. Lowering it turns documentation into ceremony.
+- **Enable `docs.comment-rubric`'s checks and set its signal floor.** The rule
+  is on by default, but its `require*` checks and `minWordsBeyondSymbol` are
+  off. A positive `minWordsBeyondSymbol` stops the agent from satisfying the doc
+  requirement with a comment that just restates the symbol name; without it,
+  documentation becomes ceremony.
 - **Gate on the diff, baseline the rest.** New code clears the full bar; legacy
   debt is tracked, not blocking.
 
