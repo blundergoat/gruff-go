@@ -18,6 +18,7 @@ import (
 //
 // Every supported diagnostic stage and command pairing must exit 2 at every threshold, and the clean file must always exit 0.
 // The finding fixture exits 1 only at advisory and the warning fixture at advisory or warning.
+// Returns no value.
 func TestDiagnosticExitContractAcrossStagesCommandsAndThresholds(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "clean/clean.go", "// Package clean is a clean fixture.\npackage clean\n")
@@ -92,6 +93,7 @@ func TestDiagnosticExitContractAcrossStagesCommandsAndThresholds(t *testing.T) {
 
 // TestDiagnosticExitContractRejectsInvalidCLIAndConfigInput checks exit 2 for an invalid --fail-on value or config file.
 // It covers analyse, summary and report; bad-config.yaml declares the unsupported schemaVersion gruff-go.config.v9.
+// Returns no value.
 func TestDiagnosticExitContractRejectsInvalidCLIAndConfigInput(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "clean.go", "// Package clean is a clean fixture.\npackage clean\n")
@@ -113,6 +115,7 @@ func TestDiagnosticExitContractRejectsInvalidCLIAndConfigInput(t *testing.T) {
 //
 // A path matched by paths.ignore, or a generated file skipped by default, must still be listed in the report's ignored paths.
 // A real parse failure must exit 2 with the config schema reported valid, so the 2 comes from analysis, not configuration.
+// Returns no value.
 func TestHookDiagnosticExitContractSeparatesAdvisorySkipsFromFailures(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore:\n    - \"ignored/**\"\n")
@@ -148,6 +151,7 @@ func diagnosticCommandArgs(command, threshold, path string, extra ...string) []s
 
 // assertDiagnosticCommandExit runs one literal table row through Main and prints both output streams when its exit code is not want.
 // args is the argument list passed to Main and want is the required exit code; any other code fails the test via t.Fatalf.
+// Returns no value.
 func assertDiagnosticCommandExit(t *testing.T, args []string, want int) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer

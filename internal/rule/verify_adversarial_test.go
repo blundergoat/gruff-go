@@ -49,6 +49,7 @@ func vTest(t *testing.T, body string) parser.Unit {
 //
 // Group A must flag reflect and FieldByName shapes, including aliased, dot-import, benchmark and testify variants.
 // Group B behaviour checks and unsupported shapes stay silent; closing subtests check package isolation and the finding's source-proof metadata.
+// Returns no value.
 func TestVerifyStaticFactAdversarial(t *testing.T) {
 	prod := vProd(t)
 

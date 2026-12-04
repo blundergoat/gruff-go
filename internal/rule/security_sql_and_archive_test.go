@@ -9,6 +9,7 @@ import "testing"
 //
 // A join passed through Clean and a prefix check stays quiet; a fixture with that join and a separately named join expects one finding.
 // Files without an archive import, fixed names and entry.Name() calls stay quiet.
+// Returns no value.
 func TestArchivePathTraversalRule(t *testing.T) {
 	tests := []struct {
 		name string

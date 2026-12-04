@@ -492,7 +492,7 @@ func runListRules(args []string, stdout, stderr io.Writer) int {
 	//
 	// defaultSeverity and defaultEnabled name release defaults in every family port.
 	// A project's overrides published under them would read as the rule's defaults.
-	if _, _, _, err := configuredRegistry(*configPath, *noConfig, nil); err != nil {
+	if _, _, _, err := configuredRegistry(*configPath, *noConfig, nil, stderr); err != nil {
 		fmt.Fprintf(stderr, "config: %v\n", err)
 		return 2
 	}

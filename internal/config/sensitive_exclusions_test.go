@@ -34,6 +34,7 @@ func parseSensitiveExclusions(t *testing.T, body string) (Config, error) {
 //
 // The cases are a rule plus a path, an entry that narrows by symbol, and two distinct entries.
 // Each entry is a list item holding a mapping, so a parser that rejected mapping items would refuse any non-empty sensitiveExclusions section.
+// Returns no value.
 func TestSensitiveExclusionsAcceptsRatifiedShape(t *testing.T) {
 	body := strings.Join([]string{
 		"schemaVersion: gruff-go.config.v0.1",
@@ -73,6 +74,7 @@ func TestSensitiveExclusionsAcceptsRatifiedShape(t *testing.T) {
 //
 // The entry then claims findings by the same project-relative display path the finding carries, however the user wrote it.
 // A failure means an entry written as ./secrets/aws.env would no longer match the finding it was meant to cover.
+// Returns no value.
 func TestSensitiveExclusionsNormalizesPathToDisplayForm(t *testing.T) {
 	body := strings.Join([]string{
 		"schemaVersion: gruff-go.config.v0.1",
@@ -95,6 +97,7 @@ func TestSensitiveExclusionsNormalizesPathToDisplayForm(t *testing.T) {
 //
 // Each case must return an error containing its expected diagnostic fragment and the sensitiveExclusions list prefix.
 // A failure means an entry was accepted or one of those fragments is missing.
+// Returns no value.
 func TestSensitiveExclusionsRejectsUnreviewableEntries(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -199,6 +202,7 @@ func TestSensitiveExclusionsRejectsUnreviewableEntries(t *testing.T) {
 }
 
 // TestSensitiveExclusionsNameTheOffendingEntryIndex verifies the index in the diagnostic is the failing entry's own position, not always the first.
+// Returns no value.
 func TestSensitiveExclusionsNameTheOffendingEntryIndex(t *testing.T) {
 	body := strings.Join([]string{
 		"schemaVersion: gruff-go.config.v0.1",
@@ -225,6 +229,7 @@ func TestSensitiveExclusionsNameTheOffendingEntryIndex(t *testing.T) {
 //
 // The exclusion is passed in memory as RenderOptions.Existing; the test does not run init --force or write a file.
 // A failure means rendered config would drop the section or alter a reviewed exclusion's rule, path, symbol or reason.
+// Returns no value.
 func TestSensitiveExclusionsSurviveRenderRoundTrip(t *testing.T) {
 	definitions := defaultDefinitions()
 	existing := Config{SensitiveExclusions: []SensitiveExclusion{{
@@ -255,6 +260,7 @@ func TestSensitiveExclusionsSurviveRenderRoundTrip(t *testing.T) {
 //
 // With no existing config, it must show an empty section, say a written reason is required and mention the suppressions array.
 // It must also say entries are written by hand, so nobody expects a reported preview to become an exclusion automatically.
+// Returns no value.
 func TestRenderDocumentsManualSensitiveExclusionAuthoring(t *testing.T) {
 	rendered := string(Render(defaultDefinitions(), RenderOptions{}))
 	for _, want := range []string{

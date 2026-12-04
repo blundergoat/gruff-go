@@ -14,6 +14,7 @@ import (
 // TestUnusedPrivateFunctionFlagsAbandonedHelper is the rule's happy path: a private function nobody calls, in a single-file package.
 //
 // It expects exactly one finding, on abandoned; helper stays quiet because Used calls it.
+// Returns no value.
 func TestUnusedPrivateFunctionFlagsAbandonedHelper(t *testing.T) {
 	unit := parseOne(t, "pkg/foo/foo.go", `package foo
 
@@ -37,6 +38,7 @@ func abandoned() {}
 // TestUnusedPrivateFunctionResolvesAcrossFiles confirms a call in a sibling file of the same package suppresses the finding.
 //
 // This is the case the rule exists to handle that a unit-scoped rule could not.
+// Returns no value.
 func TestUnusedPrivateFunctionResolvesAcrossFiles(t *testing.T) {
 	declUnit := parseOne(t, "pkg/foo/a.go", `package foo
 
@@ -55,6 +57,7 @@ func Public() {
 }
 
 // TestUnusedPrivateFunctionIgnoresExported confirms exported names are out of scope.
+// Returns no value.
 func TestUnusedPrivateFunctionIgnoresExported(t *testing.T) {
 	unit := parseOne(t, "pkg/foo/foo.go", `package foo
 
@@ -69,6 +72,7 @@ func Exported() {}
 // TestUnusedPrivateFunctionIgnoresMethods confirms methods, functions with receivers, are out of scope.
 //
 // Method reachability needs interface and embedding analysis that parser-only inspection cannot do safely.
+// Returns no value.
 func TestUnusedPrivateFunctionIgnoresMethods(t *testing.T) {
 	unit := parseOne(t, "pkg/foo/foo.go", `package foo
 
@@ -83,6 +87,7 @@ func (T) helper() {}
 }
 
 // TestUnusedPrivateFunctionIgnoresInitAndMain confirms reserved entrypoints are not flagged even when no caller references them syntactically.
+// Returns no value.
 func TestUnusedPrivateFunctionIgnoresInitAndMain(t *testing.T) {
 	unit := parseOne(t, "cmd/sample/main.go", `package main
 
@@ -99,6 +104,7 @@ func main() {}
 // TestUnusedPrivateFunctionSkipsReflectivePackages verifies the rule steps aside when a package imports reflect.
 //
 // Runtime dispatch by name would otherwise produce systemic false positives.
+// Returns no value.
 func TestUnusedPrivateFunctionSkipsReflectivePackages(t *testing.T) {
 	unit := parseOne(t, "pkg/foo/foo.go", `package foo
 
@@ -118,6 +124,7 @@ func dispatched() {}
 //
 // A private helper in a foo_test file does not satisfy a foo package's private declaration,
 // because the two cannot reference each other across the visibility boundary.
+// Returns no value.
 func TestUnusedPrivateFunctionSeparatesExternalTestPackage(t *testing.T) {
 	mainUnit := parseOne(t, "pkg/foo/foo.go", `package foo
 
@@ -144,6 +151,7 @@ func helper() {}
 // TestUnusedPrivateFunctionIsDefaultEnabled asserts the rule ships enabled, with parser capability and advisory severity.
 //
 // A failure means the rule's default enablement, parser capability or advisory severity has changed.
+// Returns no value.
 func TestUnusedPrivateFunctionIsDefaultEnabled(t *testing.T) {
 	def := UnusedPrivateFunctionRule{}.Definition()
 	if !def.DefaultEnabled {

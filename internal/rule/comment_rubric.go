@@ -236,6 +236,7 @@ func (r CommentRubricRule) collectPackageSummaryStates(units []parser.Unit, ctx 
 
 // updatePackageSummaryState marks state as having an in-scope file and folds in the package comment of unit.
 // ctx lets explicit-file scans anchor findings to a reportable file rather than a context-only sibling.
+// Returns no value.
 func updatePackageSummaryState(state *packageSummaryState, unit parser.Unit, ctx Context) {
 	state.hasInScope = true
 	if !isGoTestFile(unit.File.Path) {

@@ -3,7 +3,7 @@
 // This file holds the docs.missing-param-doc and docs.missing-return-doc rules, which read a callable's doc comment as natural prose.
 //
 // They ask it to name each named, non-blank parameter other than context, HTTP, and testing handles.
-// They also ask it to explain the returned values and to say when an error is returned.
+// They also ask it to explain the return, including when there is no value, and to say when an error is returned.
 //
 // Both ship with DefaultEnabled true; a project turns one off with `rules.<id>.enabled: false`.
 package rule
@@ -322,7 +322,7 @@ func parameterPhrase(names []string) string {
 // MissingReturnDocRule flags documented callables whose doc comment does not explain what they return or when they return an error.
 //
 // A sentence that uses a return word for something other than an error covers the value, and any failure word covers the error case.
-// Mentioning a named result also counts, and callables that return nothing are skipped.
+// Mentioning a named result also counts. Callables without results need prose saying so.
 type MissingReturnDocRule struct{}
 
 // Definition declares the docs.missing-return-doc rule.
@@ -331,16 +331,16 @@ func (MissingReturnDocRule) Definition() Definition {
 	return Definition{
 		ID:             "docs.missing-return-doc",
 		Title:          "Missing return doc",
-		Description:    "Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not explain the returned values or, when an error is returned, when that happens; callables that return nothing are skipped.",
+		Description:    "Flags documented functions, methods, and package-level function variables that do not explain what they return, including when they return no value, or when they return an error.",
 		Pillar:         finding.PillarDocumentation,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
 		DefaultEnabled: true,
-		Remediation:    "Say in the doc comment what the callable returns and, when it returns an error, when that happens; plain prose is enough and no tag format is required.",
+		Remediation:    "Say what the callable returns, including when it returns no value. If it can return an error, say when.",
 	}
 }
 
-// AnalyzeUnit emits one finding per documented callable whose doc comment leaves its returned value or its error case unexplained.
+// AnalyzeUnit emits one finding per documented callable whose doc comment leaves its return or error case unexplained.
 // Findings follow declaration order; it returns nil when unit has no parsed AST or file set, and an empty slice when nothing is missing.
 func (MissingReturnDocRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
 	if unit.AST == nil || unit.FileSet == nil {
@@ -349,7 +349,7 @@ func (MissingReturnDocRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.F
 	findings := []finding.Finding{}
 	for _, callable := range documentedCallables(unit.AST) {
 		gap := undocumentedReturns(callable.fnType, callable.doc)
-		if !gap.value && !gap.failure {
+		if !gap.value && !gap.failure && !gap.noValue {
 			continue
 		}
 		findings = append(findings, missingReturnFinding(unit, callable, gap))
@@ -363,6 +363,8 @@ type returnDocGap struct {
 	values int
 	// value is true when a non-error result exists and the prose never describes it.
 	value bool
+	// noValue is true when a documented callable has no results and its prose does not say so.
+	noValue bool
 	// failure is true when an error result exists and the doc mentions neither a non-blank error result name nor any failureWords entry.
 	failure bool
 }
@@ -392,15 +394,18 @@ var failureWords = map[string]bool{
 // as value prose.
 var returnLeadWords = map[string]bool{"a": true, "an": true, "any": true, "the": true, "non": true, "nil": true}
 
-// undocumentedReturns compares a callable's results with its doc comment and reports which halves are unexplained.
+// undocumentedReturns compares a callable's results with its doc comment and reports which parts are unexplained.
 //
-// A callable that returns nothing needs no return prose, and error prose is asked for only when a result has the type error.
-//
-// fnType supplies the results; a nil fnType or nil Results gives a zero gap, and naming a result in doc also covers its half of the gap.
-// A nil doc, as signatureDocAsks passes, flags the value half when a non-error result exists and the error half when an error result exists.
+// fnType supplies the results, and doc supplies the prose or is nil when the callable has no comment at all.
+// It returns the missing parts: a commented callable with no results needs prose saying it returns no value.
+// Naming a result covers its own part, and a nil doc never asks for no-value prose.
 func undocumentedReturns(fnType *ast.FuncType, doc *ast.CommentGroup) returnDocGap {
 	gap := returnDocGap{}
-	if fnType == nil || fnType.Results == nil {
+	if fnType == nil {
+		return gap
+	}
+	if fnType.Results == nil || len(fnType.Results.List) == 0 {
+		gap.noValue = doc != nil && !describesNoReturnValue(doc)
 		return gap
 	}
 	words := docWordSet(doc)
@@ -429,6 +434,21 @@ func undocumentedReturns(fnType *ast.FuncType, doc *ast.CommentGroup) returnDocG
 	gap.value = gap.values > 0 && !valueNamed && !describesReturnedValue(doc)
 	gap.failure = canFail && !errorNamed && !mentionsFailure(words)
 	return gap
+}
+
+// describesNoReturnValue checks whether doc explicitly describes a return without a value.
+// It returns true for no-value prose or for a statement that the function never returns.
+func describesNoReturnValue(doc *ast.CommentGroup) bool {
+	prose := " " + strings.Join(proseWords(strings.ToLower(doc.Text())), " ") + " "
+	for _, phrase := range []string{
+		"returns no value", "returns no values", "returns no result", "returns no results", "returns nothing",
+		"does not return a value", "does not return anything", "no return value", "never returns",
+	} {
+		if strings.Contains(prose, " "+phrase+" ") {
+			return true
+		}
+	}
+	return false
 }
 
 // isErrorType reports whether a result type expression is the predeclared error interface.
@@ -489,6 +509,10 @@ func mentionsFailure(words map[string]bool) bool {
 func missingReturnFinding(unit parser.Unit, callable documentedCallable, gap returnDocGap) finding.Finding {
 	asks := []string{}
 	missing := []string{}
+	if gap.noValue {
+		asks = append(asks, "say that it returns no value")
+		missing = append(missing, "value")
+	}
 	if gap.value {
 		asks = append(asks, "describe "+returnedValuePhrase(gap.values))
 		missing = append(missing, "value")

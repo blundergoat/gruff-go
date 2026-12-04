@@ -15,6 +15,7 @@ import (
 
 // TestHelperMissingTHelperRule covers helpers that fail tests without t.Helper.
 // A helper that already calls t.Helper and a Test function that fails directly stay silent, so only requireNoError is reported.
+// Returns no value.
 func TestHelperMissingTHelperRule(t *testing.T) {
 	unit := parseOne(t, "helpers_test.go", `package sample
 
@@ -45,6 +46,7 @@ func TestReal(t *testing.T) {
 
 // TestParallelRangeCaptureRule covers unsafe table-test captures and explicit shadow copies.
 // Both fixtures sit in a Go 1.21 module, so the captured tc yields one finding and the tc := tc copy yields none.
+// Returns no value.
 func TestParallelRangeCaptureRule(t *testing.T) {
 	captured := parseOne(t, "parallel_test.go", `package sample
 
@@ -94,6 +96,7 @@ func TestTable(t *testing.T) {
 
 // TestParallelRangeCaptureRuleRequiresLegacyGoVersion checks that a Go 1.25 module yields no capture finding.
 // Without a go.mod the rule stays silent, while a go.mod with no go directive yields one capture finding.
+// Returns no value.
 func TestParallelRangeCaptureRuleRequiresLegacyGoVersion(t *testing.T) {
 	unit := parseOne(t, "parallel_test.go", parallelRangeCaptureFixture())
 	root := writeGoModForUnit(t, unit, ".", "module sample\n\ngo 1.25.0\n")
@@ -115,6 +118,7 @@ func TestParallelRangeCaptureRuleRequiresLegacyGoVersion(t *testing.T) {
 
 // TestParallelRangeCaptureRuleUsesNearestGoMod ensures nested modules use their own directive.
 // The root go.mod says Go 1.25 but legacy/go.mod says Go 1.21, so the fixture under legacy/pkg still yields one finding.
+// Returns no value.
 func TestParallelRangeCaptureRuleUsesNearestGoMod(t *testing.T) {
 	unit := parseOne(t, "legacy/pkg/parallel_test.go", parallelRangeCaptureFixture())
 	root := unitRoot(t, unit)
@@ -159,6 +163,7 @@ func writeGoModForUnit(t *testing.T, unit parser.Unit, relDir string, contents s
 // writeGoMod writes one module file for version-sensitive rule tests.
 // path is the module file to write, with any missing parent directories created first, and contents replaces whatever the file held.
 // The test fails through t.Fatal when the directories or the file cannot be written.
+// Returns no value.
 func writeGoMod(t *testing.T, path string, contents string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -186,6 +191,7 @@ func unitRoot(t *testing.T, unit parser.Unit) string {
 //
 // Benchmark bodies with a b.N or b.Loop timing loop and long parameterized bodies named like a test are skipped.
 // So are a Helper call reached through an interface assertion and failures raised only through a subtest's own handle.
+// Returns no value.
 func TestHelperMissingTHelperRuleSkipsTestBodies(t *testing.T) {
 	longBody := strings.Repeat("\t_ = mode\n", 30)
 	cases := map[string]string{
@@ -240,6 +246,7 @@ func callOrderAssert(t *testing.T, want string) {
 
 // TestHelperMissingTHelperRuleKeepsHelpers keeps each skipped shape's near miss reported.
 // Every case must yield one finding, so a silent case means a skip in TestHelperMissingTHelperRuleSkipsTestBodies has grown too wide.
+// Returns no value.
 func TestHelperMissingTHelperRuleKeepsHelpers(t *testing.T) {
 	longBody := strings.Repeat("\t_ = mode\n", 30)
 	cases := map[string]string{

@@ -11,6 +11,7 @@ import (
 // TestQualityRulesRequireRunnableSignatures confirms Test-prefixed helpers that do not match go test entrypoint signatures are ignored.
 //
 // It expects exactly one finding, on TestRealEmpty, from two helpers, one empty test and one test that only logs.
+// Returns no value.
 func TestQualityRulesRequireRunnableSignatures(t *testing.T) {
 	unit := parseOne(t, "pkg/sample_test.go", `package pkg
 
@@ -40,6 +41,7 @@ func TestNoAssertion(t *testing.T) {
 // TestQualityRulesRecognizeDotImportedTestingHandles covers *T receivers from a dot-imported standard testing package.
 //
 // It expects exactly one finding, on TestDotEmpty, from three tests that take t *T: one fails, one is empty and one skips.
+// Returns no value.
 func TestQualityRulesRecognizeDotImportedTestingHandles(t *testing.T) {
 	unit := parseOne(t, "pkg/sample_test.go", `package pkg
 
@@ -66,6 +68,7 @@ func TestDotSkip(t *T) {
 //
 // Renamed receivers and aliased or dot imports still count; a foreign receiver, a shadowed t in a closure, or any extra work does not.
 // Each case builds one TestEntry function and expects either one empty-test finding or none.
+// Returns no value.
 func TestEmptyTestParallelOnly(t *testing.T) {
 	cases := []struct {
 		name    string

@@ -15,6 +15,7 @@ import (
 //
 // A count is spent rather than matched by membership, so one prior finding against two exact duplicates leaves one visible.
 // A failure means gruff-go hook would hide a new duplicate, or resurface a finding the user already reviewed.
+// Returns no value.
 func TestHookBaselineConsumesIdentityPairsOneToOne(t *testing.T) {
 	exactFinding := hookBaselineTestFinding("duplicate finding", 10)
 	shiftedFinding := hookBaselineTestFinding("duplicate finding", 20)
@@ -99,6 +100,7 @@ func TestHookBaselineConsumesIdentityPairsOneToOne(t *testing.T) {
 }
 
 // TestHookNeverHidesASensitiveFinding checks that a sensitive finding remains visible after a baseline is built from the same finding.
+// Returns no value.
 func TestHookNeverHidesASensitiveFinding(t *testing.T) {
 	secret := finding.Finding{
 		RuleID:   "sensitive-data.secret-pattern",

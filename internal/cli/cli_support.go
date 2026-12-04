@@ -18,17 +18,19 @@ import (
 	cfgpkg "github.com/blundergoat/gruff-go/internal/config"
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/rule"
+	"github.com/blundergoat/gruff-go/internal/source"
 )
 
 // projectRootFromTargets finds the directory that owns the scan paths the user passed, so report paths and policy resolve together.
 //
-// Returns the launch directory for empty paths or paths inside it (unless an unmarked parent spans distinct projects).
+// Returns the launch directory, with links resolved, for empty paths or paths inside it (unless an unmarked parent spans distinct projects).
 // External paths resolve to their shared project marker root, or deepest common directory when unmarked; returns an error on disjoint roots.
 func projectRootFromTargets(paths []string) (string, error) {
 	workingDirectory, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
+	workingDirectory = source.ResolveLinks(workingDirectory)
 	// Someone typed `gruff-go analyse` with no target, so the directory they ran it from is the project.
 	if len(paths) == 0 {
 		return workingDirectory, nil
@@ -78,7 +80,7 @@ func commonTargetDirectory(workingDirectory string, paths []string) (string, err
 		if !filepath.IsAbs(absolute) {
 			absolute = filepath.Join(workingDirectory, absolute)
 		}
-		absolute = filepath.Clean(absolute)
+		absolute = filepath.Clean(source.ResolveLinks(absolute))
 		directory := absolute
 		// A single file target such as main.go, or a missing path, contributes its parent folder to the common directory.
 		if info, statErr := os.Stat(absolute); statErr != nil || !info.IsDir() {
@@ -127,7 +129,7 @@ func externalTargetsShareProject(workingDirectory string, paths []string) (strin
 		if !filepath.IsAbs(targetPath) {
 			targetPath = filepath.Join(workingDirectory, targetPath)
 		}
-		targetPath = filepath.Clean(targetPath)
+		targetPath = filepath.Clean(source.ResolveLinks(targetPath))
 		targetDir := targetPath
 		// File targets anchor to their containing directory when searching upward for a project marker.
 		if info, err := os.Stat(targetPath); err != nil || !info.IsDir() {
@@ -199,8 +201,12 @@ func enclosingProjectRoot(dir string) string {
 // It returns paths unchanged when projectRoot is the launch directory or that cannot be read, otherwise a new slice of the same length.
 func targetsForRoot(projectRoot string, paths []string) []string {
 	workingDirectory, err := os.Getwd()
+	if err != nil {
+		return paths
+	}
+	workingDirectory = source.ResolveLinks(workingDirectory)
 	// Inside the launch directory the root and the operands already agree, so they are passed on exactly as typed.
-	if err != nil || workingDirectory == projectRoot {
+	if workingDirectory == projectRoot {
 		return paths
 	}
 	resolved := make([]string, len(paths))
@@ -243,6 +249,8 @@ func baselinePathForRun(projectRoot string, values analyseFlagValues) string {
 // An absolute input and the filepath.Rel fallback stay absolute and can carry a host path.
 func rootRelativePath(projectRoot, path string) string {
 	workingDirectory, err := os.Getwd()
+	// projectRoot has its links resolved, so a launch directory reached through a link must be resolved the same way to match it.
+	workingDirectory = source.ResolveLinks(workingDirectory)
 	// Inside the launch directory the root and the typed path already agree, so the path is passed on as typed.
 	if path == "" || filepath.IsAbs(path) || err != nil || workingDirectory == projectRoot {
 		return path
@@ -346,10 +354,11 @@ func configDiscoveryRoot(configPath string, targets []string) (string, error) {
 // With no config file the returned Config is zero-valued, so a MinimumSeverity lookup yields an empty string, which callers read as no value set.
 //
 // configPath and noConfig are passed to the config loader as given, and targets decide the discovery root through configDiscoveryRoot.
+// stderr receives a notice when the config names the retired defer-in-loop rule.
 //
 // The string slice holds the config's IgnorePaths; it is nil when no config file is in use, and the registry is then rule.Defaults().
 // It fails, returning zero values, when the launch directory cannot be read, the config does not load, or its rule options are rejected.
-func configuredRegistry(configPath string, noConfig bool, targets []string) (rule.Registry, []string, cfgpkg.Config, error) {
+func configuredRegistry(configPath string, noConfig bool, targets []string, stderr io.Writer) (rule.Registry, []string, cfgpkg.Config, error) {
 	defaults := rule.Defaults()
 	root, err := configDiscoveryRoot(configPath, targets)
 	if err != nil {
@@ -366,6 +375,9 @@ func configuredRegistry(configPath string, noConfig bool, targets []string) (rul
 	registry, err := rule.DefaultsConfigured(cfg.RuleOptions())
 	if err != nil {
 		return rule.Registry{}, nil, cfgpkg.Config{}, err
+	}
+	if cfg.ReferencesRetiredDeferInLoop() {
+		fmt.Fprintf(stderr, "config: %s was retired in 0.7.0 and will not run.\n", cfgpkg.RetiredDeferInLoopRuleID)
 	}
 	return registry, cfg.IgnorePaths, cfg, nil
 }

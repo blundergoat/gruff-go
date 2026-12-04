@@ -43,6 +43,7 @@ func archiveJoinHasContainmentEvidence(body *ast.BlockStmt, joinCall *ast.CallEx
 }
 
 // walkArchiveContainment visits call expressions in body (skipping nested FuncLits) while noting bare discarded calls and LHS bindings.
+// Returns no value.
 func walkArchiveContainment(body *ast.BlockStmt, visit func(call *ast.CallExpr, boundIdents []*ast.Ident, isDiscarded bool) bool) {
 	var walk func(node ast.Node, bound []*ast.Ident, discarded bool) bool
 	walk = func(node ast.Node, bound []*ast.Ident, discarded bool) bool {

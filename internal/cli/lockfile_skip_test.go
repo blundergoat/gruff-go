@@ -37,6 +37,7 @@ func rulesByFile(payload map[string]any) map[string][]string {
 //
 // Every suppression row is built-in and numbered in order, exactly two carry the test-path reason, and the first names Tests/Fixtures/keys.json.
 // The same bytes in production code, and in src/latest.json, whose name only resembles a test, still report.
+// Returns no value.
 func TestTestPathSensitiveFindingsAreSkippedAndCounted(t *testing.T) {
 	root := t.TempDir()
 	body := lockfileSkipFixture()
@@ -92,6 +93,7 @@ func shellCommandSource(packageName string) string {
 //
 // The same call in production code still reports, and exactly two rows carry the security reason.
 // The first of them names examples/demo/demo.go, the security.shell-command rule and the built-in source.
+// Returns no value.
 func TestTestPathSecurityFindingsAreSkippedAndCounted(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module probe\n\ngo 1.22\n")
@@ -129,6 +131,7 @@ func TestTestPathSecurityFindingsAreSkippedAndCounted(t *testing.T) {
 // TestTestPathSkipFollowsTheSecurityPillarNotTheRulePrefix verifies a security-pillar rule whose ID has no security prefix is skipped too.
 //
 // dependency.go-mod-local-replace belongs to the security pillar, so a local replace in an example module is counted, not reported.
+// Returns no value.
 func TestTestPathSkipFollowsTheSecurityPillarNotTheRulePrefix(t *testing.T) {
 	root := t.TempDir()
 	module := "module probe\n\ngo 1.22\n\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ../dep\n"

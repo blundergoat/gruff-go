@@ -46,7 +46,7 @@ func runBaseline(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "baseline requires --out")
 		return 2
 	}
-	registry, ignorePaths, cfg, err := configuredRegistry(*configPath, *noConfig, flags.Args())
+	registry, ignorePaths, cfg, err := configuredRegistry(*configPath, *noConfig, flags.Args(), stderr)
 	// With config loading on, a mistyped --config path or a config file gruff-go rejects lands here, and the command exits 2 before scanning.
 	if err != nil {
 		fmt.Fprintf(stderr, "config: %v\n", err)

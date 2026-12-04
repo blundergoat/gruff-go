@@ -9,6 +9,7 @@ import "testing"
 //
 // A client with Timeout set and any _test.go file stay quiet.
 // Only the literal's fields are inspected; request-context deadlines and Transport timeouts are outside these fixtures.
+// Returns no value.
 func TestHTTPClientNoTimeoutRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -90,6 +91,7 @@ func sample() http.Client {
 //
 // MaxBytesReader or LimitReader clears it; plain io.Reader values, _test.go files, RoundTrip transports and *testing.T helpers stay quiet.
 // A handler method merely named RoundTrip, or a parameter named t of a non-testing type, still reports.
+// Returns no value.
 func TestRequestBodyWithoutLimitRule(t *testing.T) {
 	tests := []struct {
 		name string

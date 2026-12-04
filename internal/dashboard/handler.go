@@ -90,6 +90,7 @@ func isLoopbackRequestHost(rawHost string) bool {
 //
 // A timeout writes an error page with exit code 124, and a returned scan error or render failure writes one with exit code 2.
 // Findings that fail the exit gate still get the normal report, with their exit code in its metadata.
+// Returns no value.
 func handleScan(writer http.ResponseWriter, request *http.Request, opts Options) {
 	query := request.URL.Query()
 	state := stateFromQuery(opts, query)
@@ -159,6 +160,7 @@ func handleScan(writer http.ResponseWriter, request *http.Request, opts Options)
 // writeDashboardErrorWithMetadata renders a dashboard error page with injected scan metadata so the parent frame updates status and exit code.
 //
 // writer receives the HTML error document built from headline, detail, and metadata (exit code, duration, project root, and command).
+// Returns no value.
 func writeDashboardErrorWithMetadata(writer http.ResponseWriter, headline, detail string, metadata report.ScanMetadata) {
 	var errBuf bytes.Buffer
 	_ = report.WriteDashboardError(&errBuf, headline, detail, metadata.ExitCode, metadata.DurationMs)

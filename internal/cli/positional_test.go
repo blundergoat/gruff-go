@@ -4,6 +4,7 @@
 // A target the user names on those commands is never accepted and then silently ignored.
 //
 // They also check results, config discovery and project-relative paths when a scan is launched from the project, a sibling or a subdirectory.
+// Runs launched through a symlink to the project must report the same project-relative findings and baseline path as a direct run.
 package cli
 
 import (
@@ -16,6 +17,7 @@ import (
 
 // TestCommandsRejectUnusedPositionalArguments verifies surplus operands cause exit 2 with an explanation on stderr and no stdout.
 // The fixture path is real: rejection must come from the argument contract, not from a missing file.
+// Returns no value.
 func TestCommandsRejectUnusedPositionalArguments(t *testing.T) {
 	projectRoot := t.TempDir()
 	writeFile(t, projectRoot, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -74,6 +76,7 @@ func TestCommandsRejectUnusedPositionalArguments(t *testing.T) {
 
 // TestCommandsStillAcceptTheirSupportedForms verifies the guards reject only surplus operands.
 // The dashboard is absent: its accepted form binds a listener and keeps serving until a signal shuts it down.
+// Returns no value.
 func TestCommandsStillAcceptTheirSupportedForms(t *testing.T) {
 	projectRoot := t.TempDir()
 	writeFile(t, projectRoot, "old.yaml", "schemaVersion: gruff-go.config.v0.1\n")
@@ -104,6 +107,7 @@ func TestCommandsStillAcceptTheirSupportedForms(t *testing.T) {
 
 // TestCompletionDefaultShellMatchesExplicitBash verifies the operand guard left the default intact.
 // A guard written as NArg() > 0 instead of > 1 would reject explicit bash, and this comparison would then fail.
+// Returns no value.
 func TestCompletionDefaultShellMatchesExplicitBash(t *testing.T) {
 	t.Chdir(t.TempDir())
 
@@ -124,6 +128,7 @@ func TestCompletionDefaultShellMatchesExplicitBash(t *testing.T) {
 //
 // Launched from a sibling, an invalid baseline outside the project gives one baseline diagnostic with no non-null file value, and the run exits 2.
 // Section 5 of the decided contract requires a refusal after argument parsing to publish the envelope; the other four ports omit the key too.
+// Returns no value.
 func TestJSONReportSurvivesADiagnosticAboutAFileOutsideTheProject(t *testing.T) {
 	root := t.TempDir()
 	project := filepath.Join(root, "project")
@@ -169,6 +174,7 @@ func TestJSONReportSurvivesADiagnosticAboutAFileOutsideTheProject(t *testing.T) 
 //
 // The launches are the project, a sibling naming ../project and a subdirectory naming ..; analyse, summary and report must match on each.
 // The compared baseline occurrences must match and omit the temporary root path.
+// Returns no value.
 func TestLaunchDirectoryDoesNotChangeTheResult(t *testing.T) {
 	root := t.TempDir()
 	project := filepath.Join(root, "project")
@@ -238,9 +244,103 @@ func TestLaunchDirectoryDoesNotChangeTheResult(t *testing.T) {
 	}
 }
 
+// TestBaselinePathThroughLinkedWorkingDirectory generates b.json in the project, then runs analyse --baseline b.json from a symlink to it.
+// The JSON report must still give baseline.path as the project-relative b.json.
+// Returns no value.
+func TestBaselinePathThroughLinkedWorkingDirectory(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "project")
+	alias := filepath.Join(root, "alias")
+	writeFile(t, project, "orders.go", "package orders\n")
+	if err := os.Symlink(project, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Chdir(project)
+	t.Setenv("PWD", project)
+	if exit, stdout, stderr := captureCLIResult([]string{"analyse", "--no-config", "--generate-baseline", "b.json"}); exit != 0 {
+		t.Fatalf("baseline generation exit = %d; stdout=%s stderr=%s", exit, stdout, stderr)
+	}
+	t.Chdir(alias)
+	t.Setenv("PWD", alias) // os.Getwd trusts $PWD when it names this directory, as a shell leaves it after cd through the link.
+	_, stdout, stderr := captureCLIResult([]string{"analyse", "--no-config", "--baseline", "b.json", "--format", "json"})
+	var report struct {
+		Baseline struct {
+			Path string `json:"path"`
+		} `json:"baseline"`
+	}
+	if err := json.Unmarshal(stdout, &report); err != nil {
+		t.Fatalf("decode report: %v; stderr=%s", err, stderr)
+	}
+	if report.Baseline.Path != "b.json" {
+		t.Fatalf("baseline path = %q, want b.json", report.Baseline.Path)
+	}
+}
+
+// TestAnalyseThroughProjectLink checks that analyse through a symlink to the project gives the same JSON findings and summary as a direct run.
+//
+// It covers a launch inside the link, and ../alias named from a sibling with and without --diff staged.
+// Every run must exit 1 under --fail-on advisory and name orders.go by its project-relative path.
+// Returns no value.
+func TestAnalyseThroughProjectLink(t *testing.T) {
+	root := t.TempDir()
+	project := filepath.Join(root, "project")
+	alias := filepath.Join(root, "alias")
+	launch := filepath.Join(root, "launch")
+	writeFile(t, project, "orders.go", "package orders\n")
+	if err := os.Mkdir(launch, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(project, alias); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	runGit(t, project, "init", "-q")
+	runGit(t, project, "add", "--", "orders.go")
+
+	direct := map[string]string{}
+	cases := []struct{ name, directory, target, diffMode string }{
+		{"direct", project, ".", ""},
+		{"linked working directory", alias, ".", ""},
+		{"linked target", launch, "../alias", ""},
+		{"staged direct", project, ".", "staged"},
+		{"staged linked target", launch, "../alias", "staged"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Chdir(tc.directory)
+			t.Setenv("PWD", tc.directory) // os.Getwd trusts $PWD when it names this directory, so a linked launch keeps its logical path.
+			args := []string{"analyse", "--no-config", "--fail-on", "advisory", "--format", "json"}
+			if tc.diffMode != "" {
+				args = append(args, "--diff", tc.diffMode)
+			}
+			exit, stdout, stderr := captureCLIResult(append(args, tc.target))
+			if exit != 1 {
+				t.Fatalf("exit = %d, want 1; stdout=%s stderr=%s", exit, stdout, stderr)
+			}
+			var report struct {
+				Findings json.RawMessage `json:"findings"`
+				Summary  json.RawMessage `json:"summary"`
+			}
+			if err := json.Unmarshal(stdout, &report); err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(report.Findings), `"file": "orders.go"`) {
+				t.Fatalf("findings = %s, want a project-relative path", report.Findings)
+			}
+			stable := string(report.Findings) + string(report.Summary)
+			// Direct cases come first in the table and record the expected output for their diff mode; linked cases must match it.
+			if tc.directory == project {
+				direct[tc.diffMode] = stable
+			} else if stable != direct[tc.diffMode] {
+				t.Fatalf("linked findings or summary differ from direct scan:\n%s\n%s", stable, direct[tc.diffMode])
+			}
+		})
+	}
+}
+
 // TestProjectConfigIsReadFromTheProjectRoot verifies .gruff-go.yaml applies to scans launched from the project, a sibling or its subdirectory.
 //
 // A scan launched elsewhere must still honour the project's disabled docs.exported-symbol-comment rule.
+// Returns no value.
 func TestProjectConfigIsReadFromTheProjectRoot(t *testing.T) {
 	root := t.TempDir()
 	project := filepath.Join(root, "project")
@@ -279,6 +379,7 @@ func TestProjectConfigIsReadFromTheProjectRoot(t *testing.T) {
 //
 // From two levels inside the project, the read must find the file the write put at the typed path, not join it to the project root and miss it.
 // The last check rejects the temporary root path anywhere in stdout from the missing-baseline run.
+// Returns no value.
 func TestBaselinePathsAreReadFromTheLaunchDirectory(t *testing.T) {
 	root := t.TempDir()
 	project := filepath.Join(root, "project")
@@ -320,6 +421,7 @@ func TestBaselinePathsAreReadFromTheLaunchDirectory(t *testing.T) {
 //
 // The operand ../project names the project itself, so the report lists its one input as a single dot.
 // A baseline kept outside the project is applied and simply has no project-relative path to publish.
+// Returns no value.
 func TestJSONReportSurvivesATargetAndABaselineOutsideTheLaunchDirectory(t *testing.T) {
 	root := t.TempDir()
 	project := filepath.Join(root, "project")

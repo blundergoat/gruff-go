@@ -8,6 +8,7 @@ import "testing"
 
 // TestRequestControlledURLBooleanComparisonGuards pins that comparing a validator result with a boolean literal guards the sink as negation does.
 // A comparison that proves nothing still reports; a failure means a guarded fetch was flagged or an unproven one went unreported.
+// Returns no value.
 func TestRequestControlledURLBooleanComparisonGuards(t *testing.T) {
 	tests := []struct {
 		name string

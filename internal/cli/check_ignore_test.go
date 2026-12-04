@@ -15,6 +15,7 @@ import (
 // writeIgnoreConfig writes the shared check-ignore fixture, a .gruff-go.yaml whose paths.ignore skips the ignored/ subtree.
 //
 // The file is written into root, so callers pass the project directory they later change into.
+// Returns no value.
 func writeIgnoreConfig(t *testing.T, root string) {
 	t.Helper()
 	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore:\n    - \"ignored/**\"\n")
@@ -24,6 +25,7 @@ func writeIgnoreConfig(t *testing.T, root string) {
 //
 // An ignored path reports source config and the pattern that matched; a non-ignored path reports ignored false with no source.
 // Exit 0 signals that at least one path was ignored, as with git check-ignore.
+// Returns no value.
 func TestCheckIgnoreJSONReportsVerdictAndPattern(t *testing.T) {
 	root := t.TempDir()
 	writeIgnoreConfig(t, root)
@@ -52,6 +54,7 @@ func TestCheckIgnoreJSONReportsVerdictAndPattern(t *testing.T) {
 }
 
 // TestCheckIgnoreExitCodesMirrorGit checks that check-ignore exits 1 when no path is ignored, as git does, and 2 when no paths are supplied.
+// Returns no value.
 func TestCheckIgnoreExitCodesMirrorGit(t *testing.T) {
 	root := t.TempDir()
 	writeIgnoreConfig(t, root)
@@ -73,6 +76,7 @@ func TestCheckIgnoreExitCodesMirrorGit(t *testing.T) {
 }
 
 // TestCheckIgnoreTextListsOnlyIgnored checks the text format mirrors git check-ignore: only ignored paths print, one per line.
+// Returns no value.
 func TestCheckIgnoreTextListsOnlyIgnored(t *testing.T) {
 	root := t.TempDir()
 	writeIgnoreConfig(t, root)
@@ -93,6 +97,7 @@ func TestCheckIgnoreTextListsOnlyIgnored(t *testing.T) {
 //
 // Every path check-ignore calls ignored must be missing from the analyse scanned set, with the same config pattern in the path details.
 // Every path it calls not ignored must be scanned; a failure means the two commands match paths differently.
+// Returns no value.
 func TestCheckIgnoreSharesEngineWithAnalyse(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore:\n    - \"*_stub.go\"\n")
@@ -160,6 +165,7 @@ func TestCheckIgnoreSharesEngineWithAnalyse(t *testing.T) {
 //
 // The trailing-slash shorthand and the trailing recursive suffix must agree at the CLI boundary.
 // Each form is checked through check-ignore, an explicit-file analyse run and a directory walk from the project root.
+// Returns no value.
 func TestCheckIgnoreDirectoryPatternFormsAgreeWithAnalyse(t *testing.T) {
 	for _, pattern := range []string{"ignored/", "ignored/**"} {
 		t.Run(pattern, func(t *testing.T) {
@@ -196,6 +202,7 @@ func TestCheckIgnoreDirectoryPatternFormsAgreeWithAnalyse(t *testing.T) {
 //
 // It runs analyse in JSON with --fail-on none over inputs and fails the test unless the exit code equals wantExit.
 // skippedPath must be absent from the scanned paths and must appear in the path details with source config and exactly pattern.
+// Returns no value.
 func assertAnalyseConfigSkip(t *testing.T, inputs []string, skippedPath, pattern string, wantExit int) {
 	t.Helper()
 	args := append([]string{"analyse", "--format", "json", "--fail-on", "none"}, inputs...)

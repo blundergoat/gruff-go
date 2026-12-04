@@ -18,6 +18,7 @@ import (
 
 // TestParseBuildsUnitsAndFunctionMetadata verifies AST and function info on a healthy file.
 // A clean four-line main.go must give one unit with an AST, LineCount 4, one function named main, and no diagnostics.
+// Returns no value.
 func TestParseBuildsUnitsAndFunctionMetadata(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "main.go")
@@ -47,6 +48,7 @@ func TestParseBuildsUnitsAndFunctionMetadata(t *testing.T) {
 //
 // Generic receivers drop pointers and type arguments like plain ones, so FuncDeclSymbol and Parse metadata name them Stack.Method or Pair.Method.
 // A parenthesised receiver renders its base type, and a selector receiver such as pkg.Foreign renders as receiver.OnSelector.
+// Returns no value.
 func TestFuncDeclSymbolRendersTheBaseTypeForEveryReceiverShape(t *testing.T) {
 	src := `package sample
 
@@ -109,6 +111,7 @@ func (s pkg.Foreign) OnSelector() {}
 //
 // Go 1.27 made that declaration legal, and go/parser accepts it only when gruff-go is built with that toolchain or later.
 // A failure means the go.mod toolchain or CI Go version fell below 1.27, so a scan of valid Go 1.27 code exits 2 with a parse error.
+// Returns no value.
 func TestParseAcceptsGo127GenericMethods(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "box.go")
@@ -127,6 +130,7 @@ func TestParseAcceptsGo127GenericMethods(t *testing.T) {
 
 // TestParseReportsParseDiagnostics confirms broken source produces diagnostics not units.
 // A syntax error must yield no unit and a diagnostic with the file path and a nonzero line, so the user can find what failed to parse.
+// Returns no value.
 func TestParseReportsParseDiagnostics(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "broken.go")
@@ -147,6 +151,7 @@ func TestParseReportsParseDiagnostics(t *testing.T) {
 }
 
 // TestParseRedactsQuotedLiteralsInSyntaxDiagnostics ensures Go syntax errors never leak raw string or backtick secrets into diagnostics.
+// Returns no value.
 func TestParseRedactsQuotedLiteralsInSyntaxDiagnostics(t *testing.T) {
 	root := t.TempDir()
 	secret := "synthetic-review-sentinel-987654"
@@ -174,6 +179,7 @@ func TestParseRedactsQuotedLiteralsInSyntaxDiagnostics(t *testing.T) {
 //
 // Each case trips one limit alone and checks for two units, with nonempty source and no AST in the first.
 // It also requires exactly one non-fatal bounded-deep-scan diagnostic for main.go.
+// Returns no value.
 func TestParseWithBudgetDegradesOnlyGoFiles(t *testing.T) {
 	root := t.TempDir()
 	goPath := filepath.Join(root, "main.go")

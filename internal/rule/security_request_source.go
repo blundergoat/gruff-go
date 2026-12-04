@@ -56,6 +56,7 @@ type requestTaintScope struct {
 //
 // httpPkgs holds the net/http import names of file, used to recognise request parameters; declarations without a body are skipped.
 // visit receives each scope together with the body it was built from.
+// Returns no value.
 func forEachRequestFunc(file *ast.File, httpPkgs map[string]bool, visit func(scope *requestTaintScope, body *ast.BlockStmt)) {
 	ast.Inspect(file, func(node ast.Node) bool {
 		switch fn := node.(type) {
@@ -144,6 +145,7 @@ func requestParameters(funcType *ast.FuncType, httpPkgs map[string]bool) (map[st
 //
 // body is walked twice so simple out-of-order assignments settle, without entering nested function literals.
 // Only plain identifier targets of assignments and value specs are marked.
+// Returns no value.
 func (s *requestTaintScope) collectTaintedVars(body *ast.BlockStmt) {
 	for pass := 0; pass < 2; pass++ {
 		ast.Inspect(body, func(node ast.Node) bool {

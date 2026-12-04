@@ -144,6 +144,7 @@ func (r MisspellingRule) buildContext(unit parser.Unit) *misspellingContext {
 //
 // tok is the lowercase misspelled word, suggestion its correction for the message and metadata, and pos the source position the finding reports.
 // A token counts as already reported when the same tok was emitted at the same line and column.
+// Returns no value.
 func (c *misspellingContext) emit(tok, suggestion string, pos token.Pos) {
 	// A word in the ignore option never produces a finding, even when the extra option also lists it.
 	if c.ignore[tok] {
@@ -165,6 +166,7 @@ func (c *misspellingContext) emit(tok, suggestion string, pos token.Pos) {
 
 // checkText tokenises the given text and emits findings for dictionary tokens unless ignored or already reported at the same line and column.
 // pos is where text starts and is reported for every finding in it, so all findings from one text share a line and column.
+// Returns no value.
 func (c *misspellingContext) checkText(text string, pos token.Pos) {
 	for _, tok := range tokenizeForMisspelling(text) {
 		if suggestion, ok := c.dict[tok]; ok {
@@ -174,6 +176,7 @@ func (c *misspellingContext) checkText(text string, pos token.Pos) {
 }
 
 // checkComments scans each comment in the group for misspelled tokens.
+// Returns no value.
 func (c *misspellingContext) checkComments(group *ast.CommentGroup) {
 	if group == nil {
 		return
@@ -185,6 +188,7 @@ func (c *misspellingContext) checkComments(group *ast.CommentGroup) {
 
 // walkDecl dispatches to the appropriate walker for general and function declarations.
 // decl is one top-level declaration; any other kind, such as a bad declaration left by a parse error, is ignored.
+// Returns no value.
 func (c *misspellingContext) walkDecl(decl ast.Decl) {
 	switch d := decl.(type) {
 	case *ast.GenDecl:
@@ -196,6 +200,7 @@ func (c *misspellingContext) walkDecl(decl ast.Decl) {
 
 // walkGenDecl inspects type and value specs in the given general declaration.
 // decl has its doc comment and type names checked, struct type fields and value specs walked, and its import specs skipped.
+// Returns no value.
 func (c *misspellingContext) walkGenDecl(decl *ast.GenDecl) {
 	c.checkComments(decl.Doc)
 	for _, spec := range decl.Specs {
@@ -214,6 +219,7 @@ func (c *misspellingContext) walkGenDecl(decl *ast.GenDecl) {
 
 // walkFuncDecl inspects the doc, name, and parameter names of a function declaration.
 // decl is tolerated without a name or parameter list; its receiver, results and body are not inspected.
+// Returns no value.
 func (c *misspellingContext) walkFuncDecl(decl *ast.FuncDecl) {
 	c.checkComments(decl.Doc)
 	if decl.Name != nil {
@@ -229,6 +235,7 @@ func (c *misspellingContext) walkFuncDecl(decl *ast.FuncDecl) {
 
 // walkStructFields walks each field in a struct type, inspecting names, docs, and tags.
 // st with no field list is skipped, and struct types nested inside a field's type are not walked.
+// Returns no value.
 func (c *misspellingContext) walkStructFields(st *ast.StructType) {
 	if st.Fields == nil {
 		return
@@ -239,6 +246,7 @@ func (c *misspellingContext) walkStructFields(st *ast.StructType) {
 }
 
 // walkField inspects a single field's doc, names, and struct tag for misspellings.
+// Returns no value.
 func (c *misspellingContext) walkField(field *ast.Field) {
 	c.checkComments(field.Doc)
 	for _, name := range field.Names {
@@ -251,6 +259,7 @@ func (c *misspellingContext) walkField(field *ast.Field) {
 }
 
 // walkValueSpec inspects the doc and names attached to a value spec.
+// Returns no value.
 func (c *misspellingContext) walkValueSpec(spec *ast.ValueSpec) {
 	c.checkComments(spec.Doc)
 	for _, name := range spec.Names {

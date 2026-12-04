@@ -76,7 +76,7 @@ func runHook(commandArguments []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	ruleRegistry, ignoredPathPatterns, hookConfig, err := configuredRegistry(hookFlags.configPath, hookFlags.noConfig, hookFlags.paths)
+	ruleRegistry, ignoredPathPatterns, hookConfig, err := configuredRegistry(hookFlags.configPath, hookFlags.noConfig, hookFlags.paths, stderr)
 	// Invalid project config is returned in-band so the agent can explain it.
 	if err != nil {
 		// A secondary JSON write failure leaves no usable hook contract for the user.
@@ -111,7 +111,7 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 		return writeHookFatal("discovery", err, stdout, stderr)
 	}
 	scanFlags := hookFlags
-	scanFlags.paths = pathsRelativeToProject(projectRoot, hookFlags.paths)
+	scanFlags.paths = targetsForRoot(projectRoot, hookFlags.paths)
 	scanFlags.baselinePath = rootRelativePath(projectRoot, hookFlags.baselinePath)
 	analysisReport, err := analyzeHook(projectRoot, scanFlags, hookScan)
 	// Pipeline failures mean the user's requested project could not be analyzed.
@@ -119,6 +119,8 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	// Later steps need project-relative operands with links resolved, so changed-region and git-base lookups find the same files.
+	scanFlags.paths = pathsRelativeToProject(projectRoot, hookFlags.paths)
 	scanContext := context.Background()
 	gitBaseWarningWritten := false
 	changedLines, changedScopeEnabled, err := resolveHookChanged(scanContext, projectRoot, analysisReport.Paths.Scanned, scanFlags)
@@ -407,6 +409,7 @@ func isDegradableHookGitBaseError(diffMode string, hookError error) bool {
 
 // writeHookGitBaseWarning prints the git-base fallback warning to stderr at most once per hook run, leaving the stdout JSON untouched.
 // stderr receives one warning containing hookError, and warningWritten is set so later calls in the same run write nothing.
+// Returns no value.
 func writeHookGitBaseWarning(stderr io.Writer, hookError error, warningWritten *bool) {
 	// Multiple git operations may fail from the same missing base; explain it once.
 	if *warningWritten {

@@ -24,6 +24,7 @@ func goModUnit(src string) parser.Unit {
 
 // TestGoModReplaceRules covers local and remote replace directives in single-line and block forms, plus absent and commented-out directives.
 // Absolute and quoted local paths must still count as local; a failure names the case and prints the failing rule's findings.
+// Returns no value.
 func TestGoModReplaceRules(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -90,6 +91,7 @@ func TestGoModReplaceRules(t *testing.T) {
 }
 
 // TestGoModRulesIgnoreNonGoMod confirms the rules only run on go.mod, not other files that happen to contain an arrow token.
+// Returns no value.
 func TestGoModRulesIgnoreNonGoMod(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "notes.txt", Type: source.FileTypeText},

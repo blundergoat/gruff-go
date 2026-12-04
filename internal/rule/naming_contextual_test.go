@@ -9,6 +9,7 @@ package rule
 import "testing"
 
 // TestContextualGenericIgnoresShortGenericRange confirms generic range names are tolerated in short loops.
+// Returns no value.
 func TestContextualGenericIgnoresShortGenericRange(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -26,6 +27,7 @@ func Render(users []string) {
 
 // TestContextualGenericFlagsLongGenericRange checks that a six-line loop body over a five-line gate flags item.
 // The finding's range metadata must name users, the collection the loop variable could be named after.
+// Returns no value.
 func TestContextualGenericFlagsLongGenericRange(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -50,6 +52,7 @@ func Render(users []string) {
 }
 
 // TestContextualGenericHonoursConfiguredGenericNames checks that record is flagged when configured and unflagged with the default names.
+// Returns no value.
 func TestContextualGenericHonoursConfiguredGenericNames(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -75,6 +78,7 @@ func Render(records []string) {
 
 // TestContextualGenericFlagsAccumulatorsOnlyWhenGatesPass checks that out and result are the only reported symbols with MinFunctionLines set to 3.
 // With RequireMultiple false, it checks for three findings.
+// Returns no value.
 func TestContextualGenericFlagsAccumulatorsOnlyWhenGatesPass(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -118,6 +122,7 @@ func Single(users []string) []string {
 //
 // Comments and blank lines in the body are free, and a body one code line over the gate still reports with bodyLines 6 in its metadata.
 // The rule comes from FAMILY-CONTRACT section 12; search for "Code lines in every line count".
+// Returns no value.
 func TestContextualGenericCountsCodeLinesInLoopBody(t *testing.T) {
 	padded := parseOne(t, "pkg/file.go", `package pkg
 
@@ -163,6 +168,7 @@ func Render(users []string) {
 
 // TestContextualGenericCountsCodeLinesInFunction checks the function gate counts code lines only: the doc comment,
 // body comments and blank lines are free, and a function one code line over the gate still reports.
+// Returns no value.
 func TestContextualGenericCountsCodeLinesInFunction(t *testing.T) {
 	padded := parseOne(t, "pkg/file.go", `package pkg
 
@@ -200,6 +206,7 @@ func Build(users []string) []string {
 
 // TestContextualGenericSkipsTestAndGeneratedFiles ensures the rule ignores test and machine-generated files.
 // A generated file is still analysed when the run includes ignored files, so it must then report its one finding.
+// Returns no value.
 func TestContextualGenericSkipsTestAndGeneratedFiles(t *testing.T) {
 	testUnit := parseOne(t, "pkg/file_test.go", `package pkg
 
@@ -234,6 +241,7 @@ func Render(users []string) {
 }
 
 // TestContextualGenericIsDefaultEnabled asserts the rule ships on by default and runs at parser capability.
+// Returns no value.
 func TestContextualGenericIsDefaultEnabled(t *testing.T) {
 	definition := ContextualGenericRule{}.Definition()
 	if !definition.DefaultEnabled {

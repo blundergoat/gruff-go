@@ -8,6 +8,7 @@ import "testing"
 
 // TestMisspellingFlagsIdentifiers verifies that misspellings in field, func, var and const names each fire a finding.
 // A failure names an expected typo message that is missing or whose wording changed.
+// Returns no value.
 func TestMisspellingFlagsIdentifiers(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -37,6 +38,7 @@ const Wierd = 1
 
 // TestMisspellingFlagsCamelCaseTokens checks that misspellings inside multi-word PascalCase func and type names produce findings.
 // A failure means an expected PascalCase typo finding is missing or its message changed.
+// Returns no value.
 func TestMisspellingFlagsCamelCaseTokens(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -56,6 +58,7 @@ type EnviromentConfig struct{}
 
 // TestMisspellingFlagsDocComments confirms misspellings inside doc comments are reported.
 // A failure means the expected doc comment typo finding is missing or its message changed.
+// Returns no value.
 func TestMisspellingFlagsDocComments(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -71,6 +74,7 @@ func Process() {}
 
 // TestMisspellingFlagsStructTags ensures struct tag literals are scanned for misspellings.
 // A failure means the expected json tag typo finding is missing or its message changed.
+// Returns no value.
 func TestMisspellingFlagsStructTags(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -87,6 +91,7 @@ type Sample struct {
 
 // TestMisspellingHonoursIgnoreList checks that tokens listed in the rule's Ignore list are suppressed.
 // A failure means a word the user chose to accept still fires a finding.
+// Returns no value.
 func TestMisspellingHonoursIgnoreList(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -102,6 +107,7 @@ type Sample struct {
 
 // TestMisspellingAcceptsExtraDictionary verifies that the configured Extra entry reports foo as a misspelling of bar.
 // A failure means the expected foo to bar finding is missing or its message changed.
+// Returns no value.
 func TestMisspellingAcceptsExtraDictionary(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -122,6 +128,7 @@ type Sample struct {
 //
 // A DefaultEnabled failure means a plain gruff-go analyse run skips naming.misspelling.
 // A capability failure alone flags a changed Capability declaration and leaves enablement untouched.
+// Returns no value.
 func TestMisspellingIsDefaultEnabled(t *testing.T) {
 	if !(MisspellingRule{}).Definition().DefaultEnabled {
 		t.Error("naming.misspelling must be default-enabled")
@@ -133,6 +140,7 @@ func TestMisspellingIsDefaultEnabled(t *testing.T) {
 
 // TestMisspellingClampsToWordBoundaries ensures clean identifiers and comments produce no findings.
 // A failure means correctly spelt words such as Length or returns surface to users as false positives.
+// Returns no value.
 func TestMisspellingClampsToWordBoundaries(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 

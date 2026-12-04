@@ -396,6 +396,23 @@ type identityGroups struct {
 // It returns the ApplyResult holding one status per finding, the surviving and unchanged findings, resolved entries, collisions and counts.
 // It fails with an error, and a zero ApplyResult, when baselineFile names another toolLanguage or a finding's identity cannot be computed.
 func Apply(currentFindings []finding.Finding, baselineFile File) (ApplyResult, error) {
+	return apply(currentFindings, baselineFile, true)
+}
+
+// ApplyToPartialScan classifies a scan of part of the project like Apply, but reports no reviewed occurrence as resolved.
+//
+// A reviewed finding in a file the scan never read is missing for that reason alone, so its absence proves nothing was fixed.
+// The currentFindings and baselineFile are read as Apply reads them.
+//
+// It returns the same ApplyResult as Apply, except that Resolved is empty and ResolvedFindings is zero, and fails in the same cases.
+func ApplyToPartialScan(currentFindings []finding.Finding, baselineFile File) (ApplyResult, error) {
+	return apply(currentFindings, baselineFile, false)
+}
+
+// apply classifies currentFindings against baselineFile, counting surplus reviewed occurrences as resolved only when countResolved is true.
+//
+// It returns the ApplyResult and error that Apply and ApplyToPartialScan document.
+func apply(currentFindings []finding.Finding, baselineFile File, countResolved bool) (ApplyResult, error) {
 	// A foreign baseline is refused before matching: reporting every entry resolved and every finding new would invite a destructive regenerate.
 	if baselineFile.ToolLanguage != finding.BaselineToolLanguage {
 		return ApplyResult{}, fmt.Errorf("baseline was written by %s and this run is %s; baselines are not shared across languages", baselineFile.ToolLanguage, finding.BaselineToolLanguage)
@@ -408,7 +425,10 @@ func Apply(currentFindings []finding.Finding, baselineFile File) (ApplyResult, e
 	}
 	result := ApplyResult{Statuses: statuses, Entries: len(baselineFile.Occurrences)}
 	collided := classifyGroups(currentFindings, groups, baselineFile, statuses, &result)
-	resolveSurplus(groups, baselineFile, collided, &result)
+	// Only a whole-project scan can tell that a reviewed finding is gone rather than unread.
+	if countResolved {
+		resolveSurplus(groups, baselineFile, collided, &result)
+	}
 	assembleResult(currentFindings, statuses, &result)
 	return result, nil
 }
@@ -496,6 +516,7 @@ func classifyGroups(currentFindings []finding.Finding, groups identityGroups, ba
 //
 // Each baselineFile occurrence not in collided is compared with the size of its identity's entry in groups, zero when absent.
 // Any positive surplus is appended to result as a ResolvedEntry and added to its ResolvedFindings count.
+// Returns no value.
 func resolveSurplus(groups identityGroups, baselineFile File, collided map[string]bool, result *ApplyResult) {
 	for _, occurrence := range baselineFile.Occurrences {
 		if collided[occurrence.Identity] {
@@ -518,6 +539,7 @@ func resolveSurplus(groups identityGroups, baselineFile File, collided map[strin
 //
 // The statuses slice holds one Status per entry of currentFindings, and a shorter slice panics with an index error.
 // result receives non-nil Findings, Unchanged and Resolved lists.
+// Returns no value.
 func assembleResult(currentFindings []finding.Finding, statuses []Status, result *ApplyResult) {
 	result.Findings = []finding.Finding{}
 	result.Unchanged = []finding.Finding{}

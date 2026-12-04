@@ -18,6 +18,7 @@ import (
 
 // TestGoldenAnalysisFormats compares analyse text, summary-json, sarif and github output, plus list-rules text, against golden files.
 // Each case also requires its exit code and an empty stderr; an exit mismatch prints both streams to show what changed.
+// Returns no value.
 func TestGoldenAnalysisFormats(t *testing.T) {
 	cases := []struct {
 		name string
@@ -50,6 +51,7 @@ func TestGoldenAnalysisFormats(t *testing.T) {
 }
 
 // TestGoldenConfigLoading locks down summary output when a config file is loaded.
+// Returns no value.
 func TestGoldenConfigLoading(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -72,6 +74,7 @@ rules:
 }
 
 // TestGoldenBaselineSuppression locks down output for baseline suppression flows.
+// Returns no value.
 func TestGoldenBaselineSuppression(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -97,6 +100,7 @@ func TestGoldenBaselineSuppression(t *testing.T) {
 }
 
 // TestGoldenConfiguredExpansionRules locks down output when expansion rules are configured explicitly.
+// Returns no value.
 func TestGoldenConfiguredExpansionRules(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "expansion.go", expansionFixture())
@@ -147,6 +151,7 @@ func Wide(a, b, c, d, e, f, g, h, i int) {
 }
 
 // TestGoldenDiffMode locks down diff-mode output by setting up a temp git repo.
+// Returns no value.
 func TestGoldenDiffMode(t *testing.T) {
 	// A machine without git fails here rather than skipping, so diff-mode golden coverage is never lost silently.
 	if _, err := exec.LookPath("git"); err != nil {
@@ -178,10 +183,11 @@ func risky(a bool) {}
 }
 
 // TestAnalyseRespectsGitignoreByDefault confirms gitignored files are skipped by default.
+// Returns no value.
 func TestAnalyseRespectsGitignoreByDefault(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "ignored.go\n*.log\n")
-	writeFile(t, root, "main.go", "// Package main is a test package.\npackage main\n\nfunc main() {}\n")
+	writeFile(t, root, "main.go", "// Package main is a test package.\npackage main\n\n// main is the empty fixture entry point and returns no value.\nfunc main() {}\n")
 	writeFile(t, root, "ignored.go", "// Package main is a test package.\npackage main\n")
 	writeFile(t, root, "notes.log", "noise\n")
 	t.Chdir(root)
@@ -205,10 +211,11 @@ func TestAnalyseRespectsGitignoreByDefault(t *testing.T) {
 }
 
 // TestAnalyseIncludeIgnoredBypassesGitignore checks that JSON records --include-ignored and names ignored.go without any gitignored skip reason.
+// Returns no value.
 func TestAnalyseIncludeIgnoredBypassesGitignore(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "ignored.go\n")
-	writeFile(t, root, "main.go", "// Package main is a test package.\npackage main\n\nfunc main() {}\n")
+	writeFile(t, root, "main.go", "// Package main is a test package.\npackage main\n\n// main is the empty fixture entry point and returns no value.\nfunc main() {}\n")
 	writeFile(t, root, "ignored.go", "// Package main is a test package.\npackage main\n")
 	t.Chdir(root)
 
@@ -229,11 +236,12 @@ func TestAnalyseIncludeIgnoredBypassesGitignore(t *testing.T) {
 
 // TestAnalyseIncludeIgnoredPreservesConfigIgnores confirms paths.ignore still applies under --include-ignored.
 // secret.go is gitignored and in paths.ignore, so it must stay unscanned, appear in paths.ignoredPaths and keep the config-ignore reason.
+// Returns no value.
 func TestAnalyseIncludeIgnoredPreservesConfigIgnores(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "secret.go\n")
 	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore:\n    - secret.go\n")
-	writeFile(t, root, "main.go", "// Package main is a test package.\npackage main\n\nfunc main() {}\n")
+	writeFile(t, root, "main.go", "// Package main is a test package.\npackage main\n\n// main is the empty fixture entry point and returns no value.\nfunc main() {}\n")
 	writeFile(t, root, "secret.go", "// Package main is a test package.\npackage main\n")
 	t.Chdir(root)
 
@@ -289,6 +297,7 @@ func runGoldenCLI(args ...string) (string, string, int) {
 //
 // name is the file under testdata/golden, and got is the actual output, compared after CRLF line endings become LF.
 // When UPDATE_GOLDEN is 1 it writes the normalized got to the file instead; a read or write failure, or a mismatch, fails the test.
+// Returns no value.
 func assertGolden(t *testing.T, name string, got string) {
 	t.Helper()
 	path := goldenPath(t, name)
@@ -342,6 +351,7 @@ func normalizeLineEndings(value string) string {
 
 // runGit invokes git inside root and fails the test if the command errors.
 // args are the git arguments after the program name, and on failure the message includes them and git's combined output.
+// Returns no value.
 func runGit(t *testing.T, root string, args ...string) {
 	t.Helper()
 	command := exec.Command("git", args...)

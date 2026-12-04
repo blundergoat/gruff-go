@@ -134,6 +134,7 @@ func (clientBindings httpClientBindings) hasDominatingNonClientWrite(laterWrites
 //
 // Blank and unresolved names, and a nil changeSite, are skipped because they cannot affect a later classified call.
 // identifier names the receiver, changeSite is the node that binds it, and holdsHTTPClient says whether the bound value holds a client.
+// Returns no value.
 func (clientBindings *httpClientBindings) recordBindingChange(identifier *ast.Ident, changeSite ast.Node, holdsHTTPClient bool) {
 	// Only a resolved local lets the scanner distinguish shadows with the same name.
 	if identifier == nil || identifier.Name == "_" || identifier.Obj == nil || changeSite == nil {
@@ -163,6 +164,7 @@ func (clientBindings *httpClientBindings) recordClientType(identifier *ast.Ident
 //
 // A pre-existing name in a mixed short declaration is only assigned, so its earlier interface type must remain dynamic.
 // identifier becomes client-typed only when declarationSite declared it and assignedValue is a client expression per httpPackageAliases.
+// Returns no value.
 func (clientBindings *httpClientBindings) recordInferredClientType(identifier *ast.Ident, declarationSite ast.Node, assignedValue ast.Expr, httpPackageAliases map[string]bool) {
 	// Only a new resolved declaration with recognizable client syntax infers this type.
 	if identifier == nil || identifier.Obj == nil || identifier.Obj.Decl != declarationSite ||

@@ -15,6 +15,7 @@ const lowerAlphanumerics = "abcdefghijklmnopqr" + "stuvwxyz0123456789"
 
 // TestInsecureRandomSecretRule checks that math/rand feeding a token, nonce or session key gets one finding.
 // A production token in a test file still warns, while sampling and crypto/rand stay quiet; a failure means the developer gets wrong advice.
+// Returns no value.
 func TestInsecureRandomSecretRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -149,6 +150,7 @@ func TestProductionTokenFixture(t *testing.T) {
 
 // TestInsecureRandomSecretRuleDistinguishesSelectionFromGeneration checks that picking an existing key with rand.Intn(len(keys)) stays quiet.
 // Alphabet token builders, key-named values, and stored, offset, mismatched or non-Intn indexes still get one finding.
+// Returns no value.
 func TestInsecureRandomSecretRuleDistinguishesSelectionFromGeneration(t *testing.T) {
 	tests := []struct {
 		name string
@@ -390,6 +392,7 @@ func chooseKey(values []string) string {
 
 // TestInsecureRandomSecretRuleIgnoresDestinationBufferName keeps secret generators visible with neutral buffer names.
 // Indexed and append forms must give the developer the same warning.
+// Returns no value.
 func TestInsecureRandomSecretRuleIgnoresDestinationBufferName(t *testing.T) {
 	indexedGenerator := `package sample
 
@@ -443,6 +446,7 @@ func generateToken(size int) string {
 
 // TestWeakCryptoRule checks that MD5 or SHA-1 on passwords and tokens, DES, RC4 and 1024-bit RSA keys each get one weak-crypto finding.
 // Plain checksums and 2048-bit RSA keys stay quiet, so a failure means gruff-go analyse gives the wrong security advice.
+// Returns no value.
 func TestWeakCryptoRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -577,6 +581,7 @@ func buildKey() {
 
 // TestWeakCryptoRulePreservesKeyContext checks that MD5 or SHA-1 in a function named for a key, like deriveKey or keyDigest, gets one finding.
 // A neutral checksum function hashing the same input stays outside the contextual rule and gets none.
+// Returns no value.
 func TestWeakCryptoRulePreservesKeyContext(t *testing.T) {
 	tests := []struct {
 		name string
@@ -636,6 +641,7 @@ func checksum(input []byte) [16]byte {
 
 // TestWeakCryptoBucketProofRejectsEscapingValues checks that a one-byte MD5 bucket index still gets one finding when its proof breaks.
 // Secret aliases, rebound or borrowed inputs, unknown byte consumers and a shadowed uint8 each break the storage-only proof.
+// Returns no value.
 func TestWeakCryptoBucketProofRejectsEscapingValues(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -673,6 +679,7 @@ func BucketKey(itemID, secretToken string) string {
 
 // TestWeakCryptoRuleDistinguishesBucketIndexFromKeyMaterial checks what a developer sees when a storage bucket uses one digest byte.
 // A full digest key or secret input still needs a security warning.
+// Returns no value.
 func TestWeakCryptoRuleDistinguishesBucketIndexFromKeyMaterial(t *testing.T) {
 	tests := []struct {
 		name string
@@ -865,6 +872,7 @@ func BucketKey(itemID string) string {
 
 // TestWeakCryptoBucketInputLengthObservations checks that Vault's len(input) check after Write keeps a bucket digest quiet.
 // A len shadowed globally or locally to mutate the input, or an input rebound to a secret, brings back one finding.
+// Returns no value.
 func TestWeakCryptoBucketInputLengthObservations(t *testing.T) {
 	tests := []struct {
 		name        string

@@ -22,6 +22,7 @@ import (
 // TestInitWritesDefaultConfigFile checks plain gruff-go init writes .gruff-go.yaml in the working directory and that it parses cleanly.
 //
 // It also pins the stdout confirmation and the baseline hint, and that init prints the baseline command without creating gruff-baseline.json.
+// Returns no value.
 func TestInitWritesDefaultConfigFile(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -50,6 +51,7 @@ func TestInitWritesDefaultConfigFile(t *testing.T) {
 }
 
 // TestInitRefusesToOverwriteWithoutForce makes sure a second init call does not silently clobber existing edits. The user must opt in with --force.
+// Returns no value.
 func TestInitRefusesToOverwriteWithoutForce(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -74,6 +76,7 @@ func TestInitRefusesToOverwriteWithoutForce(t *testing.T) {
 }
 
 // TestInitForcePreservesInvalidInput guards the rollback copy when preservation is impossible.
+// Returns no value.
 func TestInitForcePreservesInvalidInput(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -97,6 +100,7 @@ func TestInitForcePreservesInvalidInput(t *testing.T) {
 // TestInitForcePreservesExistingTuning verifies init --force merges existing tuning into the regenerated config instead of clobbering it.
 //
 // A hand-tuned .gruff-go.yaml keeps its paths.ignore, allowlists and per-rule overrides, and stderr says the tuning was preserved.
+// Returns no value.
 func TestInitForcePreservesExistingTuning(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -160,6 +164,7 @@ rules:
 //
 // The output must parse, omit severity: medium and severity: notice, and retain the fixture's paths, ID, threshold: 4 and minWordsBeyondSymbol: 3.
 // When the strict load fails the old config must still be recovered; the prior-tuning-lost warning would mean it was not.
+// Returns no value.
 func TestInitForcePreservesPreADR009Config(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -221,6 +226,7 @@ rules:
 //
 // The fixture's failOn entries must survive init --force, and stderr must mention failOn entries.
 // The regenerated file must also parse back with the tuned analyse and dashboard entries intact.
+// Returns no value.
 func TestInitForcePreservesFailOnBlock(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -269,6 +275,7 @@ failOn:
 // TestInitForceResetDiscardsExistingTuning verifies the explicit escape hatch, init --force --reset, for users who want a fresh defaults file.
 //
 // Here the old destructive overwrite is wanted: preserved paths.ignore entries vanish and the file carries an empty ignore list.
+// Returns no value.
 func TestInitForceResetDiscardsExistingTuning(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -298,6 +305,7 @@ paths:
 }
 
 // TestInitResetRequiresForce locks in the destructive-reset guard documented in the setup footgun: --reset is only meaningful with --force.
+// Returns no value.
 func TestInitResetRequiresForce(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -317,10 +325,11 @@ func TestInitResetRequiresForce(t *testing.T) {
 // TestBootstrapPromptCreatesConfigOnYes runs analyse with a faked TTY stdin that answers y, as a first run in a project with no config would.
 //
 // After analyse returns, the config file must exist; stderr must contain the prompt question, confirmation and baseline hint.
+// Returns no value.
 func TestBootstrapPromptCreatesConfigOnYes(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
-	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
+	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\n// main is the empty fixture entry point and returns no value.\nfunc main() {}\n")
 
 	withFakeTerminalStdin(t, strings.NewReader("y\n"))
 
@@ -346,10 +355,11 @@ func TestBootstrapPromptCreatesConfigOnYes(t *testing.T) {
 }
 
 // TestBootstrapPromptDoesNotCorruptJSONOutput verifies interactive bootstrap text never precedes machine-readable stdout.
+// Returns no value.
 func TestBootstrapPromptDoesNotCorruptJSONOutput(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
-	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
+	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\n// main is the empty fixture entry point and returns no value.\nfunc main() {}\n")
 
 	withFakeTerminalStdin(t, strings.NewReader("y\n"))
 
@@ -369,10 +379,11 @@ func TestBootstrapPromptDoesNotCorruptJSONOutput(t *testing.T) {
 }
 
 // TestBootstrapPromptSkippedOnNoInteraction checks that -n leaves no config file, exits 0 and puts no prompt question on stdout.
+// Returns no value.
 func TestBootstrapPromptSkippedOnNoInteraction(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
-	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
+	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\n// main is the empty fixture entry point and returns no value.\nfunc main() {}\n")
 
 	withFakeTerminalStdin(t, strings.NewReader("y\n"))
 
@@ -389,10 +400,11 @@ func TestBootstrapPromptSkippedOnNoInteraction(t *testing.T) {
 }
 
 // TestBootstrapPromptSkippedWithNoConfig checks that --no-config exits 0 without creating a config or writing the prompt question to stdout.
+// Returns no value.
 func TestBootstrapPromptSkippedWithNoConfig(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
-	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
+	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\n// main is the empty fixture entry point and returns no value.\nfunc main() {}\n")
 
 	withFakeTerminalStdin(t, strings.NewReader("y\n"))
 
@@ -411,10 +423,11 @@ func TestBootstrapPromptSkippedWithNoConfig(t *testing.T) {
 // TestBootstrapPromptDecliningKeepsBuiltInDefaults verifies that answering n leaves no config file on disk.
 //
 // The scan exits 0, and the prompt question appears on stderr and is absent from stdout.
+// Returns no value.
 func TestBootstrapPromptDecliningKeepsBuiltInDefaults(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
-	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
+	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\n// main is the empty fixture entry point and returns no value.\nfunc main() {}\n")
 
 	withFakeTerminalStdin(t, strings.NewReader("n\n"))
 
@@ -436,6 +449,7 @@ func TestBootstrapPromptDecliningKeepsBuiltInDefaults(t *testing.T) {
 // withFakeTerminalStdin makes the bootstrap prompt read its answer from reader and forces the TTY check to pass for one test.
 //
 // Cleanup restores whatever reader and terminal check were set before, so later tests do not share this fake input.
+// Returns no value.
 func withFakeTerminalStdin(t *testing.T, reader io.Reader) {
 	t.Helper()
 	prevReader := promptStdin

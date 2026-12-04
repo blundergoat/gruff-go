@@ -1,19 +1,23 @@
 // Package analysis tests baseline classification inside the scan runner.
-// These journeys verify the counts and detail arrays a user receives after
-// duplicate or line-shifted findings are compared with a saved baseline.
+//
+// These journeys check the counts and detail arrays a user gets when duplicate or line-shifted findings meet a saved baseline.
+// They also check that a scan of part of the project never reports a reviewed finding in an unread file as resolved.
 package analysis
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/blundergoat/gruff-go/internal/baseline"
 	"github.com/blundergoat/gruff-go/internal/finding"
+	"github.com/blundergoat/gruff-go/internal/rule"
 )
 
 // TestApplyBaselineReportsOneToOneCardinality checks that summaries count every current finding and duplicate baseline entry exactly once.
 //
 // A failure points at wrong new, unchanged or resolved totals, mismatched compatibility counts or detail lists, or a fixture setup error.
+// Returns no value.
 func TestApplyBaselineReportsOneToOneCardinality(t *testing.T) {
 	// Both findings share one subject and differ only by line, as when a user adds code above an existing issue.
 	exactFinding := runnerBaselineTestFinding(10)
@@ -71,7 +75,7 @@ func TestApplyBaselineReportsOneToOneCardinality(t *testing.T) {
 			for _, occurrence := range baselineFile.Occurrences {
 				reviewedOccurrences += occurrence.Count
 			}
-			newFindings, summary, diagnostics := applyBaseline(projectRoot, testCase.currentFindings, nil, "baseline.json", true)
+			newFindings, summary, diagnostics := applyBaseline(projectRoot, testCase.currentFindings, nil, Options{BaselinePath: "baseline.json", BaselineShow: true}, true)
 			// A valid baseline should not create a user-facing diagnostic.
 			if len(diagnostics) != 0 {
 				t.Fatalf("diagnostics = %#v, want none", diagnostics)
@@ -98,6 +102,106 @@ func TestApplyBaselineReportsOneToOneCardinality(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestPartialScanReportsNoReviewedFindingResolved checks that a scan of one file leaves the reviewed findings in other files unresolved.
+//
+// A failure means a scan of part of the project counted debt in a file it never read as fixed, which makes pruning the baseline unsafe.
+// Returns no value.
+func TestPartialScanReportsNoReviewedFindingResolved(t *testing.T) {
+	root, reg, basePath := writeTwoFileBaselineProject(t)
+
+	report, err := Analyze(Options{Root: root, Paths: []string{"a.go"}, Registry: reg, BaselinePath: basePath, FailOn: finding.FailThresholdNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// b.go was never read, so its reviewed finding is unknown rather than resolved.
+	if report.Baseline.ResolvedFindings != 0 || report.Baseline.StaleEntries != 0 || report.Baseline.UnchangedFindings != 1 {
+		t.Fatalf("resolved/stale/unchanged = %d/%d/%d, want 0/0/1", report.Baseline.ResolvedFindings, report.Baseline.StaleEntries, report.Baseline.UnchangedFindings)
+	}
+}
+
+// TestFullScanReportsRemovedReviewedFindingResolved checks that a whole-project scan still reports a reviewed finding the code no longer has.
+//
+// The "./" spelling and a link to the project root each count as a whole-project scan, as does the default empty path list.
+// A failure means the partial-scan rule also hid real resolved debt.
+// Returns no value.
+func TestFullScanReportsRemovedReviewedFindingResolved(t *testing.T) {
+	for _, target := range []string{"", "./", "link"} {
+		root, reg, basePath := writeTwoFileBaselineProject(t)
+		// Renaming B's GetName to Name removes one reviewed finding, which only a whole-project scan may report resolved.
+		writeFile(t, root, "b.go", "// Package p tests partial-scan baselines.\npackage p\n\n// B is a type.\ntype B struct{ name string }\n\n// Name returns the name.\nfunc (b B) Name() string { return b.name }\n")
+
+		var paths []string
+		if target == "link" {
+			target = filepath.Join(t.TempDir(), "linked-project")
+			if err := os.Symlink(root, target); err != nil {
+				t.Skipf("symlinks unavailable: %v", err)
+			}
+		}
+		if target != "" {
+			paths = []string{target}
+		}
+		report, err := Analyze(Options{Root: root, Paths: paths, Registry: reg, BaselinePath: basePath, FailOn: finding.FailThresholdNone})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if report.Baseline.ResolvedFindings != 1 || report.Baseline.UnchangedFindings != 1 {
+			t.Fatalf("paths %q: resolved/unchanged = %d/%d, want 1/1", paths, report.Baseline.ResolvedFindings, report.Baseline.UnchangedFindings)
+		}
+	}
+}
+
+// TestIgnoredLinkDoesNotCountAsAWholeProjectScan checks that scanning an ignored link to the project root resolves no reviewed finding.
+//
+// A failure means an ignored alias of the root counted as a whole-project scan and reported unread reviewed findings as resolved.
+// Returns no value.
+func TestIgnoredLinkDoesNotCountAsAWholeProjectScan(t *testing.T) {
+	root, registry, basePath := writeTwoFileBaselineProject(t)
+	if err := os.Symlink(".", filepath.Join(root, "alias")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	report, err := Analyze(Options{
+		Root: root, Registry: registry, BaselinePath: basePath, FailOn: finding.FailThresholdNone,
+		Paths: []string{"alias"}, IgnorePaths: []string{"alias"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(report.Paths.Scanned) != 0 || !report.Baseline.Applied || report.Baseline.ResolvedFindings != 0 {
+		t.Fatalf("scanned = %v, baseline = %#v, want a partial scan with no resolutions", report.Paths.Scanned, report.Baseline)
+	}
+}
+
+// writeTwoFileBaselineProject writes a project whose two files each hold one reviewed naming.get-prefix finding.
+//
+// It returns the project root, the registry that reports the finding, and the path of the baseline written from a whole-project scan.
+func writeTwoFileBaselineProject(t *testing.T) (string, rule.Registry, string) {
+	t.Helper()
+	root := t.TempDir()
+	writeFile(t, root, "a.go", "// Package p tests partial-scan baselines.\npackage p\n\n// A is a type.\ntype A struct{ name string }\n\n// GetName returns the name.\nfunc (a A) GetName() string { return a.name }\n")
+	writeFile(t, root, "b.go", "// Package p tests partial-scan baselines.\npackage p\n\n// B is a type.\ntype B struct{ name string }\n\n// GetName returns the name.\nfunc (b B) GetName() string { return b.name }\n")
+	reg, err := rule.DefaultsConfigured(rule.Config{Enabled: map[string]bool{"naming.get-prefix": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstReport, err := Analyze(Options{Root: root, Registry: reg, FailOn: finding.FailThresholdNone})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The baseline must review both files' findings, or the partial scan has nothing outside its scope to miscount.
+	if len(firstReport.Findings) != 2 {
+		t.Fatalf("first scan findings = %d, want one per file", len(firstReport.Findings))
+	}
+	baseFile, err := baseline.FromFindings(firstReport.Findings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	basePath := filepath.Join(root, "gruff-baseline.json")
+	if err := baseline.Write(basePath, baseFile); err != nil {
+		t.Fatal(err)
+	}
+	return root, reg, basePath
 }
 
 // runnerBaselineTestFinding creates one same-subject finding at a selected line.

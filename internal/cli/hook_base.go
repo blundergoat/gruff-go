@@ -17,6 +17,7 @@ import (
 	"github.com/blundergoat/gruff-go/internal/diff"
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/rule"
+	"github.com/blundergoat/gruff-go/internal/source"
 )
 
 // hookFindingBaseline stores the optional prior findings used by hook new-only.
@@ -195,6 +196,8 @@ func pathsRelativeToProject(root string, paths []string) []string {
 	relative := make([]string, len(resolved))
 	// Express files inside the project relative to its root so the same hook inputs work in the exported comparison tree.
 	for index, path := range resolved {
+		// A symbolic link in the operand may exist only in the working tree, so use the path it points to when matching the exported tree.
+		path = source.ResolveTarget(root, path)
 		relative[index] = path
 		// Keep paths outside the chosen project absolute so discovery can explain the original request.
 		if filepath.IsAbs(path) && isSameOrDescendant(path, root) {

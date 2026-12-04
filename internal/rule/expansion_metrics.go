@@ -1,6 +1,7 @@
 // Package rule defines the checks users see in gruff-go scan results.
 //
-// This file holds size.parameter-count, complexity.nesting-depth and docs.exported-symbol-comment, all enabled by default.
+// This file holds size.parameter-count, complexity.nesting-depth, docs.exported-symbol-comment and docs.unexported-function-comment.
+// All four are enabled by default.
 // Each finding names a structural symptom with advice, which can be to avoid further growth rather than to change existing code.
 package rule
 
@@ -319,6 +320,55 @@ func (r ExportedSymbolCommentRule) AnalyzeUnit(unit parser.Unit, _ Context) []fi
 	findings := []finding.Finding{}
 	for _, decl := range unit.AST.Decls {
 		findings = append(findings, exportedDeclFindings(unit, decl)...)
+	}
+	return findings
+}
+
+// UnexportedFunctionCommentRule reports unexported functions and methods that have no doc comment.
+// An exported method on an unexported type counts as unexported, and functions named _ are skipped.
+type UnexportedFunctionCommentRule struct{}
+
+// Definition declares the default-on docs.unexported-function-comment rule.
+// It returns an advisory documentation rule with high confidence.
+func (UnexportedFunctionCommentRule) Definition() Definition {
+	return Definition{
+		ID:             "docs.unexported-function-comment",
+		Title:          "Unexported function comment",
+		Description:    "Flags unexported Go functions and methods, including methods on unexported types, that have no doc comment.",
+		Pillar:         finding.PillarDocumentation,
+		Severity:       finding.SeverityAdvisory,
+		Confidence:     finding.ConfidenceHigh,
+		DefaultEnabled: true,
+		Remediation:    "Add a doc comment naming the function and explaining its purpose, inputs and return.",
+	}
+}
+
+// AnalyzeUnit reports each uncommented unexported function or method in the unit, in declaration order.
+// It returns an empty slice when every one is commented, and nil when the unit has no AST or file set.
+func (UnexportedFunctionCommentRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
+	if unit.AST == nil || unit.FileSet == nil {
+		return nil
+	}
+	findings := []finding.Finding{}
+	for _, decl := range unit.AST.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name == "_" || isExportedFunc(fn) || hasDoc(fn.Doc) {
+			continue
+		}
+		position := unit.FileSet.Position(fn.Pos())
+		kind := funcKind(fn)
+		message := fmt.Sprintf("unexported %s %q has no doc comment", kind, fn.Name.Name)
+		// An exported method name is private only through its receiver, so the message names the unexported type instead.
+		if ast.IsExported(fn.Name.Name) && fn.Recv != nil && len(fn.Recv.List) > 0 {
+			message = fmt.Sprintf("method %q on unexported type %q has no doc comment", fn.Name.Name, parser.ReceiverTypeName(fn.Recv.List[0]))
+		}
+		findings = append(findings, finding.Finding{
+			Message:  message,
+			File:     unit.File.Path,
+			Location: &finding.Location{Line: position.Line},
+			Symbol:   functionName(fn),
+			Metadata: map[string]any{"symbol": fn.Name.Name, "kind": kind},
+		})
 	}
 	return findings
 }

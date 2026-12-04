@@ -16,6 +16,7 @@ import (
 // TestAnalyseNoBaselineOverridesBaseline confirms --no-baseline is accepted and wins over a --baseline path on the same command line.
 //
 // The report must show no applied baseline and exactly one unsuppressed finding.
+// Returns no value.
 func TestAnalyseNoBaselineOverridesBaseline(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -39,6 +40,7 @@ func TestAnalyseNoBaselineOverridesBaseline(t *testing.T) {
 //
 // An empty value is malformed for the same reason a garbled one is: the caller asked for a scoped run and named nothing.
 // Stdout must still hold a readable JSON envelope with exactly one changed-region diagnostic and no findings.
+// Returns no value.
 func TestAnalyseRefusesChangedRangesItCannotScope(t *testing.T) {
 	// =abc is a garbled range and the empty string names nothing; both must be refused the same way.
 	for _, ranges := range []string{"=abc", ""} {
@@ -68,6 +70,7 @@ func TestAnalyseRefusesChangedRangesItCannotScope(t *testing.T) {
 //
 // An empty value is malformed for the same reason a garbled one is, and the run must not widen to the whole tree.
 // Reading it as no filter would hand an agent a whole-tree finding list attributed to the edit it just made.
+// Returns no value.
 func TestHookRefusesChangedRangesItCannotScope(t *testing.T) {
 	for _, ranges := range []string{"=abc", ""} {
 		root := t.TempDir()
@@ -91,6 +94,7 @@ func TestHookRefusesChangedRangesItCannotScope(t *testing.T) {
 //
 // Symbol scope must leave a nonempty list shorter than the full scan's, and summary.suppressedFindings must account for the difference.
 // The diff caveat must also warn the user that the report is changed-region scoped.
+// Returns no value.
 func TestAnalyseChangedRangesNoBaselineSuppressedMath(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "two.go", doubleComplexFixture())
@@ -125,7 +129,7 @@ func doubleComplexFixture() string {
 	return `// Package sample is a test package.
 package sample
 
-// RiskyOne is intentionally over the cognitive threshold for fixture use, with independent branches.
+// RiskyOne is intentionally over the cognitive threshold for fixture use, with independent branches. Returns no value.
 func RiskyOne(a int) {
 	if a == 1 {
 		_ = a
@@ -207,7 +211,7 @@ func RiskyOne(a int) {
 	}
 }
 
-// RiskyTwo is intentionally over the cognitive threshold for fixture use, with independent branches.
+// RiskyTwo is intentionally over the cognitive threshold for fixture use, with independent branches. Returns no value.
 func RiskyTwo(a int) {
 	if a == 1 {
 		_ = a
@@ -293,6 +297,7 @@ func RiskyTwo(a int) {
 
 // TestAnalyseAppliesADiscoveredBaselineAndNamesIt pins ADR-006: a gruff-baseline.json at the project root applies
 // without --baseline, the text report names it and its source, and --no-baseline declines it.
+// Returns no value.
 func TestAnalyseAppliesADiscoveredBaselineAndNamesIt(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())

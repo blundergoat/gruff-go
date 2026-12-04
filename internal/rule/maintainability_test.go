@@ -8,6 +8,7 @@ import "testing"
 // TestIgnoredErrorRule checks IgnoredErrorRule on a fixture that discards three errors with _ = and also discards a plain int value.
 //
 // It expects exactly two findings for direct ignored errors, with calls handled conservatively; any other count fails and prints the findings.
+// Returns no value.
 func TestIgnoredErrorRule(t *testing.T) {
 	unit := parseOne(t, "maintain.go", `// Package sample is a test package.
 package sample
@@ -34,6 +35,7 @@ func sample(file interface{ Close() error }) {
 
 // TestContextTODOProductionRule expects one finding from a production fixture with TODO and Background, and none from a test fixture.
 // A count failure prints the production or test-file findings that were reported.
+// Returns no value.
 func TestContextTODOProductionRule(t *testing.T) {
 	production := parseOne(t, "service.go", `// Package sample is a test package.
 package sample

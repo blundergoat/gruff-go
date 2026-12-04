@@ -14,6 +14,7 @@ import (
 //
 // t checks that each route emits its approved marker and no route leaks a reusable fragment into the hook payload.
 // A failure means hook --format json on a secrets file exits non-zero, misses a route, shows an unapproved preview, or leaks a fragment.
+// Returns no value.
 func TestHookSensitivePreviewPolicy(t *testing.T) {
 	states := []struct {
 		name string
@@ -97,6 +98,7 @@ func hookSensitiveFixture() (string, []string) {
 // A GCP service-account finding also needs a private-key secondaryPreview marker, and each of the seven tracked rule IDs must appear in findings.
 //
 // t fails the test with the rule whose preview drifted from its marker, or with the tracked rule the fixture never triggered.
+// Returns no value.
 func assertHookSensitiveMarkers(t *testing.T, findings []hookFinding) {
 	t.Helper()
 	wantRules := map[string]bool{

@@ -12,6 +12,7 @@ import (
 
 // TestWriteHTMLFindingRowsCarryDataAttributes asserts the static report still emits filter data attributes.
 // A failure means a finding row lost one of the data attributes the interactive layer reads for filtering or grouping.
+// Returns no value.
 func TestWriteHTMLFindingRowsCarryDataAttributes(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -34,6 +35,7 @@ func TestWriteHTMLFindingRowsCarryDataAttributes(t *testing.T) {
 }
 
 // TestWriteHTMLInteractiveEmitsFilterForm verifies the interactive report renders the filter form and findings list.
+// Returns no value.
 func TestWriteHTMLInteractiveEmitsFilterForm(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -65,6 +67,7 @@ func TestWriteHTMLInteractiveEmitsFilterForm(t *testing.T) {
 
 // TestWriteHTMLNonInteractiveOmitsScript verifies the static report omits the interactive script and filter markers.
 // A failure means static reports would ship script or filter markup they never use.
+// Returns no value.
 func TestWriteHTMLNonInteractiveOmitsScript(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -85,6 +88,7 @@ func TestWriteHTMLNonInteractiveOmitsScript(t *testing.T) {
 }
 
 // TestWriteHTMLInteractiveSeverityOptionOrder asserts severity options appear in canonical priority order.
+// Returns no value.
 func TestWriteHTMLInteractiveSeverityOptionOrder(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -111,6 +115,7 @@ func TestWriteHTMLInteractiveSeverityOptionOrder(t *testing.T) {
 
 // TestWriteHTMLInteractivePillarOptionsSortedAndDeduped asserts the complexity, naming and size pillar options are present and alphabetical.
 // It does not count duplicates despite its name, so a repeated option would still pass.
+// Returns no value.
 func TestWriteHTMLInteractivePillarOptionsSortedAndDeduped(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -139,6 +144,7 @@ func TestWriteHTMLInteractivePillarOptionsSortedAndDeduped(t *testing.T) {
 
 // TestWriteHTMLInteractiveCountReflectsAllFindings asserts the filter count starts at the full finding total.
 // It checks the generated HTML, not the browser script, for the fixture's initial text, 5 of 5 findings shown.
+// Returns no value.
 func TestWriteHTMLInteractiveCountReflectsAllFindings(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer

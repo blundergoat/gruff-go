@@ -46,6 +46,7 @@ func findingKeys(findings []finding.Finding) []string {
 //
 // kept is the finding list left after the exclusions ran over corpusFindings; the removed keys are the corpus key counts minus those in kept.
 // wantRemoved lists the expected findingKeys entries, one per removed occurrence in any order; nil or empty means nothing may be removed.
+// Returns no value.
 func assertRemovedExactly(t *testing.T, kept []finding.Finding, wantRemoved []string) {
 	t.Helper()
 	keptCounts := map[string]int{}
@@ -81,6 +82,7 @@ func assertRemovedExactly(t *testing.T, kept []finding.Finding, wantRemoved []st
 // TestExactRuleAndPathSuppressesEveryOccurrence covers the exact-rule-and-path case.
 //
 // Both occurrences of one rule in one file go, its sibling file keeps reporting, and another rule in the same file keeps reporting.
+// Returns no value.
 func TestExactRuleAndPathSuppressesEveryOccurrence(t *testing.T) {
 	exclusions := []SensitiveExclusion{{
 		Rule:   "sensitive-data.aws-access-key",
@@ -102,6 +104,7 @@ func TestExactRuleAndPathSuppressesEveryOccurrence(t *testing.T) {
 // TestScopeMatchingNothingReportsZero covers the scope-matching-nothing case.
 //
 // An entry whose file carries no such finding is not an error and reports 0 suppressed, so fixing the underlying problem never breaks a build.
+// Returns no value.
 func TestScopeMatchingNothingReportsZero(t *testing.T) {
 	exclusions := []SensitiveExclusion{{
 		Rule:   "sensitive-data.aws-access-key",
@@ -120,6 +123,7 @@ func TestScopeMatchingNothingReportsZero(t *testing.T) {
 // TestSymbolNarrowsScope covers the symbol-narrows-scope case.
 //
 // No sensitive-data rule stamps a symbol, so an entry carrying one correctly claims nothing and the finding survives.
+// Returns no value.
 func TestSymbolNarrowsScope(t *testing.T) {
 	exclusions := []SensitiveExclusion{{
 		Rule:   "sensitive-data.aws-access-key",
@@ -139,6 +143,7 @@ func TestSymbolNarrowsScope(t *testing.T) {
 // TestSymbolMatchesWhenTheFindingStampsOne verifies the symbol narrowing is real rather than inert by construction.
 //
 // A finding carrying the configured symbol is suppressed and its symbol-free sibling is not.
+// Returns no value.
 func TestSymbolMatchesWhenTheFindingStampsOne(t *testing.T) {
 	findings := []finding.Finding{
 		{RuleID: "sensitive-data.aws-access-key", File: "secrets/aws.env", Symbol: "SyntheticFixtureSymbol"},
@@ -163,6 +168,7 @@ func TestSymbolMatchesWhenTheFindingStampsOne(t *testing.T) {
 
 // TestTwoDistinctEntriesCountIndependently covers the two-distinct-entries case:
 // each entry reports its own count and neither absorbs the other's findings.
+// Returns no value.
 func TestTwoDistinctEntriesCountIndependently(t *testing.T) {
 	exclusions := []SensitiveExclusion{
 		{Rule: "sensitive-data.aws-access-key", Path: "secrets/aws.env", Reason: "Synthetic AWS key in the redaction corpus."},
@@ -182,6 +188,7 @@ func TestTwoDistinctEntriesCountIndependently(t *testing.T) {
 }
 
 // TestSameRuleInAnotherFileSurvives covers the same-rule-other-file-survives case: excluding the sibling file leaves the primary file reporting.
+// Returns no value.
 func TestSameRuleInAnotherFileSurvives(t *testing.T) {
 	exclusions := []SensitiveExclusion{{
 		Rule:   "sensitive-data.aws-access-key",
@@ -201,6 +208,7 @@ func TestSameRuleInAnotherFileSurvives(t *testing.T) {
 //
 // The error-severity AWS key leaves the finding list, the counts and the resolved exit code, so a report that fails on errors exits 0.
 // The suppressions audit row still records the one finding it removed.
+// Returns no value.
 func TestSuppressedFindingsLeaveScoringAndExitCodes(t *testing.T) {
 	findings := []finding.Finding{{
 		RuleID:   "sensitive-data.aws-access-key",
@@ -239,6 +247,7 @@ func TestSuppressedFindingsLeaveScoringAndExitCodes(t *testing.T) {
 // TestSuppressionAuditSerialisesTheFamilyShape pins the direct JSON encoding of one suppression summary from ApplySensitiveExclusions.
 //
 // It also proves the row carries configuration text only, never a message excerpt, preview, or matched value.
+// Returns no value.
 func TestSuppressionAuditSerialisesTheFamilyShape(t *testing.T) {
 	exclusions := []SensitiveExclusion{{
 		Rule:   "sensitive-data.aws-access-key",
@@ -263,6 +272,7 @@ func TestSuppressionAuditSerialisesTheFamilyShape(t *testing.T) {
 
 // TestReportAlwaysCarriesASuppressionsArray verifies the machine report publishes an empty suppressions array rather than null.
 // A project that configured no exclusions still gets the key, so consumers can read it unconditionally.
+// Returns no value.
 func TestReportAlwaysCarriesASuppressionsArray(t *testing.T) {
 	report := NewReport(ReportInput{
 		Root:    "/repo",
@@ -284,6 +294,7 @@ func TestReportAlwaysCarriesASuppressionsArray(t *testing.T) {
 //
 // Case folds over ASCII letters only, so a dotted capital I never becomes a plain i.
 // A backslash separates directories even on Unix, as the other four ports split on it.
+// Returns no value.
 func TestBuiltInTestPathMatchesAsEveryPortDoes(t *testing.T) {
 	cases := map[string]bool{
 		"Tests/Fixtures/keys.json": true,

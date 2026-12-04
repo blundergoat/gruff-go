@@ -18,6 +18,7 @@ import (
 
 // TestMachineReportFormats end-to-end checks the SARIF, summary JSON, and GitHub annotation outputs together for one warning finding.
 // A failure means one machine-readable format lost a contract field, such as the SARIF durable identity or the GitHub annotation line.
+// Returns no value.
 func TestMachineReportFormats(t *testing.T) {
 	item := finding.Finding{
 		RuleID:      "size.file-length",
@@ -87,6 +88,7 @@ func TestMachineReportFormats(t *testing.T) {
 //
 // Every output format must show the bounded-deep-scan diagnostic and its override=cli detail, so the user learns the scan was bounded.
 // A failing subtest names the renderer that would hide it.
+// Returns no value.
 func TestBoundedDeepScanDiagnosticReachesEveryRenderer(t *testing.T) {
 	nonFatal := false
 	diagnostic := analysis.Diagnostic{
@@ -133,6 +135,7 @@ func TestBoundedDeepScanDiagnosticReachesEveryRenderer(t *testing.T) {
 //
 // It feeds rule definitions in reverse order and a finding path with a dot-slash and a backslash, so sorting and normalising are exercised.
 // A failure names the field that drifted, such as rule order, ruleIndex, partialFingerprints or the run score.
+// Returns no value.
 func TestWriteSARIFContract(t *testing.T) {
 	definitions := reversedDefinitions(defaultDefinitions())
 	item := sarifContractFinding()
@@ -170,6 +173,7 @@ func TestWriteSARIFContract(t *testing.T) {
 //
 // A sensitive result carries no partialFingerprints or fingerprint property, which code scanning would keep as a durable name for a secret.
 // A separator-bearing symbol keeps only its port-local property; the ordinary result keeps both, so the writer still emits identities.
+// Returns no value.
 func TestWriteSARIFWithholdsIdentityFromUnnameableFindings(t *testing.T) {
 	ordinary := sarifContractFinding()
 	sensitive := finding.Finding{
@@ -289,6 +293,7 @@ func requireSingleSARIFRun(t *testing.T, payload sarifLog) sarifRun {
 
 // requireSARIFDriver asserts the driver identity matches the gruff-go tool and pinned semantic version.
 // The driver must name gruff-go at 0.6.0, so a release version bump must update this literal too.
+// Returns no value.
 func requireSARIFDriver(t *testing.T, driver sarifDriver) {
 	t.Helper()
 	if driver.Name != "gruff-go" || driver.SemanticVersion != "0.6.0" {
@@ -298,6 +303,7 @@ func requireSARIFDriver(t *testing.T, driver sarifDriver) {
 
 // requireSARIFRulesSorted asserts the driver rules appear in ID-sorted order.
 // A failure names the first out-of-order pair in rules, which means the reversed definitions from TestWriteSARIFContract were not re-sorted.
+// Returns no value.
 func requireSARIFRulesSorted(t *testing.T, rules []sarifRule) {
 	t.Helper()
 	for index := 1; index < len(rules); index++ {
@@ -309,6 +315,7 @@ func requireSARIFRulesSorted(t *testing.T, rules []sarifRule) {
 
 // requireSARIFRulesCapability asserts every driver rule advertises the parser capability.
 // The rules are the driver rule entries; an empty list fails the test, as does any entry whose Properties.Capability is not rule.CapabilityParser.
+// Returns no value.
 func requireSARIFRulesCapability(t *testing.T, rules []sarifRule) {
 	t.Helper()
 	if len(rules) == 0 {
@@ -333,6 +340,7 @@ func requireSingleSARIFResult(t *testing.T, results []sarifResult) sarifResult {
 
 // requireSARIFResultIdentity checks the finding's rule ID and requires the SARIF level error.
 // The result must carry item.RuleID; the level is fixed rather than derived from item.Severity, so callers pass an error-severity item.
+// Returns no value.
 func requireSARIFResultIdentity(t *testing.T, result sarifResult, item finding.Finding) {
 	t.Helper()
 	if result.RuleID != item.RuleID || result.Level != "error" {
@@ -344,6 +352,7 @@ func requireSARIFResultIdentity(t *testing.T, result sarifResult, item finding.F
 //
 // It fails the test when result has no RuleIndex or the index falls outside rules.
 // It also fails when the entry at that index in rules has an ID other than result.RuleID.
+// Returns no value.
 func requireSARIFRuleIndex(t *testing.T, result sarifResult, rules []sarifRule) {
 	t.Helper()
 	if result.RuleIndex == nil {
@@ -359,6 +368,7 @@ func requireSARIFRuleIndex(t *testing.T, result sarifResult, rules []sarifRule) 
 
 // requireNoRawSARIFResultKeys fails the test when forbidden SARIF result keys are present in the raw JSON.
 // The result is one decoded raw result object, and keys lists names it must lack, such as codeFlows, threadFlows and fixes.
+// Returns no value.
 func requireNoRawSARIFResultKeys(t *testing.T, result map[string]any, keys ...string) {
 	t.Helper()
 	for _, key := range keys {
@@ -386,6 +396,7 @@ func baselineIdentityOf(t *testing.T, item finding.Finding) string {
 //
 // The want value is the expected durable identity, which callers take from baselineIdentityOf rather than the finding's Fingerprint field.
 // Other keys in fingerprints are not checked, and a nil map fails unless want is empty.
+// Returns no value.
 func requireSARIFFingerprints(t *testing.T, fingerprints map[string]string, want string) {
 	t.Helper()
 	if got := fingerprints["gruffFingerprint"]; got != want {
@@ -400,6 +411,7 @@ func requireSARIFFingerprints(t *testing.T, fingerprints map[string]string, want
 //
 // It fails the test unless locations holds exactly one entry whose artifact URI equals wantURI.
 // The region must be present, and its start line, start column and end line must match the Line, Column and EndLine of want.
+// Returns no value.
 func requireSARIFLocation(t *testing.T, locations []sarifLocation, wantURI string, want finding.Location) {
 	t.Helper()
 	if len(locations) != 1 {
@@ -421,6 +433,7 @@ func requireSARIFLocation(t *testing.T, locations []sarifLocation, wantURI strin
 //
 // The properties map goes through requireSARIFMetadata, requireCoreSARIFResultProperties and requireSARIFSecondaryPillars.
 // Remediation and symbol must equal those of item; metadata and secondary pillars are compared with the sarifContractFinding values, not item.
+// Returns no value.
 func requireSARIFResultProperties(t *testing.T, properties map[string]any, item finding.Finding) {
 	t.Helper()
 	requireSARIFMetadata(t, properties)
@@ -433,6 +446,7 @@ func requireSARIFResultProperties(t *testing.T, properties map[string]any, item 
 
 // requireSARIFMetadata asserts the metadata sub-block of result.properties survives JSON round-trip.
 // The properties map must hold the lines 401 and threshold 400 that sarifContractFinding sets, which JSON decoding turns into float64.
+// Returns no value.
 func requireSARIFMetadata(t *testing.T, properties map[string]any) {
 	t.Helper()
 	metadata, ok := properties["metadata"].(map[string]any)
@@ -443,6 +457,7 @@ func requireSARIFMetadata(t *testing.T, properties map[string]any) {
 
 // requireCoreSARIFResultProperties asserts pillar, severity, and confidence are preserved in result.properties.
 // The pillar, severity and confidence entries in properties must equal the string forms of the Pillar, Severity and Confidence of item.
+// Returns no value.
 func requireCoreSARIFResultProperties(t *testing.T, properties map[string]any, item finding.Finding) {
 	t.Helper()
 	if properties["pillar"] != string(item.Pillar) ||
@@ -454,6 +469,7 @@ func requireCoreSARIFResultProperties(t *testing.T, properties map[string]any, i
 
 // requireSARIFSecondaryPillars asserts the secondary pillar list survives serialisation.
 // It fails unless the secondaryPillars entry in properties is a list holding only finding.PillarMaintain, the value sarifContractFinding sets.
+// Returns no value.
 func requireSARIFSecondaryPillars(t *testing.T, properties map[string]any) {
 	t.Helper()
 	secondaryPillars, ok := properties["secondaryPillars"].([]any)
@@ -466,6 +482,7 @@ func requireSARIFSecondaryPillars(t *testing.T, properties map[string]any) {
 //
 // The properties must carry analysis.SchemaVersion and a non-empty grade, even when wantScore is nil, so a run with a null grade fails here.
 // The caller passes the report's composite as wantScore: nil requires a null score, otherwise the score must equal the value it points to.
+// Returns no value.
 func requireSARIFRunProperties(t *testing.T, properties sarifRunProperties, wantScore *float64) {
 	t.Helper()
 	if properties.GruffSchemaVersion != analysis.SchemaVersion || properties.Grade == nil || *properties.Grade == "" {
@@ -485,6 +502,7 @@ func requireSARIFRunProperties(t *testing.T, properties sarifRunProperties, want
 
 // TestWriteSARIFOmitRuleIndexWhenRuleMissing asserts ruleIndex is omitted when no driver rule matches the finding.
 // A finding whose rule the registry lacks, such as custom.missing-rule, must still get its durable identity and a normalised location.
+// Returns no value.
 func TestWriteSARIFOmitRuleIndexWhenRuleMissing(t *testing.T) {
 	item := finding.Finding{
 		RuleID:      "custom.missing-rule",
@@ -547,6 +565,7 @@ func TestWriteSARIFOmitRuleIndexWhenRuleMissing(t *testing.T) {
 
 // TestSARIFLevelMapping checks each gruff severity maps to the documented SARIF level.
 // A failure means a SARIF consumer such as code scanning would show findings at the wrong level, for example an advisory as a warning.
+// Returns no value.
 func TestSARIFLevelMapping(t *testing.T) {
 	cases := map[finding.Severity]string{
 		finding.SeverityError:    "error",
@@ -593,6 +612,7 @@ func rawSARIFResult(t *testing.T, data []byte, index int) map[string]any {
 //
 // A finding another tool's comment suppressed stays a result with an inSource suppression carrying the audit reason, after the open results.
 // A code-scanning tool then shows it as suppressed rather than fixed.
+// Returns no value.
 func TestWriteSARIFKeepsInlineSuppressedFindingsAsSuppressedResults(t *testing.T) {
 	open := finding.Finding{RuleID: "security.shell-command", Message: "shell", File: "main.go", Location: &finding.Location{Line: 9},
 		Severity: finding.SeverityWarning, Confidence: finding.ConfidenceHigh, Pillar: finding.PillarSecurity}
@@ -637,6 +657,7 @@ func TestWriteSARIFKeepsInlineSuppressedFindingsAsSuppressedResults(t *testing.T
 }
 
 // TestSARIFURIPercentEncodesSpecialPathCharacters ensures SARIF URIs escape spaces, #, ?, and % while keeping normal paths and Windows drives intact.
+// Returns no value.
 func TestSARIFURIPercentEncodesSpecialPathCharacters(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"internal/foo/bar.go", "internal/foo/bar.go"},

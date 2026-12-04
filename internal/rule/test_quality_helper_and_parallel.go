@@ -400,6 +400,7 @@ func rangeVariableNames(stmt *ast.RangeStmt) map[string]bool {
 
 // recordRangeShadow recognises tc := tc style copies before t.Run, which stop a range variable from raising a capture finding.
 // stmt is one statement of the range body, rangeVars holds the loop's variable names, and shadowed receives each one copied to itself with :=.
+// Returns no value.
 func recordRangeShadow(stmt ast.Stmt, rangeVars, shadowed map[string]bool) {
 	assign, ok := stmt.(*ast.AssignStmt)
 	if !ok || assign.Tok != token.DEFINE || len(assign.Lhs) != len(assign.Rhs) {

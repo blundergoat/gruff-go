@@ -14,6 +14,7 @@ import (
 //
 // It does not pin the exact split, so boundary heuristics can change; the names are canonical identifiers P1 forbids flagging as placeholders.
 // A failure means the tokens did not rejoin to the original name, or no token was a standalone digit run.
+// Returns no value.
 func TestSplitIdentifierTokensPreservesDigits(t *testing.T) {
 	for _, name := range []string{"sha256", "parseHTTP2Header", "step0", "v2", "adr020", "base64", "utf8"} {
 		tokens := splitIdentifierTokens(name)

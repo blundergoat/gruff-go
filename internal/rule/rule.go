@@ -200,6 +200,7 @@ func (r *Registry) Definitions() []Definition {
 
 // applyEnablement overlays configured enabled/disabled state onto definitions.
 // enabled maps rule IDs to the user's on or off choice; unknown IDs are ignored, and an empty map leaves every rule as it was.
+// Returns no value.
 func (r *Registry) applyEnablement(enabled map[string]bool) {
 	if len(enabled) == 0 {
 		return
@@ -222,6 +223,7 @@ func (r *Registry) isSeverityConfigured(ruleID string) bool {
 
 // applySeverities overlays configured severity values onto definitions.
 // severities maps rule IDs to configured severities; IDs without a registered definition are ignored, and an empty map changes nothing.
+// Returns no value.
 func (r *Registry) applySeverities(severities map[string]finding.Severity) {
 	if len(severities) == 0 {
 		return
@@ -237,6 +239,7 @@ func (r *Registry) applySeverities(severities map[string]finding.Severity) {
 
 // refreshActiveRules rebuilds dispatch slices from configured definitions.
 // A disabled rule is left out and adds no findings; an enablement or severity override reaches a scan only after this runs again.
+// Returns no value.
 func (r *Registry) refreshActiveRules() {
 	r.activeUnitRules = r.activeUnitRules[:0]
 	for _, entry := range r.unitRules {
@@ -375,9 +378,10 @@ func addDefinition(definition Definition, seen map[string]struct{}, definitions 
 
 // applyDefinition fills rule metadata, calibrations, and fingerprints on a finding before it reaches the report.
 //
-// Confidence always comes from definition, so list-rules, the hook gate and the score read one value; other empty
-// fields of item are filled from definition, and any finding isLowerBandFinding accepts then becomes advisory.
+// Confidence always comes from definition, so list-rules, the hook gate and the score read one value.
+// Other empty fields of item are filled from definition, and any finding isLowerBandFinding accepts then becomes advisory.
 // severityConfigured marks a config-overridden severity, which bypasses test-file calibration just like an explicit finding severity.
+//
 // It returns the updated copy of item with its fingerprint computed.
 func applyDefinition(item finding.Finding, definition Definition, severityConfigured bool) finding.Finding {
 	findingHasSeverity := item.Severity != ""

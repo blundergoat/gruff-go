@@ -63,7 +63,7 @@ func runCheckIgnore(args []string, stdout, stderr io.Writer) int {
 
 	// Load config through analyse's own loader, so there is no second source of truth for the ignore patterns.
 	// No target paths are passed, so config is found from the launch directory, while analyse can resolve it from the paths it scans.
-	_, ignorePaths, _, err := configuredRegistry(*configPath, *noConfig, nil)
+	_, ignorePaths, _, err := configuredRegistry(*configPath, *noConfig, nil, stderr)
 	// A typo in the --config path, or a malformed .gruff-go.yaml, lands here and the run exits 2 before any path is checked.
 	if err != nil {
 		fmt.Fprintf(stderr, "config: %v\n", err)
