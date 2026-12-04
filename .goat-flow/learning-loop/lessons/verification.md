@@ -120,7 +120,7 @@ scanner with a default ignore list; either place fixtures elsewhere or pass the 
 `--include-ignored` equivalent, and check the scanned-file count either way.
 
 The same root cause recurred in the shipped Go performance harness on 2026-08-22. The hyperfine
-matrix entered `scripts/.perf-corpus/medium` and analysed `.`, but `peak_rss_kb` passed the hidden
+matrix entered the medium performance corpus and analysed `.`, but `peak_rss_kb` passed the hidden
 corpus path from the repository root. Gruff pruned that explicit path, produced an empty-analysis
 diagnostic with zero scanned files, and `/usr/bin/time` still returned a believable RSS value.
 The `--baseline-update` mode in `scripts/test-performance.sh` exposed the mismatch only because `pipefail`

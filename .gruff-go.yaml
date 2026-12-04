@@ -162,7 +162,7 @@ rules:
     enabled: true
     severity: advisory
 
-  # Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not explain the returned values or, when an error is returned, when that happens; callables that return nothing are skipped.
+  # Checks return descriptions on documented callables, including callables that return no value.
   docs.missing-return-doc:
     enabled: true
     severity: advisory
@@ -179,11 +179,6 @@ rules:
 
   # Flags context.TODO calls in production files where cancellation ownership should be explicit.
   maintainability.context-todo-production:
-    enabled: true
-    severity: advisory
-
-  # Flags defer statements directly inside loops, where cleanup is delayed until the enclosing function returns.
-  maintainability.defer-in-loop:
     enabled: true
     severity: advisory
 

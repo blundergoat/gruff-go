@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-05-30
 **Author(s):** Claude, human direction
-**Ticket/Context:** Executes milestone `M24` (`.goat-flow/tasks/1.0.0/`). Foundation for `M26` (the `--fail-on-new` gate). Extends the baseline surface introduced in M04; constrained by [ADR-003](ADR-003-strict-json-operational-surfaces.md) (strict JSON) and the no-schema-bump kill-criteria of M24.
+**Ticket/Context:** Executes milestone `M24` of the local 1.0.0 task set. Foundation for `M26` (the `--fail-on-new` gate). Extends the baseline surface introduced in M04; constrained by [ADR-003](ADR-003-strict-json-operational-surfaces.md) (strict JSON) and the no-schema-bump kill-criteria of M24.
 
 ## Decision
 

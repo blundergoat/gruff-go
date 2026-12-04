@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-05-30
 **Author(s):** Claude, human direction
-**Ticket/Context:** Executes milestone `M00` (`.goat-flow/tasks/1.0.0/`). Narrows [ADR-007](ADR-007-comprehensive-default-rule-pack.md); applies the [ADR-008](ADR-008-external-codebase-calibration-precision-fixes.md) exception and the [ADR-011](ADR-011-mission-ai-generated-code-verifiability.md) mission.
+**Ticket/Context:** Executes milestone `M00` of the local 1.0.0 task set. Narrows [ADR-007](ADR-007-comprehensive-default-rule-pack.md); applies the [ADR-008](ADR-008-external-codebase-calibration-precision-fixes.md) exception and the [ADR-011](ADR-011-mission-ai-generated-code-verifiability.md) mission.
 
 ## Decision
 

@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-05-31
 **Author(s):** Codex, human approval
-**Ticket/Context:** `.goat-flow/tasks/1.0.0/M31-retune-default-pack-to-mission.md`
+**Ticket/Context:** 1.0.0 M31, retune the default pack to the mission (local task file)
 
 ## Decision
 

@@ -30,7 +30,7 @@ record as `retired` (workspace ADR-010).
 
 ## Reversibility
 
-The rule can return as a new, measured rule; `.goat-flow/plans/0.7.0-roadmap/rules-to-rebuild.md` in the workspace keeps
+The rule can return as a new, measured rule; the rules-to-rebuild list in the workspace's 0.9.0 roadmap plan keeps
 its wrong shapes and what a rebuilt rule needs.
 
 ## M02 retirement decision, 2026-10-14
@@ -47,6 +47,6 @@ The no-failure-path sample remains unresolved on 22 cards; its score is conditio
 
 The rule code, obsolete tests, registry wiring, guidance and dogfood config blocks are removed. Shared assertion and testing-receiver helpers remain for the surviving test-quality rules. The family specification preserves every historical review record as retired, score-neutral and ineligible for exit or hook blocking, using workspace ADR-010 catalogue transitions. A rebuilt rule needs new precision evidence before returning.
 
-Workspace evidence: .goat-flow/plans/0.6.0-precision-floor/evidence/m02/table-answers.json (search: acceptedRows), tables.json (search: go-006), and table-recall.json (search: currentRightIds). Native runtime regression: internal/rule/builtin_rule_ids_test.go (search: TestRetiredLowPrecisionRulesLeaveRegistryAndDispatch).
+Workspace evidence: the precision-floor plan's M02 table answers (search: acceptedRows), tables (search: go-006) and table recall (search: currentRightIds). Native runtime regression: internal/rule/builtin_rule_ids_test.go (search: TestRetiredLowPrecisionRulesLeaveRegistryAndDispatch).
 
-The fresh M02 capture also removes 35 derived hotspot annotations. One, design.hotspot-file at go/testify/mock/mock_test.go, was labelled right: its underlying group falls from five findings to two, below the unchanged minimum of three. The operator accepted this additional loss with M93, bringing current Go right-label losses to 13. The original TP classification is preserved. Workspace evidence: .goat-flow/plans/0.6.0-precision-floor/evidence/m02/go-retirement-recall.json (search: additionalLossOperatorApproval) and activation-approval-m93.json (search: additionalDerivedRightLoss). The unchanged predicate is internal/rule/composite.go (search: hotspotFileMinFindings).
+The fresh M02 capture also removes 35 derived hotspot annotations. One, design.hotspot-file at go/testify/mock/mock_test.go, was labelled right: its underlying group falls from five findings to two, below the unchanged minimum of three. The operator accepted this additional loss with M93, bringing current Go right-label losses to 13. The original TP classification is preserved. Workspace evidence: the precision-floor plan's M02 Go retirement recall record (search: additionalLossOperatorApproval) and the M93 activation approval (search: additionalDerivedRightLoss). The unchanged predicate is internal/rule/composite.go (search: hotspotFileMinFindings).

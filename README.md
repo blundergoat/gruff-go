@@ -189,7 +189,7 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 
 ## Rules And Pillars
 
-`gruff-go` ships 78 rules across 10 pillars: 56 rules are enabled by default and 22 opt-in rules stay off until you enable them in `.gruff-go.yaml`. The opt-in set covers:
+`gruff-go` ships 78 rules across 10 pillars. The 56 default rules run automatically, and the 22 opt-in rules stay off until you enable them in `.gruff-go.yaml`. The opt-in set covers:
 
 - Convention-only naming and modernisation checks, parser-only dead-code candidates, PII/PHI sensitive-data detectors, and the static-analysis-redundant test candidate.
 - Seven rules turned off in 0.6.0 after scoring below 50% accuracy on small samples (fewer than ten findings each).
@@ -200,8 +200,8 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 | --- | ---: |
 | `complexity` | 3 |
 | `dead-code` | 6 |
-| `documentation` | 7 |
-| `maintainability` | 5 |
+| `documentation` | 8 |
+| `maintainability` | 4 |
 | `modernisation` | 2 |
 | `naming` | 7 |
 | `security` | 22 |

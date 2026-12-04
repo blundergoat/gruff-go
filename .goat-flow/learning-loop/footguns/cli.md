@@ -1,6 +1,6 @@
 ---
 category: cli
-last_reviewed: 2026-09-21
+last_reviewed: 2026-12-04
 ---
 
 # CLI Argument Footguns
@@ -120,3 +120,16 @@ passes, and the scan returned to `A 100.00/100, 0 findings`.
 
 Both thresholds are the port's own dogfood configuration, so the scan is the only thing that reports them: run
 `gruff-go analyse .` after any edit to a long CLI function, not only after adding a feature.
+
+## Footgun: `path.Match` class syntax is narrower than Git's, so a rewritten `.gitignore` pattern can become a dropped line
+
+**Status:** active | **Created:** 2026-12-04 | **Evidence:** OBSERVED
+**Decision changed:** Before rewriting Git pattern syntax for `path.Match`, check each result against `git check-ignore`, including classes that start with `]` or `-`.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+gruff-go's `.gitignore` matcher hands each segment to `path.Match` (ADR-005). Git reads a `]` or `-` placed first in a class as a member, while `path.Match` rejects both there. A rejected segment is dropped as malformed and the scan reports a `gitignore-parse-error` skip.
+
+In 0.7.0 M09 the first rewrite of `[!a]` to `[^a]` also turned `[!-a].go` and `[!]a].go` into dropped lines. A review caught it, and the rewrite now escapes a `]` or `-` after the rewritten `!`. `withPathMatchClassNegation` in `internal/source/gitignore.go` (search: `which path.Match accepts only escaped`) holds the escape.
+
+M29 fixed the leading members in `[]a]`, `[^]a]`, `[-a]` and `[^-a]` in the same adapter. `matchBytes` in `internal/source/gitignore.go` gives classes and `?` Git's byte semantics. When `*` retries at a UTF-8 continuation byte in that encoding, `path.Match` decodes it as `RuneError`. The adapter excludes that value so a wildcard cannot match half an encoded byte. `TestMatcherBracketClassesAgreeWithGit` in `internal/source/gitignore_test.go` verifies the cases with live Git.

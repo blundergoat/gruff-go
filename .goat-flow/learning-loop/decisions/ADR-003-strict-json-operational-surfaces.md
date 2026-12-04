@@ -4,7 +4,7 @@
 **Date:** 2026-05-13
 **Updated:** 2026-05-18
 **Author(s):** Codex
-**Ticket/Context:** `.goat-flow/tasks/0.1`
+**Ticket/Context:** the local 0.1 task set
 
 ## Context
 
