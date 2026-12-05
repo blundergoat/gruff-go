@@ -209,6 +209,10 @@ func TestPackageCommentRuleRequiresProductionDocumentation(t *testing.T) {
 		wantFinding bool
 	}{
 		{name: "Copyright header", production: "// Copyright 2026 The authors.\n", wantFinding: true},
+		{name: "lint directive alone", production: "//nolint:revive\n", wantFinding: true},
+		{name: "lint directive without rule list", production: "//nolint:\n", wantFinding: true},
+		{name: "bare lint directive", production: "//nolint\n", wantFinding: true},
+		{name: "prose with directive", production: "// Package pkg provides examples.\n//nolint:revive\n"},
 		{name: "SPDX header", production: "// Licensed under MIT.\n// SPDX-License-Identifier: MIT\n", wantFinding: true},
 		{name: "SPDX block header", production: "/*\n * Licence information.\n * SPDX-License-Identifier: MIT\n */\n", wantFinding: true},
 		{name: "test only", test: "// Package pkg provides examples.\n", wantFinding: true},

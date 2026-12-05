@@ -5,6 +5,7 @@
 package rule
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
@@ -434,6 +435,45 @@ func assertExportedFuncMessages(t *testing.T, got map[string]string, want map[st
 			t.Errorf("message for %s = %q, want %q", symbol, got[symbol], message)
 		}
 	}
+}
+
+// TestCallablePlaceholders checks name-only comments on functions and methods at both visibilities.
+// Returns no value.
+func TestCallablePlaceholders(t *testing.T) {
+	unit := parseOne(t, "declarations.go", `package p
+// Writer writes entries.
+type Writer struct{}
+// Save ...
+func (Writer) Save(name string) error { return nil }
+// put ...
+func put(name string) error { return nil }
+`)
+	for _, result := range [][]finding.Finding{
+		(ExportedSymbolCommentRule{}).AnalyzeUnit(unit, Context{}),
+		(UnexportedFunctionCommentRule{}).AnalyzeUnit(unit, Context{}),
+	} {
+		if len(result) != 1 || !strings.Contains(result[0].Message, `describe parameter "name"; say when an error is returned`) {
+			t.Errorf("findings = %#v, want one request for the parameter and error docs", result)
+		}
+	}
+}
+
+// TestMarkerOnlyDeclarations checks that generator metadata can accompany prose but cannot replace it.
+// Returns no value.
+func TestMarkerOnlyDeclarations(t *testing.T) {
+	got := exportedFuncMessages(t, `package p
+// +kubebuilder:object:root=true
+type Widget struct{}
+// +kubebuilder:object:root=true
+// Record holds the saved data.
+type Record struct{}
+// +optional
+func Read() {}
+`)
+	assertExportedFuncMessages(t, got, map[string]string{
+		"Widget": `exported type "Widget" has no doc comment`,
+		"Read":   `exported function "Read" has no doc comment`,
+	})
 }
 
 // TestExportedFuncMessageNamesEachParameter pins that the default-on message names every parameter of an

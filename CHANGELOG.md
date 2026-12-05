@@ -9,6 +9,7 @@
 
 ### Changed
 
+- Go now checks comments on methods declared in exported interfaces. A callable comment that only repeats its name and a generator marker alone on a type or callable count as missing. A lint directive alone leaves a package undocumented. Across 112 Gin files, findings rose from 5 to 36 for `docs.exported-symbol-comment` (+31), from 137 to 138 for `docs.missing-param-doc` (+1), and from 269 to 280 for `docs.missing-return-doc` (+11). `docs.unexported-function-comment` stayed at 282 and `docs.package-comment` at 6.
 - `docs.missing-return-doc` also checks documented callables that return no value. The Gin scan went from 125 to 269 findings for this rule, an increase of 144. Set `rules.docs.missing-return-doc.enabled: false` to suppress all findings from the rule.
 
 ### Removed

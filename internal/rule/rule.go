@@ -65,7 +65,9 @@ type Config struct {
 // While the rule is active, the registry calls AnalyzeUnit once per selected unit with the shared Context.
 // Definition supplies defaults for the RuleID, Severity, Confidence, Pillar, SecondaryPillars and Remediation a returned finding leaves empty.
 type UnitRule interface {
+	// Definition returns the metadata and defaults for findings from this rule.
 	Definition() Definition
+	// AnalyzeUnit returns findings for one source unit, using the shared scan context.
 	AnalyzeUnit(parser.Unit, Context) []finding.Finding
 }
 
@@ -74,7 +76,9 @@ type UnitRule interface {
 // While the rule is active, AnalyzeProject runs once per scan over every project unit, including siblings parsed only for proof.
 // The analysis caller later drops findings outside the reportable files, so anchor each one to a reportable file.
 type ProjectRule interface {
+	// Definition returns the metadata and defaults for this project-wide rule.
 	Definition() Definition
+	// AnalyzeProject returns findings across the scan, including evidence from files parsed as context.
 	AnalyzeProject([]parser.Unit, Context) []finding.Finding
 }
 
@@ -82,7 +86,9 @@ type ProjectRule interface {
 //
 // While the rule is active, AnalyzeFindings sees the unit and project findings of the same scan, never another composite rule's output.
 type CompositeRule interface {
+	// Definition returns the metadata for this score-neutral rule.
 	Definition() Definition
+	// AnalyzeFindings returns additional findings derived from this scan's unit and project findings.
 	AnalyzeFindings([]finding.Finding, Context) []finding.Finding
 }
 

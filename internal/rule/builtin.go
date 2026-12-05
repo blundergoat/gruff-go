@@ -522,12 +522,15 @@ func isDocumentedPackage(hasDoc, hasNonTest, hasTestDoc bool) bool {
 // isPackageComment reports whether doc provides a package comment.
 //
 // It returns true when a paragraph opens with "Package ", even below a licence header in the same comment.
-// Otherwise it returns false for an absent comment, a Copyright header or an SPDX licence header, and true for any other comment.
+// A missing comment, a directive or marker alone, and a licence header alone leave the package undocumented.
 func isPackageComment(doc *ast.CommentGroup) bool {
 	if doc == nil {
 		return false
 	}
-	text := strings.TrimSpace(doc.Text())
+	text := strings.TrimSpace(declarationProse(doc))
+	if text == "" {
+		return false
+	}
 	for paragraph := range strings.SplitSeq(text, "\n\n") {
 		if strings.HasPrefix(strings.TrimLeft(paragraph, "* \t\n"), "Package ") {
 			return true

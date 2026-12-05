@@ -224,7 +224,7 @@
           {
             "id": "docs.exported-symbol-comment",
             "title": "Exported symbol comment",
-            "description": "Flags exported top-level Go declarations (functions, methods on exported types, types, vars, consts) that have no doc comment.",
+            "description": "Flags undocumented exported declarations and methods of exported interfaces. A function or method comment must say more than its name, and generator markers alone do not document types or callables.",
             "pillar": "documentation",
             "severity": "advisory",
             "confidence": "high",
@@ -238,7 +238,7 @@
           {
             "id": "docs.missing-param-doc",
             "title": "Missing parameter doc",
-            "description": "Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not name each parameter; context, HTTP request and response, and testing handles are skipped.",
+            "description": "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit a parameter. Context, HTTP and testing handles are skipped.",
             "pillar": "documentation",
             "severity": "advisory",
             "confidence": "medium",
@@ -249,7 +249,7 @@
           {
             "id": "docs.missing-return-doc",
             "title": "Missing return doc",
-            "description": "Flags documented functions, methods, and package-level function variables that do not explain what they return, including when they return no value, or when they return an error.",
+            "description": "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit the returned value, no-value return, or error case.",
             "pillar": "documentation",
             "severity": "advisory",
             "confidence": "medium",
@@ -286,7 +286,7 @@
           {
             "id": "docs.unexported-function-comment",
             "title": "Unexported function comment",
-            "description": "Flags unexported Go functions and methods, including methods on unexported types, that have no doc comment.",
+            "description": "Flags unexported Go functions and methods, including methods on unexported types, whose comments are missing, contain only generator markers, or just repeat the callable name.",
             "pillar": "documentation",
             "severity": "advisory",
             "confidence": "high",

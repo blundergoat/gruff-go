@@ -44,6 +44,40 @@ func TestMissingParamDocRuleIsDefaultOn(t *testing.T) {
 	}
 }
 
+// TestInterfaceMethodDocs checks each method at its own declaration, including private methods of an exported interface.
+// Returns no value.
+func TestInterfaceMethodDocs(t *testing.T) {
+	source := `package store
+import "context"
+type (
+	// Store saves records.
+	Store (interface {
+		reader
+		Save(ctx context.Context, name string) (int, error)
+		// load ...
+		load() int
+		// Find looks up a stored record.
+		Find(name string) int
+		// Close returns an error if flushing fails.
+		Close() error
+	})
+	reader interface { Read(name string) int }
+)
+`
+	assertExportedFuncMessages(t, exportedFuncMessages(t, source), map[string]string{
+		"Store.Save": `interface method "Store.Save" has no doc comment; describe parameter "name"; describe the returned value; say when an error is returned`,
+		"Store.load": `interface method "Store.load" has no doc comment; describe the returned value`,
+	})
+	for _, findings := range [][]callableDocView{
+		analyseMissingParamDoc(t, "store.go", source),
+		analyseMissingReturnDoc(t, "store.go", source),
+	} {
+		if len(findings) != 1 || findings[0].symbol != "Store.Find" || findings[0].line != 11 {
+			t.Errorf("findings = %#v, want only Store.Find on line 11", findings)
+		}
+	}
+}
+
 // TestMissingParamDocRuleAcceptsNaturalProse confirms a doc comment that names every parameter in plain
 // sentences, in any letter case, produces no finding.
 // Returns no value.

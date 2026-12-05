@@ -34,7 +34,7 @@ func (MissingParamDocRule) Definition() Definition {
 	return Definition{
 		ID:             "docs.missing-param-doc",
 		Title:          "Missing parameter doc",
-		Description:    "Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not name each parameter; context, HTTP request and response, and testing handles are skipped.",
+		Description:    "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit a parameter. Context, HTTP and testing handles are skipped.",
 		Pillar:         finding.PillarDocumentation,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
@@ -63,13 +63,13 @@ func (MissingParamDocRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Fi
 
 // documentedCallable is a top-level callable paired with the doc comment that describes it.
 type documentedCallable struct {
-	// kind is the noun used in messages: function, method, or function variable.
+	// kind is the callable's label in findings, including "interface method".
 	kind string
 	// symbol is the reported name; methods use Type.Method.
 	symbol string
 	// pos anchors the finding line.
 	pos token.Pos
-	// doc is the comment read for parameter prose.
+	// doc supplies parameter and return descriptions.
 	doc *ast.CommentGroup
 	// fnType is the callable's signature.
 	fnType *ast.FuncType
@@ -77,7 +77,7 @@ type documentedCallable struct {
 
 // documentedCallables returns the documented callables of file in declaration order, as an empty slice when there are none.
 //
-// It keeps functions, methods, and package-level vars holding a function literal whose doc comment passes hasUsefulDeclarationComment.
+// It keeps functions, receiver methods, methods declared in exported interfaces, and package-level function variables with useful comments.
 // Local closures are out of scope, so a function literal inside a function body is never checked.
 func documentedCallables(file *ast.File) []documentedCallable {
 	documented := []documentedCallable{}
@@ -88,6 +88,11 @@ func documentedCallables(file *ast.File) []documentedCallable {
 			candidates = append(candidates, documentedCallable{kind: funcKind(d), symbol: functionName(d), pos: d.Pos(), doc: d.Doc, fnType: d.Type})
 		case *ast.GenDecl:
 			candidates = funcLiteralVars(d)
+			for _, spec := range d.Specs {
+				if ts, ok := spec.(*ast.TypeSpec); ok {
+					candidates = append(candidates, interfaceMethods(ts)...)
+				}
+			}
 		}
 		for _, candidate := range candidates {
 			if hasUsefulDeclarationComment(candidate.doc, candidate.symbol, 0) {
@@ -96,6 +101,28 @@ func documentedCallables(file *ast.File) []documentedCallable {
 		}
 	}
 	return documented
+}
+
+// interfaceMethods returns the explicitly declared methods of an exported interface in spec.
+// Embedded interfaces and type constraints have no method declaration at this site.
+func interfaceMethods(spec *ast.TypeSpec) []documentedCallable {
+	iface, ok := ast.Unparen(spec.Type).(*ast.InterfaceType)
+	if !ok || !spec.Name.IsExported() {
+		return nil
+	}
+	var methods []documentedCallable
+	for _, field := range iface.Methods.List {
+		signature, ok := field.Type.(*ast.FuncType)
+		if !ok || len(field.Names) == 0 {
+			continue
+		}
+		name := field.Names[0]
+		methods = append(methods, documentedCallable{
+			kind: "interface method", symbol: spec.Name.Name + "." + name.Name,
+			pos: name.Pos(), doc: field.Doc, fnType: signature,
+		})
+	}
+	return methods
 }
 
 // funcLiteralVars returns the package-level vars in decl bound to a function literal, in source order, or an empty slice when none are.
@@ -240,7 +267,7 @@ func wordMatchesDoc(token string, words map[string]bool) bool {
 // A nil doc gives an empty, non-nil set, so every lookup reports false.
 func docWordSet(doc *ast.CommentGroup) map[string]bool {
 	words := map[string]bool{}
-	for _, word := range proseWords(doc.Text()) {
+	for _, word := range proseWords(declarationProse(doc)) {
 		words[strings.ToLower(word)] = true
 	}
 	return words
@@ -331,7 +358,7 @@ func (MissingReturnDocRule) Definition() Definition {
 	return Definition{
 		ID:             "docs.missing-return-doc",
 		Title:          "Missing return doc",
-		Description:    "Flags documented functions, methods, and package-level function variables that do not explain what they return, including when they return no value, or when they return an error.",
+		Description:    "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit the returned value, no-value return, or error case.",
 		Pillar:         finding.PillarDocumentation,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
@@ -439,7 +466,7 @@ func undocumentedReturns(fnType *ast.FuncType, doc *ast.CommentGroup) returnDocG
 // describesNoReturnValue checks whether doc explicitly describes a return without a value.
 // It returns true for no-value prose or for a statement that the function never returns.
 func describesNoReturnValue(doc *ast.CommentGroup) bool {
-	prose := " " + strings.Join(proseWords(strings.ToLower(doc.Text())), " ") + " "
+	prose := " " + strings.Join(proseWords(strings.ToLower(declarationProse(doc))), " ") + " "
 	for _, phrase := range []string{
 		"returns no value", "returns no values", "returns no result", "returns no results", "returns nothing",
 		"does not return a value", "does not return anything", "no return value", "never returns",
@@ -464,7 +491,7 @@ func isErrorType(expr ast.Expr) bool {
 // Sentences split at full stops, exclamation marks, question marks, and semicolons, and a nil doc reports false.
 func describesReturnedValue(doc *ast.CommentGroup) bool {
 	terminator := func(r rune) bool { return r == '.' || r == '!' || r == '?' || r == ';' }
-	for _, sentence := range strings.FieldsFunc(doc.Text(), terminator) {
+	for _, sentence := range strings.FieldsFunc(declarationProse(doc), terminator) {
 		words := proseWords(strings.ToLower(sentence))
 		for index, word := range words {
 			if returnWords[word] && !leadsToError(words[index+1:]) {

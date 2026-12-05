@@ -434,18 +434,48 @@ func hasUsefulComment(group *ast.CommentGroup) bool {
 	return stats.lines > 0 && stats.words > 0
 }
 
+// declarationProse returns the text of group without Go directives or generator marker lines.
+// Markers such as +kubebuilder:object:root=true describe generator input. A separate prose line still documents the declaration.
+func declarationProse(group *ast.CommentGroup) string {
+	text := group.Text()
+	if !strings.Contains(text, "+") && !strings.Contains(text, "nolint") {
+		return text
+	}
+	var prose strings.Builder
+	for line := range strings.SplitAfterSeq(text, "\n") {
+		trimmed := strings.TrimSpace(line)
+		// CommentGroup.Text omits named lint directives but retains the two forms without a rule list.
+		if trimmed == "nolint" || trimmed == "nolint:" {
+			continue
+		}
+		if marker, ok := strings.CutPrefix(trimmed, "+"); ok {
+			if end := strings.IndexAny(marker, ":= \t"); end >= 0 {
+				marker = marker[:end]
+			}
+			if token.IsIdentifier(marker) {
+				continue
+			}
+		}
+		prose.WriteString(line)
+	}
+	return prose.String()
+}
+
 // hasUsefulDeclarationComment reports whether the comment differs from symbol after normalization and meets any enabled token floor.
 //
 // When minWordsBeyondSymbol is positive, the comment must also add that many unique non-stopword tokens outside the symbol's own identifier set.
 // group is the attached comment and symbol the documented name; a nil or blank group, or one matching symbol after normalizing, reports false.
 func hasUsefulDeclarationComment(group *ast.CommentGroup, symbol string, minWordsBeyondSymbol int) bool {
-	if !hasUsefulComment(group) {
+	text := declarationProse(group)
+	normalized := normalizeCommentText(text)
+	if normalized == "" || normalized == normalizeCommentText(symbol) {
 		return false
 	}
-	if normalizeCommentText(group.Text()) == normalizeCommentText(symbol) {
+	// Methods are reported as Type.Method, while a Go doc comment normally starts with the method name alone.
+	if _, method, qualified := strings.Cut(symbol, "."); qualified && normalized == normalizeCommentText(method) {
 		return false
 	}
-	if minWordsBeyondSymbol > 0 && commentTokensBeyondSymbol(group.Text(), symbol) < minWordsBeyondSymbol {
+	if minWordsBeyondSymbol > 0 && commentTokensBeyondSymbol(text, symbol) < minWordsBeyondSymbol {
 		return false
 	}
 	return true

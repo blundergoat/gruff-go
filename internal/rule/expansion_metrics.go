@@ -293,7 +293,7 @@ func (ExportedSymbolCommentRule) Definition() Definition {
 	return Definition{
 		ID:             "docs.exported-symbol-comment",
 		Title:          "Exported symbol comment",
-		Description:    "Flags exported top-level Go declarations (functions, methods on exported types, types, vars, consts) that have no doc comment.",
+		Description:    "Flags undocumented exported declarations and methods of exported interfaces. A function or method comment must say more than its name, and generator markers alone do not document types or callables.",
 		Pillar:         finding.PillarDocumentation,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceHigh,
@@ -334,7 +334,7 @@ func (UnexportedFunctionCommentRule) Definition() Definition {
 	return Definition{
 		ID:             "docs.unexported-function-comment",
 		Title:          "Unexported function comment",
-		Description:    "Flags unexported Go functions and methods, including methods on unexported types, that have no doc comment.",
+		Description:    "Flags unexported Go functions and methods, including methods on unexported types, whose comments are missing, contain only generator markers, or just repeat the callable name.",
 		Pillar:         finding.PillarDocumentation,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceHigh,
@@ -352,7 +352,7 @@ func (UnexportedFunctionCommentRule) AnalyzeUnit(unit parser.Unit, _ Context) []
 	findings := []finding.Finding{}
 	for _, decl := range unit.AST.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Name.Name == "_" || isExportedFunc(fn) || hasDoc(fn.Doc) {
+		if !ok || fn.Name.Name == "_" || isExportedFunc(fn) || hasUsefulDeclarationComment(fn.Doc, functionName(fn), 0) {
 			continue
 		}
 		position := unit.FileSet.Position(fn.Pos())
@@ -363,7 +363,7 @@ func (UnexportedFunctionCommentRule) AnalyzeUnit(unit parser.Unit, _ Context) []
 			message = fmt.Sprintf("method %q on unexported type %q has no doc comment", fn.Name.Name, parser.ReceiverTypeName(fn.Recv.List[0]))
 		}
 		findings = append(findings, finding.Finding{
-			Message:  message,
+			Message:  message + signatureDocAsks(fn.Type, unit.AST),
 			File:     unit.File.Path,
 			Location: &finding.Location{Line: position.Line},
 			Symbol:   functionName(fn),
@@ -406,7 +406,7 @@ func exportedDeclFindings(unit parser.Unit, decl ast.Decl) []finding.Finding {
 // unit supplies the file path and position, and fn is the declaration checked.
 // It returns one finding at the line fn starts on, and nil when fn is unexported, a method on an unexported type, or already documented.
 func exportedFuncFinding(unit parser.Unit, fn *ast.FuncDecl) []finding.Finding {
-	if !isExportedFunc(fn) || hasDoc(fn.Doc) {
+	if !isExportedFunc(fn) || hasUsefulDeclarationComment(fn.Doc, functionName(fn), 0) {
 		return nil
 	}
 	position := unit.FileSet.Position(fn.Pos())
@@ -445,17 +445,21 @@ func signatureDocAsks(fnType *ast.FuncType, file *ast.File) string {
 	return "; " + strings.Join(asks, "; ")
 }
 
-// exportedGenDeclFindings emits findings for exported types, vars, and consts missing doc comments.
+// exportedGenDeclFindings reports undocumented exported types and values and methods declared in exported interfaces.
 //
 // unit supplies the file path and positions; decl is one type, var, const or import declaration, and a doc on it or on a spec counts.
-// It returns one finding per undocumented exported type or value name, and an empty slice when there are none, as for any import declaration.
+// It returns one finding per undocumented symbol. Each interface method needs its own comment.
 func exportedGenDeclFindings(unit parser.Unit, decl *ast.GenDecl) []finding.Finding {
 	findings := []finding.Finding{}
-	// A doc comment on the whole declaration counts for every spec in it, so one comment above a grouped const or type block clears them all.
+	// A comment above a grouped declaration can document its types or values together.
 	for _, spec := range decl.Specs {
 		switch s := spec.(type) {
 		case *ast.TypeSpec:
-			if !ast.IsExported(s.Name.Name) || hasDoc(decl.Doc) || hasDoc(s.Doc) {
+			if !ast.IsExported(s.Name.Name) {
+				continue
+			}
+			findings = append(findings, interfaceCommentFindings(unit, s)...)
+			if strings.TrimSpace(declarationProse(decl.Doc)) != "" || strings.TrimSpace(declarationProse(s.Doc)) != "" {
 				continue
 			}
 			position := unit.FileSet.Position(s.Pos())
@@ -481,6 +485,25 @@ func exportedGenDeclFindings(unit parser.Unit, decl *ast.GenDecl) []finding.Find
 				})
 			}
 		}
+	}
+	return findings
+}
+
+// interfaceCommentFindings returns one finding for each method in spec that lacks useful prose.
+// The unit supplies method positions and the imports used to identify exempt parameters.
+func interfaceCommentFindings(unit parser.Unit, spec *ast.TypeSpec) []finding.Finding {
+	var findings []finding.Finding
+	for _, method := range interfaceMethods(spec) {
+		if hasUsefulDeclarationComment(method.doc, method.symbol, 0) {
+			continue
+		}
+		findings = append(findings, finding.Finding{
+			Message:  fmt.Sprintf("interface method %q has no doc comment", method.symbol) + signatureDocAsks(method.fnType, unit.AST),
+			File:     unit.File.Path,
+			Location: &finding.Location{Line: unit.FileSet.Position(method.pos).Line},
+			Symbol:   method.symbol,
+			Metadata: map[string]any{"symbol": method.symbol, "kind": method.kind},
+		})
 	}
 	return findings
 }
