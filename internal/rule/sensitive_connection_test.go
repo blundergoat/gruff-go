@@ -82,6 +82,7 @@ func connectionCredentialCases() []connectionCredentialCase {
 //
 // net/url folds h1:27017,h2:27017 into the hostname h1:27017,h2, which names no real host.
 // Treating it as one would let the local-development exemption reason about a value that is not a host at all.
+// Returns no value.
 func TestSplitConnectionURLDeclinesMultiHostAuthority(t *testing.T) {
 	multiHost := splitConnectionURL(connectionURL("app", "placeholder", "localhost:27017,localhost:27018", "/orders"))
 	if multiHost.host != "" {
@@ -100,6 +101,7 @@ func TestSplitConnectionURLDeclinesMultiHostAuthority(t *testing.T) {
 //
 // Each row's url is scanned as a Go const in fixture.go and must yield one finding when wantFinding is set, none otherwise.
 // A reported finding must not carry the complete url or the row's raw password.
+// Returns no value.
 func TestConnectionStringCredentialMatrix(t *testing.T) {
 	for _, tt := range connectionCredentialCases() {
 		t.Run(tt.name, func(t *testing.T) {
@@ -124,6 +126,7 @@ func TestConnectionStringCredentialMatrix(t *testing.T) {
 
 // TestConnectionStringRuleChecksEveryCandidateOnLine checks for one finding when a username-only URI precedes a password URI on a line.
 // The finding's JSON must omit the password URI and its raw password.
+// Returns no value.
 func TestConnectionStringRuleChecksEveryCandidateOnLine(t *testing.T) {
 	usernameOnly := "postgres" + "://" + "app@localhost"
 	passwordBearing := connectionURL("svc", "prodsecret", "db.internal", "/orders")
@@ -141,6 +144,7 @@ func TestConnectionStringRuleChecksEveryCandidateOnLine(t *testing.T) {
 // assertConnectionFindingRedacted proves neither the complete URI nor its raw password is carried by the current finding payload.
 //
 // It fails if finding cannot be marshalled to JSON or its JSON contains rawURL or a non-empty rawPassword; empty rawPassword skips its check.
+// Returns no value.
 func assertConnectionFindingRedacted(t *testing.T, finding any, rawURL, rawPassword string) {
 	t.Helper()
 	encoded, err := json.Marshal(finding)

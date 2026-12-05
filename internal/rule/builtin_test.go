@@ -18,6 +18,7 @@ import (
 
 // TestDefaultsListRules verifies the default registry exposes the expected rule IDs, in order, with each rule's default on or off state.
 // A failure means Defaults and the expected lists in builtin_rule_ids_test.go disagree on a rule's presence, order or default state.
+// Returns no value.
 func TestDefaultsListRules(t *testing.T) {
 	defaults := Defaults()
 	definitions := defaults.Definitions()
@@ -46,6 +47,7 @@ func TestDefaultsListRules(t *testing.T) {
 }
 
 // TestSizeRules covers the file-length and function-length rules on long and short units.
+// Returns no value.
 func TestSizeRules(t *testing.T) {
 	unit := parser.Unit{
 		File:      source.File{Path: "long.go", Type: source.FileTypeGo},
@@ -85,6 +87,7 @@ func TestSizeRules(t *testing.T) {
 }
 
 // TestCyclomaticComplexityRule confirms the rule fires for highly branching functions.
+// Returns no value.
 func TestCyclomaticComplexityRule(t *testing.T) {
 	// Twenty-one if statements give risky a cyclomatic score of 22, enough to cross the rule's threshold.
 	unit := parseOne(t, "complex.go", `// Package sample is a test package.
@@ -122,6 +125,7 @@ func risky(a bool) {
 
 // TestCyclomaticComplexityCases exercises the cyclomatic helper across control-flow shapes.
 // A failure means branch counting changed, so functions near the rule's threshold may gain or lose findings when the rule is enabled.
+// Returns no value.
 func TestCyclomaticComplexityCases(t *testing.T) {
 	tests := []struct {
 		name string
@@ -178,6 +182,7 @@ func sample(a bool, b bool) {
 }
 
 // TestPackageCommentRule verifies the rule fires only on packages without a package comment.
+// Returns no value.
 func TestPackageCommentRule(t *testing.T) {
 	withComment := parseOne(t, "with/comment.go", `// Package withcomment explains itself.
 package withcomment
@@ -191,8 +196,52 @@ package withcomment
 	}
 }
 
+// TestPackageCommentRuleRequiresProductionDocumentation checks which production-file comments clear the missing package comment finding.
+//
+// A bare copyright or SPDX header, or package docs only in the _test.go file, still leaves the finding.
+// Ordinary prose above the package clause clears it, as do package docs placed after a header.
+// Returns no value.
+func TestPackageCommentRuleRequiresProductionDocumentation(t *testing.T) {
+	cases := []struct {
+		name        string
+		production  string
+		test        string
+		wantFinding bool
+	}{
+		{name: "Copyright header", production: "// Copyright 2026 The authors.\n", wantFinding: true},
+		{name: "Apache license header", production: "// Licensed under the Apache License, Version 2.0.\n", wantFinding: true},
+		{name: "lint directive alone", production: "//nolint:revive\n", wantFinding: true},
+		{name: "lint directive without rule list", production: "//nolint:\n", wantFinding: true},
+		{name: "bare lint directive", production: "//nolint\n", wantFinding: true},
+		{name: "prose with directive", production: "// Package pkg provides examples.\n//nolint:revive\n"},
+		{name: "SPDX header", production: "// Licensed under MIT.\n// SPDX-License-Identifier: MIT\n", wantFinding: true},
+		{name: "SPDX block header", production: "/*\n * Licence information.\n * SPDX-License-Identifier: MIT\n */\n", wantFinding: true},
+		{name: "test only", test: "// Package pkg provides examples.\n", wantFinding: true},
+		{name: "ordinary production comment", production: "// Shared command helpers.\n"},
+		{name: "header above separate docs", production: "// Copyright 2026 The authors.\n\n// Package pkg provides command helpers.\n"},
+		{name: "header joined to package docs", production: "// Copyright 2026 The authors.\n//\n// Package pkg provides command helpers.\n"},
+		{name: "block header joined to docs", production: "/* Copyright 2026 The authors.\n *\n * Package pkg provides command helpers.\n */\n"},
+		{name: "header joined to docs with a signed value", production: "// Copyright 2026 The authors.\n//\n// Package pkg handles values such as +Inf.\n"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			prod := parseOne(t, "pkg/prod.go", tc.production+"package pkg\n")
+			test := parseOne(t, "pkg/prod_test.go", tc.test+"package pkg\n")
+			findings := PackageCommentRule{}.AnalyzeProject([]parser.Unit{prod, test}, Context{})
+			if tc.wantFinding {
+				if len(findings) != 1 || findings[0].File != prod.File.Path {
+					t.Fatalf("findings = %#v, want one on %s", findings, prod.File.Path)
+				}
+			} else if len(findings) != 0 {
+				t.Fatalf("findings = %#v, want none", findings)
+			}
+		})
+	}
+}
+
 // TestPackageCommentRuleSkipsExternalTestPackages confirms an external xxx_test package without its own summary is not reported.
 // The sibling production package without one still produces exactly one finding, on pkg/prod.go.
+// Returns no value.
 func TestPackageCommentRuleSkipsExternalTestPackages(t *testing.T) {
 	production := parseOne(t, "pkg/prod.go", `package pkg
 `)
@@ -208,6 +257,21 @@ func TestPackageCommentRuleSkipsExternalTestPackages(t *testing.T) {
 	}
 }
 
+// TestPackageCommentRuleReadsTestOnlyPackageDocs accepts a test-file package comment when the package has no production file.
+// The same package without any comment is still reported, on its test file.
+// Returns no value.
+func TestPackageCommentRuleReadsTestOnlyPackageDocs(t *testing.T) {
+	documented := parseOne(t, "pkg/flow_test.go", "// Package pkg holds end-to-end flow tests.\npackage pkg\n")
+	if findings := (PackageCommentRule{}).AnalyzeProject([]parser.Unit{documented}, Context{}); len(findings) != 0 {
+		t.Fatalf("findings = %#v, want none for a documented test-only package", findings)
+	}
+	undocumented := parseOne(t, "pkg/flow_test.go", "package pkg\n")
+	findings := PackageCommentRule{}.AnalyzeProject([]parser.Unit{undocumented}, Context{})
+	if len(findings) != 1 || findings[0].File != "pkg/flow_test.go" {
+		t.Fatalf("findings = %#v, want one on pkg/flow_test.go", findings)
+	}
+}
+
 // syntheticSecretValue is the fake 32-character credential body the keyword-rule tables assign.
 // It is joined from two halves so gruff-go's own secret checks never read one 32-character literal in this file as a possible secret.
 const syntheticSecretValue = "abcdefghijklmnop" + "qrstuvwxyz123456"
@@ -216,6 +280,7 @@ const syntheticSecretValue = "abcdefghijklmnop" + "qrstuvwxyz123456"
 //
 // Each line in config.env must give exactly one finding, and its preview metadata must not compare equal to the empty string.
 // Missing preview metadata is not rejected by this assertion.
+// Returns no value.
 func TestSensitiveDataRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -249,6 +314,7 @@ func TestSensitiveDataRule(t *testing.T) {
 
 // TestSensitiveDataRuleIgnoresInnocuousKeyShapedConfig checks that config lines whose keys only look secret-like produce no finding.
 // A failure means users would see a false-positive secret finding on an ordinary setting such as token_ttl or a short bearer value.
+// Returns no value.
 func TestSensitiveDataRuleIgnoresInnocuousKeyShapedConfig(t *testing.T) {
 	tests := []struct {
 		name string
@@ -276,6 +342,7 @@ func TestSensitiveDataRuleIgnoresInnocuousKeyShapedConfig(t *testing.T) {
 }
 
 // TestSensitiveDataRuleSkipsGoCommentOnlyLines expects no findings for its Go line-comment and block-comment fixtures.
+// Returns no value.
 func TestSensitiveDataRuleSkipsGoCommentOnlyLines(t *testing.T) {
 	tokenValue := secretPatternFixtureValue()
 	cases := map[string]string{
@@ -296,6 +363,7 @@ func TestSensitiveDataRuleSkipsGoCommentOnlyLines(t *testing.T) {
 //
 // The Go fixture contains two interpreted-string constants and a raw-string doc literal and must yield two findings.
 // The YAML auth_token line must still flag once.
+// Returns no value.
 func TestSensitiveDataRuleStillFlagsCodeBearingAssignments(t *testing.T) {
 	tokenValue := secretPatternFixtureValue()
 	goUnit := parseOne(t, "pkg/secrets.go", "package pkg\n\n"+
@@ -317,6 +385,7 @@ func TestSensitiveDataRuleStillFlagsCodeBearingAssignments(t *testing.T) {
 }
 
 // TestSensitiveDataRuleSkipsGoGeneratedSecretValues expects no findings for its two runtime-call assignment examples.
+// Returns no value.
 func TestSensitiveDataRuleSkipsGoGeneratedSecretValues(t *testing.T) {
 	unit := parseOne(t, "pkg/secrets.go", `package pkg
 
@@ -333,6 +402,7 @@ func Run(randomBytes []byte) {
 }
 
 // TestSensitiveDataRuleSkipsPlaceholderExamples expects zero findings for its OpenAPI placeholder example and one for its raw token example.
+// Returns no value.
 func TestSensitiveDataRuleSkipsPlaceholderExamples(t *testing.T) {
 	placeholder := parser.Unit{
 		File:   source.File{Path: "openapi.yaml", Type: source.FileTypeText},
@@ -358,6 +428,7 @@ func secretPatternFixtureValue() string {
 }
 
 // TestExpansionRules covers the package-name, empty-block and shell-command expansion rules.
+// Returns no value.
 func TestExpansionRules(t *testing.T) {
 	packageUnit := parseOne(t, "bad/package.go", `// Package bad_name is a test package.
 package bad_name
@@ -400,6 +471,7 @@ func shell() {
 
 // TestPackageNameUnderscoreRuleSkipsExternalTestPackages confirms black-box test packages such as package foo_test are not flagged.
 // Genuinely underscored names stay in scope, so package bad_pkg_test and package bad_pkg are both still flagged.
+// Returns no value.
 func TestPackageNameUnderscoreRuleSkipsExternalTestPackages(t *testing.T) {
 	externalTest := parseOne(t, "pkg/api_test.go", `package api_test
 `)
@@ -423,6 +495,7 @@ func TestPackageNameUnderscoreRuleSkipsExternalTestPackages(t *testing.T) {
 
 // TestExpansionRulesFireByDefault confirms dead-code.empty-block fires under Defaults and can be disabled.
 // A failure means a default analyse run would miss empty blocks, or setting the rule to false in Config.Enabled would not silence it.
+// Returns no value.
 func TestExpansionRulesFireByDefault(t *testing.T) {
 	unit := parseOne(t, "empty.go", `// Package sample is a test package.
 package sample
@@ -479,6 +552,7 @@ func parseOne(t *testing.T, rel string, contents string) parser.Unit {
 //
 // Counting skips blanks and comments, so a documented file crosses the threshold far below its physical line number.
 // Anchoring to the raw count would drop the finding outside a changed-region scan of the code that caused it.
+// Returns no value.
 func TestFileLengthAnchorsToSubstantiveThresholdLine(t *testing.T) {
 	var builder strings.Builder
 	builder.WriteString("// Package sample is a test package.\npackage sample\n")

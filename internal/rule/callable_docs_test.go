@@ -7,6 +7,8 @@ package rule
 import (
 	"strings"
 	"testing"
+
+	"github.com/blundergoat/gruff-go/internal/parser"
 )
 
 // analyseMissingParamDoc parses one source file and runs the docs.missing-param-doc rule over it.
@@ -34,6 +36,7 @@ type callableDocView struct {
 }
 
 // TestMissingParamDocRuleIsDefaultOn pins the rule as shipped on by default, so default scans check parameter prose.
+// Returns no value.
 func TestMissingParamDocRuleIsDefaultOn(t *testing.T) {
 	definition := (MissingParamDocRule{}).Definition()
 	if definition.ID != "docs.missing-param-doc" || !definition.DefaultEnabled {
@@ -41,8 +44,43 @@ func TestMissingParamDocRuleIsDefaultOn(t *testing.T) {
 	}
 }
 
+// TestInterfaceMethodDocs checks each method at its own declaration, including private methods of an exported interface.
+// Returns no value.
+func TestInterfaceMethodDocs(t *testing.T) {
+	source := `package store
+import "context"
+type (
+	// Store saves records.
+	Store (interface {
+		reader
+		Save(ctx context.Context, name string) (int, error)
+		// load ...
+		load() int
+		// Find looks up a stored record.
+		Find(name string) int
+		// Close returns an error if flushing fails.
+		Close() error
+	})
+	reader interface { Read(name string) int }
+)
+`
+	assertExportedFuncMessages(t, exportedFuncMessages(t, source), map[string]string{
+		"Store.Save": `interface method "Store.Save" has no doc comment; describe parameter "name"; describe the returned value; say when an error is returned`,
+		"Store.load": `interface method "Store.load" has no doc comment; describe the returned value`,
+	})
+	for _, findings := range [][]callableDocView{
+		analyseMissingParamDoc(t, "store.go", source),
+		analyseMissingReturnDoc(t, "store.go", source),
+	} {
+		if len(findings) != 1 || findings[0].symbol != "Store.Find" || findings[0].line != 11 {
+			t.Errorf("findings = %#v, want only Store.Find on line 11", findings)
+		}
+	}
+}
+
 // TestMissingParamDocRuleAcceptsNaturalProse confirms a doc comment that names every parameter in plain
 // sentences, in any letter case, produces no finding.
+// Returns no value.
 func TestMissingParamDocRuleAcceptsNaturalProse(t *testing.T) {
 	findings := analyseMissingParamDoc(t, "pricing/pricing.go", `package pricing
 
@@ -57,6 +95,7 @@ func ConvertCents(amount int, rate int) int { return amount * rate }
 
 // TestMissingParamDocRuleNamesEachMissingParameterOnPublicFunction confirms one finding per callable that
 // names every parameter the doc comment leaves out, in signature order, without calling the callable public.
+// Returns no value.
 func TestMissingParamDocRuleNamesEachMissingParameterOnPublicFunction(t *testing.T) {
 	findings := analyseMissingParamDoc(t, "pricing/pricing.go", `package pricing
 
@@ -71,6 +110,7 @@ func ConvertCents(amount int, rate int, scale int) int { return amount * rate * 
 
 // TestMissingParamDocRuleReportsPrivateFunction confirms unexported functions are inspected and the message
 // uses the singular noun without calling the function public or exported.
+// Returns no value.
 func TestMissingParamDocRuleReportsPrivateFunction(t *testing.T) {
 	findings := analyseMissingParamDoc(t, "internal/pricing/pricing.go", `package pricing
 
@@ -88,6 +128,7 @@ func convertCents(amount int, rate int) int { return amount * rate }
 
 // TestMissingParamDocRuleReportsMethodAsTypeMethod confirms methods, generic receivers included, are
 // reported as Type.Method and the receiver is never treated as a parameter.
+// Returns no value.
 func TestMissingParamDocRuleReportsMethodAsTypeMethod(t *testing.T) {
 	findings := analyseMissingParamDoc(t, "box/box.go", `package box
 
@@ -104,6 +145,7 @@ func (b *Box[T]) Put(item T, slot int) { b.items = append(b.items, item) }
 
 // TestMissingParamDocRuleReadsPackageLevelFuncLiteralVarDoc confirms a package-level var holding a function
 // literal is read through the var's doc comment, ungrouped and grouped, while local closures stay out.
+// Returns no value.
 func TestMissingParamDocRuleReadsPackageLevelFuncLiteralVarDoc(t *testing.T) {
 	findings := analyseMissingParamDoc(t, "hooks/hooks.go", `package hooks
 
@@ -138,6 +180,7 @@ func Run(job string, options int) {
 
 // TestMissingParamDocRuleSkipsHandlesBlankAndUnnamedParameters confirms context, HTTP request and response,
 // and testing handles, blank parameters, and unnamed parameters never need naming.
+// Returns no value.
 func TestMissingParamDocRuleSkipsHandlesBlankAndUnnamedParameters(t *testing.T) {
 	findings := analyseMissingParamDoc(t, "server/server.go", `package server
 
@@ -161,9 +204,10 @@ func handle(int, string) {}
 	}
 }
 
-// TestMissingParamDocRuleMatchesMeaningfulTokensAndSuffixes confirms camelCase and snake_case tokens match
-// singular or plural prose and ignore trailing boilerplate suffixes when preceded by a stem, while standalone
-// short names and partially mentioned parameters still report.
+// TestMissingParamDocRuleMatchesMeaningfulTokensAndSuffixes confirms camelCase and snake_case tokens match singular or plural prose.
+//
+// Trailing boilerplate suffixes after a stem are ignored, while standalone short names and partly mentioned parameters still report.
+// Returns no value.
 func TestMissingParamDocRuleMatchesMeaningfulTokensAndSuffixes(t *testing.T) {
 	findings := analyseMissingParamDoc(t, "auth/auth.go", `package auth
 
@@ -210,6 +254,7 @@ func ListAllArticles(queries any) {}
 
 // TestMissingParamDocRuleLeavesUndocumentedCallablesToOtherRules confirms a callable with no doc comment,
 // or one that only repeats its name, is not reported by this rule.
+// Returns no value.
 func TestMissingParamDocRuleLeavesUndocumentedCallablesToOtherRules(t *testing.T) {
 	findings := analyseMissingParamDoc(t, "pricing/pricing.go", `package pricing
 
@@ -241,6 +286,7 @@ func analyseMissingReturnDoc(t *testing.T, path string, source string) []callabl
 //
 // findings holds the views under test and want lists the expected messages in order; a nil or empty want requires no findings.
 // Only messages are compared, never symbols or lines, and the first mismatch stops the test through t.Fatalf.
+// Returns no value.
 func assertReturnDocMessages(t *testing.T, findings []callableDocView, want []string) {
 	t.Helper()
 	if len(findings) != len(want) {
@@ -254,6 +300,7 @@ func assertReturnDocMessages(t *testing.T, findings []callableDocView, want []st
 }
 
 // TestMissingReturnDocRuleIsDefaultOn pins the return-prose rule as shipped on by default, so default scans check it.
+// Returns no value.
 func TestMissingReturnDocRuleIsDefaultOn(t *testing.T) {
 	definition := (MissingReturnDocRule{}).Definition()
 	if definition.ID != "docs.missing-return-doc" || !definition.DefaultEnabled {
@@ -263,6 +310,7 @@ func TestMissingReturnDocRuleIsDefaultOn(t *testing.T) {
 
 // TestMissingReturnDocRuleAcceptsNaturalProse confirms plain sentences that say what comes back and when the
 // callable fails, a "reports whether" summary, and a named result all count, with no tag format required.
+// Returns no value.
 func TestMissingReturnDocRuleAcceptsNaturalProse(t *testing.T) {
 	findings := analyseMissingReturnDoc(t, "config/config.go", `package config
 
@@ -278,23 +326,68 @@ func split(line string) (head string) { return line }
 	assertReturnDocMessages(t, findings, nil)
 }
 
-// TestMissingReturnDocRuleSkipsCallablesThatReturnNothing confirms a callable with no results is never asked for return or error prose.
-func TestMissingReturnDocRuleSkipsCallablesThatReturnNothing(t *testing.T) {
+// TestMissingReturnDocRuleChecksCallablesThatReturnNothing checks a commented function with no results is reported until its prose says so.
+// Reset gets the "does not say that it returns no value" finding, while store, which says it returns no value, gets none.
+// Returns no value.
+func TestMissingReturnDocRuleChecksCallablesThatReturnNothing(t *testing.T) {
 	findings := analyseMissingReturnDoc(t, "cache/cache.go", `package cache
 
 // Reset clears the cache entries.
 func Reset() {}
 
 // store saves the value for later.
+// It returns no value.
 func store(value int) {}
+// Clear empties the cache. No value is returned.
+func Clear() {}
+// Value handles overflow.
+// +Inf is returned on positive overflow.
+func Value() float64 { return 0 }
 `)
-	assertReturnDocMessages(t, findings, nil)
+	assertReturnDocMessages(t, findings, []string{
+		`doc comment on function "Reset" does not say that it returns no value`,
+	})
+}
+
+// TestUnexportedFunctionCommentRuleUsesDefaultRegistry checks a default scan reports each uncommented unexported function or method.
+// It expects reset, cache.Reset and Cache.reset in order; the exported Cache.Reset and the commented function documented get none.
+// Returns no value.
+func TestUnexportedFunctionCommentRuleUsesDefaultRegistry(t *testing.T) {
+	unit := parseOne(t, "internal/cache/cache.go", `package cache
+
+type cache struct{}
+type Cache struct{}
+
+func reset() {}
+func (cache) Reset() {}
+func (Cache) reset() {}
+func (Cache) Reset() {}
+
+// documented clears the cache and returns no value.
+func documented() {}
+`)
+	var symbols, messages []string
+	registry := Defaults()
+	for _, result := range registry.Analyze([]parser.Unit{unit}, Context{}) {
+		if result.RuleID == "docs.unexported-function-comment" {
+			symbols = append(symbols, result.Symbol)
+			messages = append(messages, result.Message)
+		}
+	}
+	if got := strings.Join(symbols, ", "); got != "reset, cache.Reset, Cache.reset" {
+		t.Fatalf("unexported symbols = %q, want reset, cache.Reset, Cache.reset", got)
+	}
+	// The exported method on the unexported type is named by its type, not called unexported itself.
+	if len(messages) != 3 || messages[1] != `method "Reset" on unexported type "cache" has no doc comment` {
+		t.Fatalf("messages = %q", messages)
+	}
 }
 
 // TestMissingReturnDocRuleAsksOnlyForWhatTheSignatureHas confirms the message asks only for the prose the signature needs.
 //
 // Value prose is requested only when a non-error result exists, and error prose only when a result is an error.
 // Methods and function variables are covered, and no message calls a private callable public.
+// Returns no value.
 func TestMissingReturnDocRuleAsksOnlyForWhatTheSignatureHas(t *testing.T) {
 	findings := analyseMissingReturnDoc(t, "store/store.go", `package store
 
@@ -324,6 +417,7 @@ var fetch = func(index int) (string, error) { return "", nil }
 
 // TestMissingReturnDocRuleReportsWhenOnlyOneHalfOfTheProseIsMissing confirms "returns an error when ..." does
 // not describe the returned value, and value prose alone does not explain the error case.
+// Returns no value.
 func TestMissingReturnDocRuleReportsWhenOnlyOneHalfOfTheProseIsMissing(t *testing.T) {
 	findings := analyseMissingReturnDoc(t, "config/config.go", `package config
 
@@ -341,6 +435,7 @@ func Parse(text string) (string, error) { return text, nil }
 
 // TestMissingReturnDocRuleAcceptsIdiomaticGoVerbs confirms third-person Go doc verbs satisfy value prose
 // while keeping error-clause separation intact for both error-only objects and missing failure descriptions.
+// Returns no value.
 func TestMissingReturnDocRuleAcceptsIdiomaticGoVerbs(t *testing.T) {
 	findings := analyseMissingReturnDoc(t, "config/config.go", `package config
 

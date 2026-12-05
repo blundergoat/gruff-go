@@ -25,6 +25,7 @@ func emptyBlockLines(t *testing.T, source string) []int {
 //
 // The source text is a whole Go file checked through emptyBlockLines, so source that fails to parse stops the test before any count is compared.
 // On a count mismatch the test stops via t.Fatalf, listing the reported lines.
+// Returns no value.
 func requireEmptyBlockCount(t *testing.T, source string, n int) {
 	t.Helper()
 	if got := emptyBlockLines(t, source); len(got) != n {
@@ -34,6 +35,7 @@ func requireEmptyBlockCount(t *testing.T, source string, n int) {
 
 // A loop whose header does the work is deliberate, and its body is empty on purpose.
 // A failure means a for loop that works in its condition or post statement is flagged as an empty block.
+// Returns no value.
 func TestEmptyBlockIgnoresLoopsThatWorkInTheirHeader(t *testing.T) {
 	requireEmptyBlockCount(t, `package pkg
 
@@ -48,6 +50,7 @@ func headerWork() {
 
 // Draining or waiting on a channel is what an empty range body is for.
 // A failure means ranging over a channel with an empty body is flagged as an empty block.
+// Returns no value.
 func TestEmptyBlockIgnoresRangeDrain(t *testing.T) {
 	requireEmptyBlockCount(t, `package pkg
 
@@ -60,6 +63,7 @@ func drain(ch chan int) {
 
 // `select {}` parks the goroutine forever; it is a blocking statement, not a gap.
 // A failure means an empty select, written to block forever, is flagged as an empty block.
+// Returns no value.
 func TestEmptyBlockIgnoresBlockingSelect(t *testing.T) {
 	requireEmptyBlockCount(t, `package pkg
 
@@ -71,6 +75,7 @@ func park() {
 
 // A comment between the braces is the author saying why the block is empty.
 // A failure means an empty block that explains itself in a comment is still flagged.
+// Returns no value.
 func TestEmptyBlockIgnoresACommentedBody(t *testing.T) {
 	requireEmptyBlockCount(t, `package pkg
 
@@ -86,6 +91,7 @@ func documented(err error) {
 //
 // The empty if is the confirmed true positive the precision corpus pins for this rule.
 // A count mismatch means one of these constructs did not produce exactly one finding.
+// Returns no value.
 func TestEmptyBlockStillReportsUnfinishedBranches(t *testing.T) {
 	requireEmptyBlockCount(t, `package pkg
 

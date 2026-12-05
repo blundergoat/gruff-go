@@ -129,6 +129,7 @@ func skippedSleepPositions(fn *ast.FuncDecl, packages sleepPackages) map[token.P
 //
 // Inside that bubble time.Sleep advances a fake clock, so the test is not waiting on real time and the user sees no finding.
 // body is the function body searched, packages supplies the synctest and time import names, and skipped receives each bubble sleep position.
+// Returns no value.
 func recordBubbleSleeps(body *ast.BlockStmt, packages sleepPackages, skipped map[token.Pos]bool) {
 	ast.Inspect(body, func(node ast.Node) bool {
 		call, ok := node.(*ast.CallExpr)
@@ -146,6 +147,7 @@ func recordBubbleSleeps(body *ast.BlockStmt, packages sleepPackages, skipped map
 
 // markSleeps marks every time.Sleep call under node, nested closures included.
 // timePackages holds the time import names a call must resolve through, and skipped receives each matching call position as true.
+// Returns no value.
 func markSleeps(node ast.Node, timePackages map[string]bool, skipped map[token.Pos]bool) {
 	ast.Inspect(node, func(child ast.Node) bool {
 		if call, ok := child.(*ast.CallExpr); ok && selectorCallMatches(call, timePackages, "Sleep") {
@@ -159,6 +161,7 @@ func markSleeps(node ast.Node, timePackages map[string]bool, skipped map[token.P
 //
 // The sleep must be its own statement after a time.Now() assignment and before a later statement in the same block calling time.Since on that name.
 // body is searched block by block, timePackages holds the time import names, and skipped receives each timed sleep's call position.
+// Returns no value.
 func recordTimedSleeps(body *ast.BlockStmt, timePackages map[string]bool, skipped map[token.Pos]bool) {
 	ast.Inspect(body, func(node ast.Node) bool {
 		block, ok := node.(*ast.BlockStmt)
@@ -300,6 +303,7 @@ type pollingLoopContext struct {
 //
 // block is the statement list searched, nil for none, and ctx carries the import names, testing handles and result types the checks use.
 // ctx's accepted map receives each backoff sleep position.
+// Returns no value.
 func collectAcceptedPollingSleeps(block *ast.BlockStmt, ctx pollingLoopContext) {
 	if block == nil {
 		return
@@ -674,6 +678,7 @@ func statementsHaveFailureCall(statements []ast.Stmt, testingPackages, assertion
 // Their sleeps get no polling exemption here, though the bubble, timed-sleep or receiver-field checks can still skip them.
 //
 // block is the accepted loop's body, timePackages holds the time import names, and accepted receives each backoff sleep's call position as true.
+// Returns no value.
 func recordSleepCalls(block *ast.BlockStmt, timePackages map[string]bool, accepted map[token.Pos]bool) {
 	ast.Inspect(block, func(node ast.Node) bool {
 		switch node.(type) {

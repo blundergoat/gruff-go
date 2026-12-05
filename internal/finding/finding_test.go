@@ -10,6 +10,7 @@ import (
 
 // TestFingerprintIsStableAndIdentityBased checks fingerprint consistency and sensitivity to a line change.
 // A failure means WithFingerprint and ComputeFingerprint disagree, or moving a finding to another line kept the same fingerprint.
+// Returns no value.
 func TestFingerprintIsStableAndIdentityBased(t *testing.T) {
 	finding := Finding{
 		RuleID:     "size.file-length",
@@ -37,6 +38,7 @@ func TestFingerprintIsStableAndIdentityBased(t *testing.T) {
 
 // TestStableIdentityIsLineInsensitive asserts the diff identity survives line shifts.
 // It also checks the fingerprint does change, the identity is 16 characters, and a symbol-less finding is told apart by its message.
+// Returns no value.
 func TestStableIdentityIsLineInsensitive(t *testing.T) {
 	base := Finding{
 		RuleID:     "docs.missing-public-doc",
@@ -77,6 +79,7 @@ func TestStableIdentityIsLineInsensitive(t *testing.T) {
 //
 // It checks the flat file, line, endLine and column fields and rejects a nested location object.
 // It also pins the default tier, both identity fields, an empty secondaryPillars list and scanner-pinpointed locationPrecision.
+// Returns no value.
 func TestFindingJSONShape(t *testing.T) {
 	item := Finding{
 		RuleID:     "complexity.cyclomatic",

@@ -633,6 +633,7 @@ func topOffenders(filePenalty map[string]float64, fileFindings, fileMaxCyclomati
 
 // incrementSeverity bumps the severity counter on a PillarDetail.
 // detail is the pillar row updated in place, and severity picks its Error, Warning or Advisory counter; any other severity changes nothing.
+// Returns no value.
 func incrementSeverity(detail *PillarDetail, severity finding.Severity) {
 	switch severity {
 	case finding.SeverityError:

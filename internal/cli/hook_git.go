@@ -153,20 +153,23 @@ func slashParentDir(path string) string {
 	return path[:index]
 }
 
-// gitTreeHasPath reports whether ref contains any tracked file under path.
+// gitTreeHasPath checks whether a file or directory exists at the Git revision named by ref.
 //
 // root is the repository directory git ls-tree runs in, and path may name a file or a directory.
 // When git ls-tree fails it returns false and an error, which quotes git's stderr when the command exited non-zero.
 func gitTreeHasPath(ctx context.Context, root, ref, path string) (bool, error) {
+	// A revision starting with a dash would be read as a Git option.
 	if strings.HasPrefix(ref, "-") {
 		return false, fmt.Errorf("git base ref %q must not start with '-'", ref)
 	}
-	args := []string{"ls-tree", "-r", "--name-only", ref, "--", path}
+	args := []string{"ls-tree", "--name-only", ref, "--", path}
 	// #nosec G204 -- arguments are passed directly to git without shell expansion.
 	command := exec.CommandContext(ctx, "git", args...)
 	command.Dir = root
 	out, err := command.Output()
+	// A missing revision prevents the hook from comparing the requested paths.
 	if err != nil {
+		// Git’s own message identifies the bad revision so the caller can correct it.
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			return false, fmt.Errorf("git ls-tree failed: %s", strings.TrimSpace(string(exitErr.Stderr)))
 		}

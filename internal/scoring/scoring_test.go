@@ -14,6 +14,7 @@ import (
 
 // TestCalculateScoresFindings scores a warning and an error in two pillars and checks the composite, grade, coverage and top-offender order.
 // A failure means a two-pillar scan shows an out-of-range composite, no grade, misordered pillars or offenders, or no coverage caveat.
+// Returns no value.
 func TestCalculateScoresFindings(t *testing.T) {
 	score := Calculate([]finding.Finding{{
 		File:       "a.go",
@@ -49,6 +50,7 @@ func TestCalculateScoresFindings(t *testing.T) {
 
 // TestCalculateCaveatNamesFailingPillarInsideHighComposite confirms an A or B composite flags any F pillar in Coverage.Caveat
 // without altering composite arithmetic, while leaving non-F caveats unchanged.
+// Returns no value.
 func TestCalculateCaveatNamesFailingPillarInsideHighComposite(t *testing.T) {
 	registeredPillars := registeredRuleBackedPillars(t)
 	findings := make([]finding.Finding, 0, 20)
@@ -72,6 +74,7 @@ func TestCalculateCaveatNamesFailingPillarInsideHighComposite(t *testing.T) {
 
 // TestCalculateCleanScore confirms a clean scan of 10 files across every rule-backed pillar scores 100 with grade A and no top offenders.
 // A failure flags an unexpected score, grade, top offender, histogram bin or scope, coverage caveat, or per-pillar detail row.
+// Returns no value.
 func TestCalculateCleanScore(t *testing.T) {
 	// The pillar set has to come from the catalogue: with no reachable pillar there is nothing to be
 	// clean about, and that case is the applicability contract's null, not an A.
@@ -103,6 +106,7 @@ func TestCalculateCleanScore(t *testing.T) {
 
 // TestCalculateCompositeCountsCleanRuleBackedPillars expects clean product areas
 // to contribute 100 instead of disappearing from the score shown to the user.
+// Returns no value.
 func TestCalculateCompositeCountsCleanRuleBackedPillars(t *testing.T) {
 	registeredPillars := registeredRuleBackedPillars(t)
 	pillarCount := len(registeredPillars)
@@ -122,6 +126,7 @@ func TestCalculateCompositeCountsCleanRuleBackedPillars(t *testing.T) {
 }
 
 // TestCalculateCompositeNeverDropsWhenFindingRemoved checks that removing any one unclustered fixture finding never lowers the composite.
+// Returns no value.
 func TestCalculateCompositeNeverDropsWhenFindingRemoved(t *testing.T) {
 	registeredPillars := registeredRuleBackedPillars(t)
 	findings := []finding.Finding{
@@ -145,6 +150,7 @@ func TestCalculateCompositeNeverDropsWhenFindingRemoved(t *testing.T) {
 
 // TestCalculateCompositeKeepsClearedPillarInMean reproduces the punished-finisher
 // case where removing the last mild finding used to drop an above-average pillar.
+// Returns no value.
 func TestCalculateCompositeKeepsClearedPillarInMean(t *testing.T) {
 	registeredPillars := registeredRuleBackedPillars(t)
 	findings := []finding.Finding{
@@ -163,6 +169,7 @@ func TestCalculateCompositeKeepsClearedPillarInMean(t *testing.T) {
 
 // TestCalculateCompositeCarriesTwoDecimals checks the calculated composite is the two-decimal mean of the pillar scores.
 // Before M06 the composite was an integer that truncated a user's fractional score toward zero.
+// Returns no value.
 func TestCalculateCompositeCarriesTwoDecimals(t *testing.T) {
 	registeredPillars := registeredRuleBackedPillars(t)
 	pillarCount := len(registeredPillars)
@@ -185,6 +192,7 @@ func TestCalculateCompositeCarriesTwoDecimals(t *testing.T) {
 
 // TestPillarCurveIsRatified pins the ratified curve itself at points whose arithmetic is exact,
 // so a change to floor, densityScale, or the formula fails here rather than drifting silently.
+// Returns no value.
 func TestPillarCurveIsRatified(t *testing.T) {
 	// floor + (100-floor)/(1 + density/densityScale), with floor 50 and densityScale 0.1.
 	cases := []struct {
@@ -207,6 +215,7 @@ func TestPillarCurveIsRatified(t *testing.T) {
 
 // TestCalculateEvaluatedNothingIsNotPerfect proves the applicability contract: a run that evaluated
 // no file reports null throughout instead of the 100/A an empty directory used to receive.
+// Returns no value.
 func TestCalculateEvaluatedNothingIsNotPerfect(t *testing.T) {
 	registeredPillars := registeredRuleBackedPillars(t)
 	score := Calculate(nil, 0, registeredPillars...)
@@ -254,6 +263,7 @@ func registeredRuleBackedPillars(t *testing.T) []finding.Pillar {
 
 // TestCalculatePillarDetailsSortedAndCounted checks pillar detail rows for alphabetical order, per-severity counts and ratified penalties.
 // A failure means pillar details come out of order, miscount severities, or carry a penalty other than the ratified weight.
+// Returns no value.
 func TestCalculatePillarDetailsSortedAndCounted(t *testing.T) {
 	score := Calculate([]finding.Finding{
 		{File: "a.go", Severity: finding.SeverityError, Confidence: finding.ConfidenceHigh, Pillar: finding.PillarSecurity},
@@ -295,6 +305,7 @@ func TestCalculatePillarDetailsSortedAndCounted(t *testing.T) {
 // TestCalculatePillarPenaltyIsRawUnclamped verifies PillarDetail.Penalty records the raw summed weight, 200 for 200 advisory findings.
 //
 // The raw penalty keeps the worst-pillar ranking once the score nears the ratified floor and can no longer tell noisy from far noisier.
+// Returns no value.
 func TestCalculatePillarPenaltyIsRawUnclamped(t *testing.T) {
 	findings := make([]finding.Finding, 0, 200)
 	for range 200 {
@@ -321,6 +332,7 @@ func TestCalculatePillarPenaltyIsRawUnclamped(t *testing.T) {
 
 // TestCalculateFileScoreEnrichment confirms top-offender files carry their highest cyclomatic complexity, a grade, and a per-file curve score.
 // A file with no complexity.cyclomatic finding must keep MaxCyclomatic nil.
+// Returns no value.
 func TestCalculateFileScoreEnrichment(t *testing.T) {
 	score := Calculate([]finding.Finding{
 		{
@@ -373,6 +385,7 @@ func TestCalculateFileScoreEnrichment(t *testing.T) {
 
 // TestCalculateComplexityDistribution checks that complexity.cyclomatic findings land in the right histogram bin by their complexity metadata.
 // A size.function-length finding must not count, so bin 1-5 stays at zero.
+// Returns no value.
 func TestCalculateComplexityDistribution(t *testing.T) {
 	score := Calculate([]finding.Finding{
 		{File: "a.go", RuleID: "complexity.cyclomatic", Severity: finding.SeverityWarning, Pillar: finding.PillarComplexity, Metadata: map[string]any{"complexity": 12}},
@@ -397,6 +410,7 @@ func TestCalculateComplexityDistribution(t *testing.T) {
 
 // TestCalculateCompositeDesignFindingsAreScoreNeutral ensures design.* findings do not penalize the score.
 // Adding a design-pillar composite finding must leave the composite and the top offender's penalty unchanged and add no design pillar.
+// Returns no value.
 func TestCalculateCompositeDesignFindingsAreScoreNeutral(t *testing.T) {
 	base := []finding.Finding{
 		{File: "hot.go", RuleID: "size.function-length", Severity: finding.SeverityWarning, Confidence: finding.ConfidenceHigh, Pillar: finding.PillarSize},
@@ -455,6 +469,7 @@ func findPillarDetail(t *testing.T, score Score, name string) PillarDetail {
 //
 // The function is long and complex, so size.function-length and complexity.cyclomatic each bill max(4)/2 = 2 instead of their full 4.
 // The cluster bills 4 in total, one ratified warning, not 8, split across the two member pillars; two members keep the penalty exact in float64.
+// Returns no value.
 func TestCalculateClustersTwoCorrelatedFindings(t *testing.T) {
 	score := Calculate([]finding.Finding{
 		correlatedFinding("size.function-length", finding.PillarSize, finding.SeverityWarning),
@@ -480,6 +495,7 @@ func TestCalculateClustersTwoCorrelatedFindings(t *testing.T) {
 //
 // Summing raw weights would charge complexity 12; clustering bills each of the 5 members max 4 / 5 = 0.8, so complexity pays 2.4 and size 1.6.
 // A failure flags wrong clustered pillar scores, a wrong composite mean of them, or a wrong per-pillar finding count.
+// Returns no value.
 func TestCalculateClustersFullSymbolStack(t *testing.T) {
 	score := Calculate([]finding.Finding{
 		correlatedFinding("complexity.cyclomatic", finding.PillarComplexity, finding.SeverityWarning),
@@ -508,6 +524,7 @@ func TestCalculateClustersFullSymbolStack(t *testing.T) {
 //
 // Foo and Bar each trip complexity.cyclomatic and size.function-length, and each cluster bills 4/2 = 2 per member, so complexity totals 4.
 // Had the four findings merged into one cluster, each member would bill 4/4 = 1 and complexity would total 2.
+// Returns no value.
 func TestCalculateDoesNotClusterAcrossSymbols(t *testing.T) {
 	finding10 := func(ruleID string, pillar finding.Pillar) finding.Finding {
 		return finding.Finding{RuleID: ruleID, Pillar: pillar, Severity: finding.SeverityWarning, Confidence: finding.ConfidenceHigh, File: "a.go", Symbol: "Foo", Location: &finding.Location{Line: 10}}
@@ -530,6 +547,7 @@ func TestCalculateDoesNotClusterAcrossSymbols(t *testing.T) {
 // TestCalculateLoneCorrelatedFindingKeepsFullPenalty confirms a single correlated finding is not divided.
 //
 // A cluster needs at least two members, so one complexity finding on a symbol still bills its full warning penalty of 4.
+// Returns no value.
 func TestCalculateLoneCorrelatedFindingKeepsFullPenalty(t *testing.T) {
 	score := Calculate([]finding.Finding{
 		correlatedFinding("complexity.cyclomatic", finding.PillarComplexity, finding.SeverityWarning),
@@ -543,6 +561,7 @@ func TestCalculateLoneCorrelatedFindingKeepsFullPenalty(t *testing.T) {
 // TestCalculateClusteringRequiresSymbolAndLine confirms two findings with neither a symbol nor a location never cluster.
 //
 // Two complexity findings with neither bill the full sum of 8, because clustering cannot prove they share one symbol occurrence.
+// Returns no value.
 func TestCalculateClusteringRequiresSymbolAndLine(t *testing.T) {
 	noSymbol := func() finding.Finding {
 		return finding.Finding{RuleID: "complexity.cyclomatic", Pillar: finding.PillarComplexity, Severity: finding.SeverityWarning, Confidence: finding.ConfidenceHigh, File: "a.go"}

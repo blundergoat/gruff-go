@@ -12,6 +12,7 @@ import (
 )
 
 // TestAnalyseBaselineUnchangedOnlyExitsZero verifies reviewed debt remains hidden and lets the user's CI command succeed.
+// Returns no value.
 func TestAnalyseBaselineUnchangedOnlyExitsZero(t *testing.T) {
 	projectRoot := t.TempDir()
 	writeFile(t, projectRoot, "complex.go", complexFixture())
@@ -30,6 +31,7 @@ func TestAnalyseBaselineUnchangedOnlyExitsZero(t *testing.T) {
 }
 
 // TestAnalyseBaselineMixedFindingsExitOne verifies a newly introduced issue still fails CI while the reviewed sibling remains unchanged.
+// Returns no value.
 func TestAnalyseBaselineMixedFindingsExitOne(t *testing.T) {
 	projectRoot := t.TempDir()
 	writeFile(t, projectRoot, "reviewed.go", complexFixture())
@@ -50,6 +52,7 @@ func TestAnalyseBaselineMixedFindingsExitOne(t *testing.T) {
 
 // TestAnalyseBaselineSeverityFloorStillApplies verifies baseline matching does
 // not invent a second new-findings gate above the user's severity choice.
+// Returns no value.
 func TestAnalyseBaselineSeverityFloorStillApplies(t *testing.T) {
 	projectRoot := t.TempDir()
 	writeFile(t, projectRoot, "reviewed.go", complexFixture())
@@ -69,6 +72,7 @@ func TestAnalyseBaselineSeverityFloorStillApplies(t *testing.T) {
 }
 
 // TestAnalyseDiffAndBaselineSuppressShiftedFinding verifies baseline matching happens on the complete scan before the user's changed-region filter.
+// Returns no value.
 func TestAnalyseDiffAndBaselineSuppressShiftedFinding(t *testing.T) {
 	projectRoot := t.TempDir()
 	writeFile(t, projectRoot, "complex.go", complexFixture())
@@ -93,6 +97,7 @@ func TestAnalyseDiffAndBaselineSuppressShiftedFinding(t *testing.T) {
 //
 // It writes baselinePath from a scan of sourcePaths; sourcePaths is never empty here because each journey names its reviewed file.
 // It fails the test on a non-zero baseline exit.
+// Returns no value.
 func generateUserBaseline(t *testing.T, baselinePath string, sourcePaths ...string) {
 	t.Helper()
 	commandArguments := []string{"baseline", "--no-config", "--out", baselinePath}

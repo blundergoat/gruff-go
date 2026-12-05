@@ -71,9 +71,10 @@ type machineAnalysisReport struct {
 
 // TestAnalyseTextAndJSON checks that text and JSON formats both produce valid output for a clean one-file project, exiting 0.
 // A failure means the text header, the JSON schemaVersion, the analysed-file count or a rule's parser capability changed.
+// Returns no value.
 func TestAnalyseTextAndJSON(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
+	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\n// main is the empty fixture entry point and returns no value.\nfunc main() {}\n")
 	t.Chdir(root)
 
 	var textOut, textErr bytes.Buffer
@@ -107,6 +108,7 @@ func TestAnalyseTextAndJSON(t *testing.T) {
 
 // TestDeepScanBudgetCLIOverridesConfig checks that --deep-scan-budget takes precedence over the deepScanBudget block in .gruff-go.yaml.
 // The config's tiny budget gives one override=config diagnostic; a paired value such as 100:10000, or off to disable it, gives none.
+// Returns no value.
 func TestDeepScanBudgetCLIOverridesConfig(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "// Package main is a budget fixture.\npackage main\n\nfunc main() {}\n")
@@ -141,6 +143,7 @@ func TestDeepScanBudgetCLIOverridesConfig(t *testing.T) {
 
 // TestAnalyseChangedRangesFailOnNoneExitsZero checks that a changed-ranges scan with --fail-on none exits 0.
 // The JSON must still include summary.suppressedFindings; a missing key fails the test.
+// Returns no value.
 func TestAnalyseChangedRangesFailOnNoneExitsZero(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -161,6 +164,7 @@ func TestAnalyseChangedRangesFailOnNoneExitsZero(t *testing.T) {
 
 // TestAnalyseHelpDocumentsChangedRegionFlags checks that the listed analyse help routes show --changed-ranges, --changed-scope and --no-baseline.
 // The routes are help analyse, analyse --help and analyse --diff --help; downstream hooks string-match GNU-style long flags to detect support.
+// Returns no value.
 func TestAnalyseHelpDocumentsChangedRegionFlags(t *testing.T) {
 	for _, args := range [][]string{
 		{"help", "analyse"},
@@ -183,6 +187,7 @@ func TestAnalyseHelpDocumentsChangedRegionFlags(t *testing.T) {
 
 // TestAnalyseTreatsHelpAfterTerminatorAsPath checks that in analyse main.go -- --help, the --help after -- is a path, not a help request.
 // The run must exit 0 without printing the analyse usage text, so a user can still name a file that looks like a flag.
+// Returns no value.
 func TestAnalyseTreatsHelpAfterTerminatorAsPath(t *testing.T) {
 	projectRoot := t.TempDir()
 	writeFile(t, projectRoot, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -199,6 +204,7 @@ func TestAnalyseTreatsHelpAfterTerminatorAsPath(t *testing.T) {
 }
 
 // TestAnalyseRecognisesHelpAfterPath verifies a trailing help flag does not become another scan path.
+// Returns no value.
 func TestAnalyseRecognisesHelpAfterPath(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"analyse", "main.go", "--help"}, &out, &errOut); code != 0 {
@@ -211,6 +217,7 @@ func TestAnalyseRecognisesHelpAfterPath(t *testing.T) {
 
 // TestAnalyseFailOnRejectsLegacySeverity checks that --fail-on critical exits 2 with unknown threshold "critical" on standard error.
 // The 5-bucket alias parser is gone (ADR-009 + ADR-010), so ParseFailThreshold rejects the old severity name.
+// Returns no value.
 func TestAnalyseFailOnRejectsLegacySeverity(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -227,6 +234,7 @@ func TestAnalyseFailOnRejectsLegacySeverity(t *testing.T) {
 
 // TestAnalyseJSONDeterministicShape verifies that repeated scans yield identical JSON.
 // Scanned paths must also come out sorted, a.go before b.go, even though b.go is written first.
+// Returns no value.
 func TestAnalyseJSONDeterministicShape(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "b.go", "// Package main is a test fixture.\npackage main\n")
@@ -266,6 +274,7 @@ func TestAnalyseJSONDeterministicShape(t *testing.T) {
 //
 // A .gruff-go.yaml overriding severity, enablement or threshold leaves both formats on the release defaults, pinning the family listing.
 // list-rules still loads the project config and refuses an invalid one with exit 2.
+// Returns no value.
 func TestListRulesListsBuiltInCatalogueUnderAProjectConfig(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -303,6 +312,7 @@ func TestListRulesListsBuiltInCatalogueUnderAProjectConfig(t *testing.T) {
 
 // TestListRulesAndDiagnostics checks the list-rules JSON catalogue and the exit 2 a user gets for a missing path or an unparsable file.
 // Every medium- or low-confidence rule must ship false-positive guidance, and the catalogue is pinned at 78 rules with 43 medium or low.
+// Returns no value.
 func TestListRulesAndDiagnostics(t *testing.T) {
 	t.Chdir(t.TempDir())
 
@@ -362,6 +372,7 @@ func TestListRulesAndDiagnostics(t *testing.T) {
 
 // TestAnalyseJSONIncludesFindingsAndScore checks that analyse on complexFixture exits 1 with one complexity.cognitive finding in JSON.
 // The finding needs a fingerprint and remediation, and the score must fall below 100 with a grade and exactly one finding-bearing pillar.
+// Returns no value.
 func TestAnalyseJSONIncludesFindingsAndScore(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -401,6 +412,7 @@ func TestAnalyseJSONIncludesFindingsAndScore(t *testing.T) {
 
 // TestAnalyseHonorsConfigThresholdAndBaseline checks that --config raising maxComplexity to 100 clears the complexity finding, exiting 0.
 // A baseline written by gruff-go baseline then hides that finding on the next analyse: one suppressed, zero reported, exit 0.
+// Returns no value.
 func TestAnalyseHonorsConfigThresholdAndBaseline(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -440,6 +452,7 @@ rules:
 //
 // This onboarding run must exit 0 and confirm the write; the steady-state run then hides the one finding.
 // Its baseline section must carry all nine family keys, with generated false and an explicit source.
+// Returns no value.
 func TestAnalyseGenerateBaselineWritesUsableBaseline(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -486,6 +499,7 @@ func TestAnalyseGenerateBaselineWritesUsableBaseline(t *testing.T) {
 
 // TestAnalyseGenerateBaselineRejectsPartialScopeFlags checks that --generate-baseline exits 2 beside a baseline, diff or display filter.
 // This keeps a baseline from being generated after baseline suppression, diff filtering or display filters hid part of the findings.
+// Returns no value.
 func TestAnalyseGenerateBaselineRejectsPartialScopeFlags(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -520,6 +534,7 @@ func TestAnalyseGenerateBaselineRejectsPartialScopeFlags(t *testing.T) {
 
 // TestAnalyseAutoLoadsGruffGoYAMLAndNoConfigSkipsIt checks that analyse picks up .gruff-go.yaml from the working directory without --config.
 // That config's threshold of 100 clears the complexity finding (exit 0); --no-config ignores it, so the finding returns and the run exits 1.
+// Returns no value.
 func TestAnalyseAutoLoadsGruffGoYAMLAndNoConfigSkipsIt(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -545,6 +560,7 @@ rules:
 
 // TestAnalyseSummarySARIFAndGitHubFormats checks that --format summary-json, sarif and github each print non-empty output.
 // Each run must also exit 1, since the fixture's complexity finding fails the run whatever format renders it.
+// Returns no value.
 func TestAnalyseSummarySARIFAndGitHubFormats(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -565,6 +581,7 @@ func TestAnalyseSummarySARIFAndGitHubFormats(t *testing.T) {
 
 // TestAnalyseDisplayFiltersDoNotChangeExitOrScoreInputs checks finding visibility, the exit code and the summary count under a display filter.
 // With --exclude-rules complexity.cognitive the finding leaves the findings list, yet the run still exits 1 and the summary still counts it.
+// Returns no value.
 func TestAnalyseDisplayFiltersDoNotChangeExitOrScoreInputs(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -587,6 +604,7 @@ func TestAnalyseDisplayFiltersDoNotChangeExitOrScoreInputs(t *testing.T) {
 //
 // Without the flag, report --format json scans main.go and records ignored.go as skipped with reason gitignored.
 // With it, ignored.go is scanned and no gitignored skip reason appears.
+// Returns no value.
 func TestReportIncludeIgnoredOverridesGitignore(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "ignored.go\n")
@@ -628,7 +646,7 @@ func complexFixture() string {
 package sample
 
 // Risky is intentionally over the cognitive threshold for fixture use: twenty-six independent
-// branches, since complexity.cyclomatic is off by default and a switch counts once.
+// branches, since complexity.cyclomatic is off by default and a switch counts once. Returns no value.
 func Risky(a int) {
 	if a == 1 {
 		_ = a
@@ -716,6 +734,7 @@ func Risky(a int) {
 //
 // rel is the file path joined beneath root; missing parent directories are created first and an existing file there is replaced by contents.
 // A directory or write failure stops the test with t.Fatal.
+// Returns no value.
 func writeFile(t *testing.T, root, rel, contents string) {
 	t.Helper()
 	path := filepath.Join(root, rel)

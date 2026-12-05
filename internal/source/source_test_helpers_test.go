@@ -8,6 +8,7 @@ import (
 
 // writeFile writes contents to the file rel under root, creating parent directories as needed, so a test can lay out a fixture tree.
 // A directory or write failure stops the test through t.Fatal, which points at the fixture setup, not the code under test.
+// Returns no value.
 func writeFile(t *testing.T, root, rel, contents string) {
 	t.Helper()
 	path := filepath.Join(root, rel)

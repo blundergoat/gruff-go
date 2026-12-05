@@ -41,6 +41,7 @@ func contractFinding(ruleID string, shape contractShape) finding.Finding {
 // TestScaleIsNotAnAutomaticPenalty proves duplicating a project 2x or 4x, findings and evaluated files together, leaves the composite unchanged.
 //
 // Finding density does not change, so the grade must not move; t reports a composite that shifts at 2x or at 4x.
+// Returns no value.
 func TestScaleIsNotAnAutomaticPenalty(t *testing.T) {
 	pillars := registeredRuleBackedPillars(t)
 	single := []finding.Finding{
@@ -69,6 +70,7 @@ func TestScaleIsNotAnAutomaticPenalty(t *testing.T) {
 
 // TestMonotonicityAtAFixedDenominator checks that adding an unclustered security error, with no new file, lowers security and the composite.
 // t also requires the untouched documentation pillar to keep its score; a finding that joins a cross-pillar cluster is not covered here.
+// Returns no value.
 func TestMonotonicityAtAFixedDenominator(t *testing.T) {
 	pillars := registeredRuleBackedPillars(t)
 	before := Calculate([]finding.Finding{
@@ -98,6 +100,7 @@ func TestMonotonicityAtAFixedDenominator(t *testing.T) {
 
 // TestApplicabilityKeepsNullApartFromPerfect proves the C3 contract: a reachable pillar that
 // reported nothing scores exactly 100, and a run that evaluated nothing scores nothing at all.
+// Returns no value.
 func TestApplicabilityKeepsNullApartFromPerfect(t *testing.T) {
 	pillars := registeredRuleBackedPillars(t)
 	clean := Calculate(nil, 10, pillars...)
@@ -128,6 +131,7 @@ func TestApplicabilityKeepsNullApartFromPerfect(t *testing.T) {
 //
 // Ties matter because the four sibling ports round the same way, and t reports every raw value whose rounding differs.
 // A port that broke half to even would disagree with them on the last cent for reasons unrelated to the formula.
+// Returns no value.
 func TestSerializationRoundsToTwoDecimals(t *testing.T) {
 	cases := []struct {
 		raw  float64
@@ -161,6 +165,7 @@ func isPositiveZero(value float64) bool {
 //
 // Correlated rules disagree on which line to report: a size rule may name the declaration and a complexity rule the body.
 // A line in the key would split one root cause into two and bill it twice; t checks the shared cluster and that distinct symbols stay apart.
+// Returns no value.
 func TestClusteringKeysOnSymbolWithoutLineIdentity(t *testing.T) {
 	sameSymbolDifferentLines := []finding.Finding{
 		{RuleID: "size.function-length", Pillar: finding.PillarSize, Severity: finding.SeverityWarning, Confidence: finding.ConfidenceHigh, File: "a.go", Symbol: "Run", Location: &finding.Location{Line: 1}},
@@ -196,6 +201,7 @@ func TestClusteringKeysOnSymbolWithoutLineIdentity(t *testing.T) {
 //
 // Rows must sort by rule ID so two runs over unchanged input publish the same bytes.
 // Its findings name distinct symbols, so t sees no cluster form and post-clustering weight is not covered here.
+// Returns no value.
 func TestRuleAttributionIsKeyedByNativeRuleID(t *testing.T) {
 	score := Calculate([]finding.Finding{
 		contractFinding("naming.b-rule", contractShape{pillar: finding.PillarNaming, severity: finding.SeverityAdvisory, confidence: finding.ConfidenceHigh, file: "a.go", symbol: "One"}),
@@ -224,6 +230,7 @@ func TestRuleAttributionIsKeyedByNativeRuleID(t *testing.T) {
 }
 
 // TestPublishedDenominatorAndPillarSet checks EvaluatedFiles is 7 and ScoredPillars and PillarDetails match the registered pillar count.
+// Returns no value.
 func TestPublishedDenominatorAndPillarSet(t *testing.T) {
 	pillars := registeredRuleBackedPillars(t)
 	score := Calculate(nil, 7, pillars...)

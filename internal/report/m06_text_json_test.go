@@ -65,6 +65,7 @@ func compositeFromText(t *testing.T, rendered string) (string, float64) {
 
 // TestTextAndMachineViewsAgreeOnTheComposite proves the analyse and summary text views publish exactly the score and grade the envelope carries.
 // A mismatch means the text and machine views disagree on the composite score or grade for this fixture.
+// Returns no value.
 func TestTextAndMachineViewsAgreeOnTheComposite(t *testing.T) {
 	report := agreementReport(t)
 	envelope, err := report.MachineEnvelope()
@@ -118,6 +119,7 @@ func TestTextAndMachineViewsAgreeOnTheComposite(t *testing.T) {
 
 // TestCanonicalBlockLeadsBothViews checks that both views put a canonical composite line second and a Findings-prefixed line third.
 // That is the part of FAMILY-CONTRACT section 1's ordering this test pins; the first line and the full tally text are not checked.
+// Returns no value.
 func TestCanonicalBlockLeadsBothViews(t *testing.T) {
 	report := agreementReport(t)
 	views := map[string]func(*bytes.Buffer) error{

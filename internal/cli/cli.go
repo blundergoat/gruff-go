@@ -209,6 +209,7 @@ func analyseHelpRequested(commandArguments []string) bool {
 // It returns the options writeBaselineFromScan consumes, filled field for field without validation.
 func (values analyseFlagValues) baselineScan(paths []string, registry rule.Registry, ignorePaths []string, cfg cfgpkg.Config, deepScanBudget analysis.DeepScanBudget) baselineScanOptions {
 	return baselineScanOptions{
+		configPath: values.configPath, noConfig: values.noConfig,
 		paths:               paths,
 		outPath:             values.generateBaselinePath,
 		registry:            registry,
@@ -272,7 +273,7 @@ func runAnalyse(args []string, stdout, stderr io.Writer, interactive bool) int {
 	if values.generateBaselinePath != "" {
 		return writeBaselineFromScan(values.baselineScan(flags.Args(), registry, ignorePaths, cfg, deepScanBudget), stdout, stderr)
 	}
-	projectRoot, err := projectRootFromTargets(flags.Args())
+	projectRoot, err := projectRootForScan(flags.Args(), values.configPath, values.noConfig)
 	// If the launch directory cannot be read, the run exits 2 with a project root error on stderr and no report.
 	if err != nil {
 		fmt.Fprintf(stderr, "project root: %v\n", err)
@@ -492,7 +493,7 @@ func runListRules(args []string, stdout, stderr io.Writer) int {
 	//
 	// defaultSeverity and defaultEnabled name release defaults in every family port.
 	// A project's overrides published under them would read as the rule's defaults.
-	if _, _, _, err := configuredRegistry(*configPath, *noConfig, nil); err != nil {
+	if _, _, _, err := configuredRegistry(*configPath, *noConfig, nil, stderr); err != nil {
 		fmt.Fprintf(stderr, "config: %v\n", err)
 		return 2
 	}

@@ -20,6 +20,7 @@ import (
 
 // TestHookCapabilitiesAdvertiseContract pins the §4 negotiation payload from both gruff-go --capabilities and gruff-go hook --capabilities.
 // A failure means an agent would trust a contract version, flag spelling or feature this port does not honour.
+// Returns no value.
 func TestHookCapabilitiesAdvertiseContract(t *testing.T) {
 	for _, args := range [][]string{
 		{"--capabilities"},
@@ -55,6 +56,7 @@ func TestHookCapabilitiesAdvertiseContract(t *testing.T) {
 
 // TestHookPublishesBoundedDeepScanDiagnostic keeps the degradation visible without a fatal exit.
 // It runs gruff-go hook --deep-scan-budget 1:1 and wants exit 0 with exactly one bounded-deep-scan diagnostic whose InvalidatesRun is false.
+// Returns no value.
 func TestHookPublishesBoundedDeepScanDiagnostic(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "package main\nfunc main() {}\n")
@@ -72,6 +74,7 @@ func TestHookPublishesBoundedDeepScanDiagnostic(t *testing.T) {
 //
 // A full run reports size.file-length at file scope; --changed-ranges 501-501 hides it and yields a nonzero suppressed.count.
 // --changed-ranges 5-5 keeps security.shell-command at line scope on line 5, where the fixture's exec.Command call sits.
+// Returns no value.
 func TestHookChangedRegionOmitsFileScopeWithoutAnchorResidual(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "long.go", hookLongFixture(1010))
@@ -111,6 +114,7 @@ func TestHookChangedRegionOmitsFileScopeWithoutAnchorResidual(t *testing.T) {
 //
 // The hook must exit 0 despite findings, and every finding needs remediation text, a stable identity and a valid severity and scope.
 // size.file-length must also report measured 1010 above threshold 1000, in lines.
+// Returns no value.
 func TestHookFindingFieldsMetadataEnumsAndAdvisoryExit(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "long.go", hookLongFixture(1010))
@@ -146,6 +150,7 @@ func TestHookFindingFieldsMetadataEnumsAndAdvisoryExit(t *testing.T) {
 //
 // A growing long file must keep its size.file-length stableIdentity while its fingerprint changes, so its baselined finding stays hidden.
 // A file that newly crosses the 1000-line threshold after its baseline was written must still be reported.
+// Returns no value.
 func TestHookStableIdentityAndBaselineNewOnly(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -190,6 +195,7 @@ func TestHookStableIdentityAndBaselineNewOnly(t *testing.T) {
 //
 // Under hook --diff HEAD, a committed long file that grows must not resurface its size.file-length finding.
 // A committed 1000-line file that grows to 1001 lines newly crosses the threshold, so its finding must be returned.
+// Returns no value.
 func TestHookDiffNewOnlyUsesStableIdentity(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -227,6 +233,7 @@ func TestHookDiffNewOnlyUsesStableIdentity(t *testing.T) {
 //
 // A path matched by paths.ignore in .gruff-go.yaml is listed under ignored paths with source config and the matching pattern.
 // An unknown schemaVersion makes the hook exit 2 while still printing JSON with schemaOk false and a gruff-go init --force remediation.
+// Returns no value.
 func TestHookReportsIgnoredPathsAndConfigErrors(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore:\n    - \"ignored/**\"\n")
@@ -361,6 +368,7 @@ func hookLongFixture(lines int) string {
 
 // hookRunGit runs git commands for diff new-only tests.
 // root is the working directory for git and args its arguments; a failing command fails the test with git's combined output.
+// Returns no value.
 func hookRunGit(t *testing.T, root string, args ...string) {
 	t.Helper()
 	command := exec.Command("git", args...)
@@ -373,6 +381,7 @@ func hookRunGit(t *testing.T, root string, args ...string) {
 // TestHookFixtureLineCount checks that hookLongFixture(1010) writes 1011 lines: 1010 substantive lines plus the doc comment on top.
 //
 // t fails the test when that physical line total changes, which can shift the line numbers and lengths other hook tests expect.
+// Returns no value.
 func TestHookFixtureLineCount(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "long.go", hookLongFixture(1010))
@@ -387,6 +396,7 @@ func TestHookFixtureLineCount(t *testing.T) {
 
 // TestHookMetadataDirection pins B5 direction: ceiling rules report above and the floor rule, the comment-rubric package summary, reports below.
 // A wrong direction inverts the remediation signal for any metadata consumer.
+// Returns no value.
 func TestHookMetadataDirection(t *testing.T) {
 	above := hookMetadata("size.file-length", map[string]any{"lines": 1010, "threshold": 1000})
 	if above["direction"] != "above" || above["measured"] != 1010 || above["threshold"] != 1000 || above["unit"] != "lines" {
@@ -399,6 +409,7 @@ func TestHookMetadataDirection(t *testing.T) {
 }
 
 // TestHookMetadataKeepsLimitBand checks that size.function-length metadata retains its lower limit band and measured line count.
+// Returns no value.
 func TestHookMetadataKeepsLimitBand(t *testing.T) {
 	notice := hookMetadata("size.function-length", map[string]any{"lines": 94, "threshold": 80, "limitBand": "lower"})
 	if notice["limitBand"] != "lower" || notice["measured"] != 94 {
@@ -408,8 +419,9 @@ func TestHookMetadataKeepsLimitBand(t *testing.T) {
 
 // TestHookScopeAndDirectionRuleIDsExist guards the hook layer's hardcoded rule-ID tables against registry drift.
 // A renamed or removed rule must not silently leave hookScope or hookThresholdDirection pointing at a dead ID.
+// Returns no value.
 func TestHookScopeAndDirectionRuleIDsExist(t *testing.T) {
-	registry, _, _, err := configuredRegistry("", true, nil)
+	registry, _, _, err := configuredRegistry("", true, nil, &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("configuredRegistry: %v", err)
 	}
@@ -431,6 +443,7 @@ func TestHookScopeAndDirectionRuleIDsExist(t *testing.T) {
 
 // TestHookDiffUnstagedBaseIsIndexNotHead verifies --diff unstaged measures new-only against the index, the working tree's true base, not HEAD.
 // An unstaged edit that newly crosses a file-level threshold surfaces, while a crossing already staged into the index does not resurface.
+// Returns no value.
 func TestHookDiffUnstagedBaseIsIndexNotHead(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -467,6 +480,7 @@ func TestHookDiffUnstagedBaseIsIndexNotHead(t *testing.T) {
 
 // TestHookDiffNoHeadDegradesToJSON proves a git repository with no commits still gets hook JSON and exit 0 under --diff HEAD.
 // stderr must explain that the run went without diff or new-only filtering, so the agent consumes findings instead of the hook failing first.
+// Returns no value.
 func TestHookDiffNoHeadDegradesToJSON(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -486,6 +500,7 @@ func TestHookDiffNoHeadDegradesToJSON(t *testing.T) {
 }
 
 // TestExportGitTreeScopesToRequestedPackageContext proves base export for an explicit Go file in a subdirectory stays within its package context.
+// Returns no value.
 func TestExportGitTreeScopesToRequestedPackageContext(t *testing.T) {
 	root := t.TempDir()
 	hookRunGit(t, root, "init", "-q")
@@ -514,6 +529,7 @@ func TestExportGitTreeScopesToRequestedPackageContext(t *testing.T) {
 }
 
 // TestExportGitTreeIgnoresExportIgnoreAttributes proves committed files under .gitattributes export-ignore (such as .github/workflows) stay exported.
+// Returns no value.
 func TestExportGitTreeIgnoresExportIgnoreAttributes(t *testing.T) {
 	root := t.TempDir()
 	hookRunGit(t, root, "init", "-q")

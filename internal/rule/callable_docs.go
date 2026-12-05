@@ -3,7 +3,7 @@
 // This file holds the docs.missing-param-doc and docs.missing-return-doc rules, which read a callable's doc comment as natural prose.
 //
 // They ask it to name each named, non-blank parameter other than context, HTTP, and testing handles.
-// They also ask it to explain the returned values and to say when an error is returned.
+// They also ask it to explain the return, including when there is no value, and to say when an error is returned.
 //
 // Both ship with DefaultEnabled true; a project turns one off with `rules.<id>.enabled: false`.
 package rule
@@ -34,7 +34,7 @@ func (MissingParamDocRule) Definition() Definition {
 	return Definition{
 		ID:             "docs.missing-param-doc",
 		Title:          "Missing parameter doc",
-		Description:    "Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not name each parameter; context, HTTP request and response, and testing handles are skipped.",
+		Description:    "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit a parameter. Context, HTTP and testing handles are skipped.",
 		Pillar:         finding.PillarDocumentation,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
@@ -63,13 +63,13 @@ func (MissingParamDocRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Fi
 
 // documentedCallable is a top-level callable paired with the doc comment that describes it.
 type documentedCallable struct {
-	// kind is the noun used in messages: function, method, or function variable.
+	// kind is the callable's label in findings, including "interface method".
 	kind string
 	// symbol is the reported name; methods use Type.Method.
 	symbol string
 	// pos anchors the finding line.
 	pos token.Pos
-	// doc is the comment read for parameter prose.
+	// doc supplies parameter and return descriptions.
 	doc *ast.CommentGroup
 	// fnType is the callable's signature.
 	fnType *ast.FuncType
@@ -77,7 +77,7 @@ type documentedCallable struct {
 
 // documentedCallables returns the documented callables of file in declaration order, as an empty slice when there are none.
 //
-// It keeps functions, methods, and package-level vars holding a function literal whose doc comment passes hasUsefulDeclarationComment.
+// It keeps functions, receiver methods, methods declared in exported interfaces, and package-level function variables with useful comments.
 // Local closures are out of scope, so a function literal inside a function body is never checked.
 func documentedCallables(file *ast.File) []documentedCallable {
 	documented := []documentedCallable{}
@@ -88,6 +88,11 @@ func documentedCallables(file *ast.File) []documentedCallable {
 			candidates = append(candidates, documentedCallable{kind: funcKind(d), symbol: functionName(d), pos: d.Pos(), doc: d.Doc, fnType: d.Type})
 		case *ast.GenDecl:
 			candidates = funcLiteralVars(d)
+			for _, spec := range d.Specs {
+				if ts, ok := spec.(*ast.TypeSpec); ok {
+					candidates = append(candidates, interfaceMethods(ts)...)
+				}
+			}
 		}
 		for _, candidate := range candidates {
 			if hasUsefulDeclarationComment(candidate.doc, candidate.symbol, 0) {
@@ -96,6 +101,28 @@ func documentedCallables(file *ast.File) []documentedCallable {
 		}
 	}
 	return documented
+}
+
+// interfaceMethods returns the explicitly declared methods of an exported interface in spec.
+// Embedded interfaces and type constraints have no method declaration at this site.
+func interfaceMethods(spec *ast.TypeSpec) []documentedCallable {
+	iface, ok := ast.Unparen(spec.Type).(*ast.InterfaceType)
+	if !ok || !spec.Name.IsExported() {
+		return nil
+	}
+	var methods []documentedCallable
+	for _, field := range iface.Methods.List {
+		signature, ok := field.Type.(*ast.FuncType)
+		if !ok || len(field.Names) == 0 {
+			continue
+		}
+		name := field.Names[0]
+		methods = append(methods, documentedCallable{
+			kind: "interface method", symbol: spec.Name.Name + "." + name.Name,
+			pos: name.Pos(), doc: field.Doc, fnType: signature,
+		})
+	}
+	return methods
 }
 
 // funcLiteralVars returns the package-level vars in decl bound to a function literal, in source order, or an empty slice when none are.
@@ -240,7 +267,7 @@ func wordMatchesDoc(token string, words map[string]bool) bool {
 // A nil doc gives an empty, non-nil set, so every lookup reports false.
 func docWordSet(doc *ast.CommentGroup) map[string]bool {
 	words := map[string]bool{}
-	for _, word := range proseWords(doc.Text()) {
+	for _, word := range proseWords(declarationProse(doc)) {
 		words[strings.ToLower(word)] = true
 	}
 	return words
@@ -322,7 +349,7 @@ func parameterPhrase(names []string) string {
 // MissingReturnDocRule flags documented callables whose doc comment does not explain what they return or when they return an error.
 //
 // A sentence that uses a return word for something other than an error covers the value, and any failure word covers the error case.
-// Mentioning a named result also counts, and callables that return nothing are skipped.
+// Mentioning a named result also counts. Callables without results need prose saying so.
 type MissingReturnDocRule struct{}
 
 // Definition declares the docs.missing-return-doc rule.
@@ -331,16 +358,16 @@ func (MissingReturnDocRule) Definition() Definition {
 	return Definition{
 		ID:             "docs.missing-return-doc",
 		Title:          "Missing return doc",
-		Description:    "Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not explain the returned values or, when an error is returned, when that happens; callables that return nothing are skipped.",
+		Description:    "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit the returned value, no-value return, or error case.",
 		Pillar:         finding.PillarDocumentation,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
 		DefaultEnabled: true,
-		Remediation:    "Say in the doc comment what the callable returns and, when it returns an error, when that happens; plain prose is enough and no tag format is required.",
+		Remediation:    "Say what the callable returns, including when it returns no value. If it can return an error, say when.",
 	}
 }
 
-// AnalyzeUnit emits one finding per documented callable whose doc comment leaves its returned value or its error case unexplained.
+// AnalyzeUnit emits one finding per documented callable whose doc comment leaves its return or error case unexplained.
 // Findings follow declaration order; it returns nil when unit has no parsed AST or file set, and an empty slice when nothing is missing.
 func (MissingReturnDocRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
 	if unit.AST == nil || unit.FileSet == nil {
@@ -349,7 +376,7 @@ func (MissingReturnDocRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.F
 	findings := []finding.Finding{}
 	for _, callable := range documentedCallables(unit.AST) {
 		gap := undocumentedReturns(callable.fnType, callable.doc)
-		if !gap.value && !gap.failure {
+		if !gap.value && !gap.failure && !gap.noValue {
 			continue
 		}
 		findings = append(findings, missingReturnFinding(unit, callable, gap))
@@ -363,6 +390,8 @@ type returnDocGap struct {
 	values int
 	// value is true when a non-error result exists and the prose never describes it.
 	value bool
+	// noValue is true when a documented callable has no results and its prose does not say so.
+	noValue bool
 	// failure is true when an error result exists and the doc mentions neither a non-blank error result name nor any failureWords entry.
 	failure bool
 }
@@ -392,15 +421,18 @@ var failureWords = map[string]bool{
 // as value prose.
 var returnLeadWords = map[string]bool{"a": true, "an": true, "any": true, "the": true, "non": true, "nil": true}
 
-// undocumentedReturns compares a callable's results with its doc comment and reports which halves are unexplained.
+// undocumentedReturns compares a callable's results with its doc comment and reports which parts are unexplained.
 //
-// A callable that returns nothing needs no return prose, and error prose is asked for only when a result has the type error.
-//
-// fnType supplies the results; a nil fnType or nil Results gives a zero gap, and naming a result in doc also covers its half of the gap.
-// A nil doc, as signatureDocAsks passes, flags the value half when a non-error result exists and the error half when an error result exists.
+// fnType supplies the results, and doc supplies the prose or is nil when the callable has no comment at all.
+// It returns the missing parts: a commented callable with no results needs prose saying it returns no value.
+// Naming a result covers its own part, and a nil doc never asks for no-value prose.
 func undocumentedReturns(fnType *ast.FuncType, doc *ast.CommentGroup) returnDocGap {
 	gap := returnDocGap{}
-	if fnType == nil || fnType.Results == nil {
+	if fnType == nil {
+		return gap
+	}
+	if fnType.Results == nil || len(fnType.Results.List) == 0 {
+		gap.noValue = doc != nil && !describesNoReturnValue(doc)
 		return gap
 	}
 	words := docWordSet(doc)
@@ -431,6 +463,22 @@ func undocumentedReturns(fnType *ast.FuncType, doc *ast.CommentGroup) returnDocG
 	return gap
 }
 
+// describesNoReturnValue checks whether doc explicitly describes a return without a value.
+// It returns true for no-value prose or for a statement that the function never returns.
+func describesNoReturnValue(doc *ast.CommentGroup) bool {
+	prose := " " + strings.Join(proseWords(strings.ToLower(declarationProse(doc))), " ") + " "
+	for _, phrase := range []string{
+		"returns no value", "returns no values", "returns no result", "returns no results", "returns nothing",
+		"does not return a value", "does not return anything", "no return value", "never returns",
+		"no value is returned", "no values are returned", "no result is returned", "no results are returned",
+	} {
+		if strings.Contains(prose, " "+phrase+" ") {
+			return true
+		}
+	}
+	return false
+}
+
 // isErrorType reports whether a result type expression is the predeclared error interface.
 // It matches expr only as the bare identifier error, so a qualified name, pointer, or other expression reports false.
 func isErrorType(expr ast.Expr) bool {
@@ -444,7 +492,7 @@ func isErrorType(expr ast.Expr) bool {
 // Sentences split at full stops, exclamation marks, question marks, and semicolons, and a nil doc reports false.
 func describesReturnedValue(doc *ast.CommentGroup) bool {
 	terminator := func(r rune) bool { return r == '.' || r == '!' || r == '?' || r == ';' }
-	for _, sentence := range strings.FieldsFunc(doc.Text(), terminator) {
+	for _, sentence := range strings.FieldsFunc(declarationProse(doc), terminator) {
 		words := proseWords(strings.ToLower(sentence))
 		for index, word := range words {
 			if returnWords[word] && !leadsToError(words[index+1:]) {
@@ -489,6 +537,10 @@ func mentionsFailure(words map[string]bool) bool {
 func missingReturnFinding(unit parser.Unit, callable documentedCallable, gap returnDocGap) finding.Finding {
 	asks := []string{}
 	missing := []string{}
+	if gap.noValue {
+		asks = append(asks, "say that it returns no value")
+		missing = append(missing, "value")
+	}
 	if gap.value {
 		asks = append(asks, "describe "+returnedValuePhrase(gap.values))
 		missing = append(missing, "value")

@@ -14,6 +14,7 @@ import (
 //
 // Rule-value mismatches mean a fresh gruff-go init file would load with different enablement, severity or thresholds.
 // It also requires the schemaVersion line and the analyse --generate-baseline fresh-start hint.
+// Returns no value.
 func TestRenderRoundTripsThroughParse(t *testing.T) {
 	definitions := defaultDefinitions()
 	rendered := Render(definitions, RenderOptions{})
@@ -51,6 +52,7 @@ func TestRenderRoundTripsThroughParse(t *testing.T) {
 //
 // There is no notice/warn alias layer, so the internal severity name equals the rendered name.
 // A legacy name such as low, critical, info or notice on a severity line fails the test.
+// Returns no value.
 func TestRenderEmitsCanonicalSeverityNames(t *testing.T) {
 	body := string(Render(defaultDefinitions(), RenderOptions{}))
 	for _, name := range []string{"advisory", "warning", "error"} {
@@ -67,6 +69,7 @@ func TestRenderEmitsCanonicalSeverityNames(t *testing.T) {
 
 // TestRenderPreservesEveryDefaultEnabledRule asserts the rendered file holds a rule block for every definition defaultDefinitions returns.
 // Looking for each rule's block header is the cheap check; TestRenderRoundTripsThroughParse proves field-level fidelity.
+// Returns no value.
 func TestRenderPreservesEveryDefaultEnabledRule(t *testing.T) {
 	definitions := defaultDefinitions()
 	body := string(Render(definitions, RenderOptions{}))
@@ -80,6 +83,7 @@ func TestRenderPreservesEveryDefaultEnabledRule(t *testing.T) {
 // TestRenderPreservesExistingScaffoldTuning verifies that paths.ignore and allowlists.acceptedAbbreviations survive a regenerate.
 //
 // This is the safeguard that makes gruff-go init --force merge project-wide tuning from RenderOptions.Existing rather than clobber it.
+// Returns no value.
 func TestRenderPreservesExistingScaffoldTuning(t *testing.T) {
 	definitions := defaultDefinitions()
 	existing := &Config{
@@ -100,6 +104,7 @@ func TestRenderPreservesExistingScaffoldTuning(t *testing.T) {
 
 // TestInitAcceptedAbbreviationsFamilySeed pins a fresh gruff-go init file to the ratified 16-word family abbreviation list.
 // Preserving an existing config's list is left to TestRenderPreservesExistingScaffoldTuning.
+// Returns no value.
 func TestInitAcceptedAbbreviationsFamilySeed(t *testing.T) {
 	definitions := defaultDefinitions()
 	configBody := Render(definitions, RenderOptions{})
@@ -117,6 +122,7 @@ func TestInitAcceptedAbbreviationsFamilySeed(t *testing.T) {
 //
 // Section 5 made category markers unconditional, so a generated file offering to configure them would produce a
 // configuration that fails to load on the very port that wrote it.
+// Returns no value.
 func TestRenderOmitsTheRemovedSecretPreviewsKey(t *testing.T) {
 	definitions := defaultDefinitions()
 	body := string(Render(definitions, RenderOptions{}))
@@ -133,6 +139,7 @@ func TestRenderOmitsTheRemovedSecretPreviewsKey(t *testing.T) {
 }
 
 // TestRenderWritesBothSeverityKeys pins the split the family contract ratified: failOn gates, minimumSeverity displays.
+// Returns no value.
 func TestRenderWritesBothSeverityKeys(t *testing.T) {
 	body := string(Render(defaultDefinitions(), RenderOptions{}))
 	for _, want := range []string{"failOn:", "  analyse: advisory", "minimumSeverity: advisory", "failOn above is what gates a build"} {
@@ -144,6 +151,7 @@ func TestRenderWritesBothSeverityKeys(t *testing.T) {
 
 // TestRenderPreservesPerRuleOverrides checks maxDepth 4, false enablement, requirePackageSummary true and non-nil minWordsBeyondSymbol.
 // The fixture also sets a severity override without asserting it.
+// Returns no value.
 func TestRenderPreservesPerRuleOverrides(t *testing.T) {
 	definitions := defaultDefinitions()
 	customThreshold := 4.0
@@ -191,6 +199,7 @@ func TestRenderPreservesPerRuleOverrides(t *testing.T) {
 //
 // A rule with several knobs, such as naming.contextual-generic, keeps the plural thresholds: map.
 // The singular form matches the convention used in the dogfood .gruff-go.yaml and in adopters' configs.
+// Returns no value.
 func TestRenderEmitsSingleThresholdAsScalar(t *testing.T) {
 	body := string(Render(defaultDefinitions(), RenderOptions{}))
 	if !strings.Contains(body, "size.file-length:\n    enabled: true\n    severity: error\n    threshold: 1000\n") {
@@ -202,6 +211,7 @@ func TestRenderEmitsSingleThresholdAsScalar(t *testing.T) {
 }
 
 // TestRenderPreservesMapOptionsAndAliasKeyedOverrides ensures init --force keeps naming.misspelling.options.extra and legacy alias rule keys intact.
+// Returns no value.
 func TestRenderPreservesMapOptionsAndAliasKeyedOverrides(t *testing.T) {
 	raw := []byte(`schemaVersion: gruff-go.config.v0.1
 rules:

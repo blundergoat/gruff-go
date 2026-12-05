@@ -15,6 +15,7 @@ import (
 
 // TestTextReportsSuppressionTotalAndEveryEntry checks the text report prints the suppression total and one clause per configured entry.
 // An entry that suppressed nothing still gets a 0 clause, so every accepted exclusion stays visible in text output.
+// Returns no value.
 func TestTextReportsSuppressionTotalAndEveryEntry(t *testing.T) {
 	report := analysis.NewReport(analysis.ReportInput{
 		Root:        "/repo",
@@ -41,6 +42,7 @@ func TestTextReportsSuppressionTotalAndEveryEntry(t *testing.T) {
 
 // TestTextOmitsSuppressionLineWithoutExclusions checks that a report with no suppression rows omits the suppressed-findings line.
 // A failure means a report with an empty suppression audit printed a suppression line anyway.
+// Returns no value.
 func TestTextOmitsSuppressionLineWithoutExclusions(t *testing.T) {
 	report := analysis.NewReport(analysis.ReportInput{
 		Root:        "/repo",
@@ -62,6 +64,7 @@ func TestTextOmitsSuppressionLineWithoutExclusions(t *testing.T) {
 
 // TestTextNamesInlineRowsByTheirFile checks an inline row is labelled inline with its file name, then rule ID, count and reason.
 // The clause audits another tool's suppression comment with its file, rule ID, count and reason, as FAMILY-CONTRACT.md section 13c requires.
+// Returns no value.
 func TestTextNamesInlineRowsByTheirFile(t *testing.T) {
 	report := analysis.NewReport(analysis.ReportInput{
 		Root: "/repo", Inputs: []string{"."}, Format: "text", FailOn: finding.FailThresholdWarning, Scanned: []string{"main.go"},

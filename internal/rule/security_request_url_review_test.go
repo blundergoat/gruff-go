@@ -11,6 +11,7 @@ import (
 
 // TestRequestURLReviewRegressions keeps unsafe values visible until validation
 // is tied to the value and control-flow path that actually reaches the sink.
+// Returns no value.
 func TestRequestURLReviewRegressions(t *testing.T) {
 	testCases := []struct {
 		name string
@@ -95,6 +96,7 @@ func TestRequestURLReviewRegressions(t *testing.T) {
 }
 
 // TestRequestURLNestedValidatorProtectsSinkInSameBranch preserves the safe nested form where every path to the sink passes through the validator.
+// Returns no value.
 func TestRequestURLNestedValidatorProtectsSinkInSameBranch(t *testing.T) {
 	body := `target := r.FormValue("url")
 	if r.Method == "POST" {
@@ -112,6 +114,7 @@ func TestRequestURLNestedValidatorProtectsSinkInSameBranch(t *testing.T) {
 
 // TestRequestURLParsedAllowlistSurvivesLaterHelperReuse keeps valid evidence
 // when only the parsed helper local changes after it has constrained the sink value.
+// Returns no value.
 func TestRequestURLParsedAllowlistSurvivesLaterHelperReuse(t *testing.T) {
 	body := `target := r.FormValue("url")
 	parsed, _ := url.Parse(target)
@@ -129,6 +132,7 @@ func TestRequestURLParsedAllowlistSurvivesLaterHelperReuse(t *testing.T) {
 }
 
 // TestRequestURLAcceptsWholeInlineSanitizerResult expects no finding when an inline sanitizer supplies the entire HTTP request URL.
+// Returns no value.
 func TestRequestURLAcceptsWholeInlineSanitizerResult(t *testing.T) {
 	body := `_, _ = http.Get(sanitizedURL(r.FormValue("url")))`
 	unit := parseOne(t, "handler.go", requestURLConstraintSource("fetch", body))
@@ -139,6 +143,7 @@ func TestRequestURLAcceptsWholeInlineSanitizerResult(t *testing.T) {
 }
 
 // TestRequestURLRecognizesTypedHTTPClient covers usable value declarations while keeping an unusable nil pointer out of the outbound-sink set.
+// Returns no value.
 func TestRequestURLRecognizesTypedHTTPClient(t *testing.T) {
 	testCases := []struct {
 		name string
@@ -190,6 +195,7 @@ func fetch(w http.ResponseWriter, r *http.Request) {
 }
 
 // TestRequestURLHTTPClientBindingRespectsLexicalScope expects one finding across an inner custom client and an outer HTTP client.
+// Returns no value.
 func TestRequestURLHTTPClientBindingRespectsLexicalScope(t *testing.T) {
 	unit := parseOne(t, "handler.go", `package handler
 
@@ -216,6 +222,7 @@ func fetch(w http.ResponseWriter, r *http.Request) {
 
 // TestRequestURLRecognizesInjectedHTTPClient keeps dependency-injected clients
 // in the outbound sink set even though their declaration sits outside the body.
+// Returns no value.
 func TestRequestURLRecognizesInjectedHTTPClient(t *testing.T) {
 	unit := parseOne(t, "handler.go", `package handler
 
@@ -232,6 +239,7 @@ func fetch(client *http.Client, r *http.Request) {
 }
 
 // TestRequestURLHTTPClientAssignmentOrder expects one finding across calls made before and after assigning an HTTP client to an interface.
+// Returns no value.
 func TestRequestURLHTTPClientAssignmentOrder(t *testing.T) {
 	unit := parseOne(t, "handler.go", `package handler
 
@@ -260,6 +268,7 @@ func fetch(r *http.Request) {
 
 // TestRequestURLHTTPClientBranchState keeps possible HTTP-client paths visible
 // while allowing an unconditional custom-client write to clear earlier state.
+// Returns no value.
 func TestRequestURLHTTPClientBranchState(t *testing.T) {
 	testCases := []struct {
 		name         string
@@ -329,6 +338,7 @@ func fetch(r *http.Request) {
 
 // TestRequestURLParsedReceiverBindingRespectsLexicalScope prevents an inner
 // fixed-value String method from inheriting an outer parsed URL's request taint.
+// Returns no value.
 func TestRequestURLParsedReceiverBindingRespectsLexicalScope(t *testing.T) {
 	unit := parseOne(t, "handler.go", `package handler
 
@@ -360,6 +370,7 @@ func fetch(r *http.Request) {
 //
 // The index expression is the discriminating case: assigning into cache at index target writes cache and leaves the guard evidence on target intact.
 // Rooting at the subscript instead would invalidate guards that nothing overwrote, so gruff-go would report URLs the user had validated.
+// Returns no value.
 func TestAssignedRootNameFindsTheWrittenValue(t *testing.T) {
 	tests := []struct {
 		target string
@@ -392,6 +403,7 @@ func TestAssignedRootNameFindsTheWrittenValue(t *testing.T) {
 }
 
 // TestOpenRedirectConstraintDominance keeps optional prefix checks and normalization loops from hiding a later open redirect outside their branch.
+// Returns no value.
 func TestOpenRedirectConstraintDominance(t *testing.T) {
 	t.Run("committed prefix guard inside optional branch does not protect later redirect", func(t *testing.T) {
 		body := `target := r.FormValue("next")
@@ -427,6 +439,7 @@ func TestOpenRedirectConstraintDominance(t *testing.T) {
 
 // TestOpenRedirectReviewRegressions rejects incomplete slash normalization and stale prefix guards in open-redirect handlers.
 // A Location header counts as a browser sink only when the same writer also sends a redirect status or a status the rule cannot resolve.
+// Returns no value.
 func TestOpenRedirectReviewRegressions(t *testing.T) {
 	t.Run("redirect status on a shadowed writer does not activate Location", func(t *testing.T) {
 		unit := parseOne(t, "handler.go", `package handler
@@ -555,6 +568,7 @@ func handle(w http.ResponseWriter, r *http.Request) {
 // TestOpenRedirectLocationStatusResolution pins which response statuses turn a Location header into a browser sink.
 //
 // Resolvable non-redirect codes suppress the finding, while a status this parser-only rule cannot read keeps it.
+// Returns no value.
 func TestOpenRedirectLocationStatusResolution(t *testing.T) {
 	t.Run("Location header with an unresolved status stays a redirect candidate", func(t *testing.T) {
 		// The status is chosen at runtime, which this parser-only rule cannot read.

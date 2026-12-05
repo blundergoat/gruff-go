@@ -78,6 +78,7 @@ func runAnalyseReport(t *testing.T, args ...string) machineAnalysisReport {
 // TestAnalyseBaselineThreeStateShowCounts checks that --baseline-show reports the new, unchanged and resolved counts and detail arrays.
 //
 // The resolved entry must name deleted.go, and the legacy suppressed and stale counts must equal the unchanged and resolved counts.
+// Returns no value.
 func TestAnalyseBaselineThreeStateShowCounts(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -103,6 +104,7 @@ func TestAnalyseBaselineThreeStateShowCounts(t *testing.T) {
 // TestAnalyseBaselineNoShowOmitsArrays checks that without --baseline-show the counts remain populated and both decoded detail slices are empty.
 //
 // The length checks cannot tell omitted keys, null and empty arrays apart, so they do not prove the default JSON output leaves the arrays out.
+// Returns no value.
 func TestAnalyseBaselineNoShowOmitsArrays(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())

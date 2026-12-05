@@ -65,7 +65,9 @@ type Config struct {
 // While the rule is active, the registry calls AnalyzeUnit once per selected unit with the shared Context.
 // Definition supplies defaults for the RuleID, Severity, Confidence, Pillar, SecondaryPillars and Remediation a returned finding leaves empty.
 type UnitRule interface {
+	// Definition returns the metadata and defaults for findings from this rule.
 	Definition() Definition
+	// AnalyzeUnit returns findings for one source unit, using the shared scan context.
 	AnalyzeUnit(parser.Unit, Context) []finding.Finding
 }
 
@@ -74,7 +76,9 @@ type UnitRule interface {
 // While the rule is active, AnalyzeProject runs once per scan over every project unit, including siblings parsed only for proof.
 // The analysis caller later drops findings outside the reportable files, so anchor each one to a reportable file.
 type ProjectRule interface {
+	// Definition returns the metadata and defaults for this project-wide rule.
 	Definition() Definition
+	// AnalyzeProject returns findings across the scan, including evidence from files parsed as context.
 	AnalyzeProject([]parser.Unit, Context) []finding.Finding
 }
 
@@ -82,7 +86,9 @@ type ProjectRule interface {
 //
 // While the rule is active, AnalyzeFindings sees the unit and project findings of the same scan, never another composite rule's output.
 type CompositeRule interface {
+	// Definition returns the metadata for this score-neutral rule.
 	Definition() Definition
+	// AnalyzeFindings returns additional findings derived from this scan's unit and project findings.
 	AnalyzeFindings([]finding.Finding, Context) []finding.Finding
 }
 
@@ -200,6 +206,7 @@ func (r *Registry) Definitions() []Definition {
 
 // applyEnablement overlays configured enabled/disabled state onto definitions.
 // enabled maps rule IDs to the user's on or off choice; unknown IDs are ignored, and an empty map leaves every rule as it was.
+// Returns no value.
 func (r *Registry) applyEnablement(enabled map[string]bool) {
 	if len(enabled) == 0 {
 		return
@@ -222,6 +229,7 @@ func (r *Registry) isSeverityConfigured(ruleID string) bool {
 
 // applySeverities overlays configured severity values onto definitions.
 // severities maps rule IDs to configured severities; IDs without a registered definition are ignored, and an empty map changes nothing.
+// Returns no value.
 func (r *Registry) applySeverities(severities map[string]finding.Severity) {
 	if len(severities) == 0 {
 		return
@@ -237,6 +245,7 @@ func (r *Registry) applySeverities(severities map[string]finding.Severity) {
 
 // refreshActiveRules rebuilds dispatch slices from configured definitions.
 // A disabled rule is left out and adds no findings; an enablement or severity override reaches a scan only after this runs again.
+// Returns no value.
 func (r *Registry) refreshActiveRules() {
 	r.activeUnitRules = r.activeUnitRules[:0]
 	for _, entry := range r.unitRules {
@@ -375,9 +384,10 @@ func addDefinition(definition Definition, seen map[string]struct{}, definitions 
 
 // applyDefinition fills rule metadata, calibrations, and fingerprints on a finding before it reaches the report.
 //
-// Confidence always comes from definition, so list-rules, the hook gate and the score read one value; other empty
-// fields of item are filled from definition, and any finding isLowerBandFinding accepts then becomes advisory.
+// Confidence always comes from definition, so list-rules, the hook gate and the score read one value.
+// Other empty fields of item are filled from definition, and any finding isLowerBandFinding accepts then becomes advisory.
 // severityConfigured marks a config-overridden severity, which bypasses test-file calibration just like an explicit finding severity.
+//
 // It returns the updated copy of item with its fingerprint computed.
 func applyDefinition(item finding.Finding, definition Definition, severityConfigured bool) finding.Finding {
 	findingHasSeverity := item.Severity != ""

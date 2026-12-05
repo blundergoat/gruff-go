@@ -136,7 +136,7 @@ func runReport(args []string, stdout, stderr io.Writer, interactive bool) int {
 		IncludeIgnored:      *includeIgnored,
 		BaselinePath:        *baselinePath,
 		DiffBase:            *diffBase,
-	}, stderr)
+	}, *configPath, *noConfig, stderr)
 	if !ok {
 		return 2
 	}

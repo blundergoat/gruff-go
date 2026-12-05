@@ -388,7 +388,7 @@
                 "text": "Exported symbol comment"
               },
               "fullDescription": {
-                "text": "Flags exported top-level Go declarations (functions, methods on exported types, types, vars, consts) that have no doc comment."
+                "text": "Flags undocumented exported declarations and methods of exported interfaces. A function or method comment must say more than its name, and generator markers alone do not document types or callables."
               },
               "help": {
                 "text": "Add a Go-style doc comment that begins with the symbol name."
@@ -414,7 +414,7 @@
                 "text": "Missing parameter doc"
               },
               "fullDescription": {
-                "text": "Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not name each parameter; context, HTTP request and response, and testing handles are skipped."
+                "text": "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit a parameter. Context, HTTP and testing handles are skipped."
               },
               "help": {
                 "text": "Name each listed parameter in the doc comment and say what it carries; plain prose is enough and no tag format is required."
@@ -437,10 +437,10 @@
                 "text": "Missing return doc"
               },
               "fullDescription": {
-                "text": "Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not explain the returned values or, when an error is returned, when that happens; callables that return nothing are skipped."
+                "text": "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit the returned value, no-value return, or error case."
               },
               "help": {
-                "text": "Say in the doc comment what the callable returns and, when it returns an error, when that happens; plain prose is enough and no tag format is required."
+                "text": "Say what the callable returns, including when it returns no value. If it can return an error, say when."
               },
               "properties": {
                 "pillar": "documentation",
@@ -504,6 +504,29 @@
               }
             },
             {
+              "id": "docs.unexported-function-comment",
+              "name": "Unexported function comment",
+              "shortDescription": {
+                "text": "Unexported function comment"
+              },
+              "fullDescription": {
+                "text": "Flags unexported Go functions and methods, including methods on unexported types, whose comments are missing, contain only generator markers, or just repeat the callable name."
+              },
+              "help": {
+                "text": "Add a doc comment naming the function and explaining its purpose, inputs and return."
+              },
+              "properties": {
+                "pillar": "documentation",
+                "defaultSeverity": "advisory",
+                "confidence": "high",
+                "capability": "parser",
+                "defaultEnabled": true
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              }
+            },
+            {
               "id": "maintainability.context-todo-production",
               "name": "Context TODO in production",
               "shortDescription": {
@@ -523,32 +546,6 @@
                 "defaultEnabled": true,
                 "tags": [
                   "context"
-                ]
-              },
-              "defaultConfiguration": {
-                "level": "note"
-              }
-            },
-            {
-              "id": "maintainability.defer-in-loop",
-              "name": "Defer in loop",
-              "shortDescription": {
-                "text": "Defer in loop"
-              },
-              "fullDescription": {
-                "text": "Flags defer statements directly inside loops, where cleanup is delayed until the enclosing function returns."
-              },
-              "help": {
-                "text": "Move the loop body into a helper function or close the resource explicitly before the next iteration."
-              },
-              "properties": {
-                "pillar": "maintainability",
-                "defaultSeverity": "advisory",
-                "confidence": "high",
-                "capability": "parser",
-                "defaultEnabled": true,
-                "tags": [
-                  "lifecycle"
                 ]
               },
               "defaultConfiguration": {

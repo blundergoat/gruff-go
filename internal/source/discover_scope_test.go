@@ -8,6 +8,7 @@ import "testing"
 // TestDiscoverGoModuleFilesAndGitHubMetadata verifies module files and committed GitHub control metadata remain analysable security surfaces.
 //
 // It checks the exact ordered file list, main.go included, then asks CheckIgnore about the workflow, Dependabot and go.mod paths.
+// Returns no value.
 func TestDiscoverGoModuleFilesAndGitHubMetadata(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module example.com/app\n\ngo 1.25.0\n")

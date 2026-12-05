@@ -15,6 +15,17 @@ import (
 	"github.com/blundergoat/gruff-go/internal/rule"
 )
 
+// RetiredDeferInLoopRuleID names the rule removed in 0.7.0.
+const RetiredDeferInLoopRuleID = "maintainability.defer-in-loop"
+
+// IsRetiredDeferInLoopRuleID reports whether id is the retired defer-in-loop rule, in its dotted or legacy hyphenated spelling.
+//
+// Config validation skips such an ID, so an older config still loads; the CLI prints a retirement notice instead.
+// It returns true for either spelling and false for any other ID.
+func IsRetiredDeferInLoopRuleID(id string) bool {
+	return id == RetiredDeferInLoopRuleID || id == "maintainability-defer-in-loop"
+}
+
 // runChecks runs config validation closures in order and returns the first error, so the user sees only the first of several problems.
 // It stops at the first of the checks that fails, and returns nil when every closure passes or checks is empty.
 func runChecks(checks []func() error) error {
@@ -29,11 +40,17 @@ func runChecks(checks []func() error) error {
 // validateRuleIDs rejects unknown rule IDs in a config select or exclude list, such as a misspelt rule ID.
 //
 // Each entry in ids must resolve to a known rule in definitions through canonicalRuleID; label names the list in the message.
-// It returns an error naming label and the first unknown ID, or nil when every ID resolves or ids is empty.
+// It returns an error naming label and the first unknown ID, or nil when ids is empty or each ID resolves or is the retired defer-in-loop ID.
 func validateRuleIDs(label string, ids []string, definitions map[string]rule.Definition) error {
 	for _, id := range ids {
+		// A retired ID passes so an older config still loads; the CLI explains the retirement instead of refusing the file.
+		if IsRetiredDeferInLoopRuleID(id) {
+			continue
+		}
+		// With a broken selection, --no-config still lets the user list the available rule IDs.
 		if _, ok := canonicalRuleID(id, definitions); !ok {
-			return fmt.Errorf("unknown %s rule %q", label, id)
+			return fmt.Errorf("unknown %s rule %q. Check the ID with `gruff-go list-rules --no-config`. "+
+				"Remove a retired ID or choose an active replacement if removing it would empty an intentional selection", label, id)
 		}
 	}
 	return nil
@@ -96,6 +113,10 @@ func validateRuleConfig(rules map[string]RuleConfig, definitions map[string]rule
 	slices.Sort(ids)
 	seenCanonical := map[string]string{}
 	for _, id := range ids {
+		// A retired rule's old settings are ignored, not validated, so an older config still loads.
+		if IsRetiredDeferInLoopRuleID(id) {
+			continue
+		}
 		if err := validateOneRuleConfig(id, rules[id], definitions); err != nil {
 			return err
 		}
@@ -233,7 +254,8 @@ func validateCommandThresholds(label string, entries CommandThresholds) error {
 }
 
 // sortStringSlice sorts values in place in ascending byte-wise order, so config errors are reported in a stable order.
-// It uses insertion sort rather than importing sort, keeping validate.go's import list minimal; an empty or one-element slice is unchanged.
+// It uses an in-place insertion sort; an empty or one-element slice is unchanged.
+// Returns no value.
 func sortStringSlice(values []string) {
 	for i := 1; i < len(values); i++ {
 		for j := i; j > 0 && values[j-1] > values[j]; j-- {

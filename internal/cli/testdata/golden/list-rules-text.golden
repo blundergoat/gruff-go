@@ -16,8 +16,8 @@ docs.missing-param-doc	documentation	advisory	parser	Missing parameter doc
 docs.missing-return-doc	documentation	advisory	parser	Missing return doc
 docs.package-comment	documentation	advisory	parser	Package comment
 docs.suppression-without-rationale	documentation	advisory	parser	Suppression without rationale
+docs.unexported-function-comment	documentation	advisory	parser	Unexported function comment
 maintainability.context-todo-production	maintainability	advisory	parser	Context TODO in production
-maintainability.defer-in-loop	maintainability	advisory	parser	Defer in loop
 maintainability.ignored-error	maintainability	advisory	parser	Ignored error
 maintainability.log-fatal-library	maintainability	advisory	parser	Library fatal exit
 maintainability.loop-variable-address	maintainability	advisory	parser	Range variable address escapes

@@ -15,6 +15,7 @@ import (
 //
 // Only a guard that provably rules out pull_request_target, on the job or step that holds the secret, drops the finding to zero.
 // Ambiguous expressions, guards placed elsewhere, duplicate keys, anchors and flow-style YAML keep it, so the user still sees the exposure.
+// Returns no value.
 func TestWorkflowEventGuards(t *testing.T) {
 	cases := []struct {
 		name, body string
@@ -78,6 +79,7 @@ func workflowUnit(name, src string) parser.Unit {
 
 // TestGitHubActionsUnpinnedActionRule checks that a third-party uses: ref on a branch name or partial SHA is reported.
 // Numeric version tags like v2.1.3, full 40-character SHAs, actions/ refs even on a branch, local paths and docker:// images must stay quiet.
+// Returns no value.
 func TestGitHubActionsUnpinnedActionRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -110,6 +112,7 @@ func TestGitHubActionsUnpinnedActionRule(t *testing.T) {
 
 // TestGitHubActionsRemoteShellRule checks that a run: step piping curl or wget into a shell, or bash <(curl ...), is reported.
 // go install and apt-get install steps, and the same pipe on a comment line, stay quiet; a trailing comment does not hide a real pipe.
+// Returns no value.
 func TestGitHubActionsRemoteShellRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -138,6 +141,7 @@ func TestGitHubActionsRemoteShellRule(t *testing.T) {
 
 // TestGitHubActionsBroadPermissionsRule checks that permissions: write-all or a bare write, quoted or not, is reported.
 // A scoped permissions block and read-all stay quiet, so per-scope write grants such as contents: write get no finding.
+// Returns no value.
 func TestGitHubActionsBroadPermissionsRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -163,6 +167,7 @@ func TestGitHubActionsBroadPermissionsRule(t *testing.T) {
 
 // TestGitHubActionsPullRequestTargetRule checks that a pull_request_target workflow which checks out or runs code is reported.
 // Plain pull_request triggers, and a target workflow with no steps or only a commented-out checkout, stay quiet.
+// Returns no value.
 func TestGitHubActionsPullRequestTargetRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -187,6 +192,7 @@ func TestGitHubActionsPullRequestTargetRule(t *testing.T) {
 
 // TestGitHubActionsSecretsInPRRule checks that a named secret in a pull_request_target workflow is reported.
 // GITHUB_TOKEN, plain pull_request and push workflows stay quiet, including push examples with pull_request in comments, if: or with:.
+// Returns no value.
 func TestGitHubActionsSecretsInPRRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -214,6 +220,7 @@ func TestGitHubActionsSecretsInPRRule(t *testing.T) {
 
 // TestWorkflowRulesIgnoreNonWorkflowFiles checks that broad-permissions and unpinned-action rules ignore config/ci.yml.
 // A failure means users would see broad-permission or unpinned-action findings on ordinary YAML config files.
+// Returns no value.
 func TestWorkflowRulesIgnoreNonWorkflowFiles(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config/ci.yml", Type: source.FileTypeText},

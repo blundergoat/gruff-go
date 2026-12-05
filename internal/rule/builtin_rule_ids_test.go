@@ -10,8 +10,11 @@ import (
 	"github.com/blundergoat/gruff-go/internal/parser"
 )
 
-// TestHeldOutRetiredRulesLeaveRegistryAndDispatch covers the two rules precision-floor M09 retired on held-out code:
-// right on 0 of 25 and 12 of 50 judged findings. Neither may stay in the catalogue or emit on code each reported.
+// TestHeldOutRetiredRulesLeaveRegistryAndDispatch checks design.hotspot-file and maintainability.production-panic stay retired.
+//
+// Neither may appear in the catalogue or report a finding on code it used to flag.
+// They were right on only 0 of 25 and 12 of 50 judged findings on held-out code.
+// Returns no value.
 func TestHeldOutRetiredRulesLeaveRegistryAndDispatch(t *testing.T) {
 	retired := map[string]bool{"design.hotspot-file": true, "maintainability.production-panic": true}
 	registry := Defaults()
@@ -38,6 +41,7 @@ func Crash() {
 //
 // It covers both catalogue membership and runtime execution on code each retired detector reported.
 // A failure means the catalogue still lists one of them, or an analyse run still reports its finding.
+// Returns no value.
 func TestRetiredLowPrecisionRulesLeaveRegistryAndDispatch(t *testing.T) {
 	retired := map[string]bool{
 		"naming.negated-boolean":       true,
@@ -92,8 +96,8 @@ func defaultRuleIDsThroughNaming() []string {
 		"docs.missing-return-doc",
 		"docs.package-comment",
 		"docs.suppression-without-rationale",
+		"docs.unexported-function-comment",
 		"maintainability.context-todo-production",
-		"maintainability.defer-in-loop",
 		"maintainability.ignored-error",
 		"maintainability.log-fatal-library",
 		"maintainability.loop-variable-address",

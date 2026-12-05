@@ -65,7 +65,6 @@ func defaultMaintainabilityUnitRules() []UnitRule {
 	return []UnitRule{
 		IgnoredErrorRule{},
 		ContextTODOProductionRule{},
-		DeferInLoopRule{},
 		LogFatalLibraryRule{},
 		LoopVariableAddressRule{},
 		IoutilDeprecatedRule{},
@@ -114,6 +113,7 @@ func defaultDocumentationUnitRules(config Config) []UnitRule {
 	return []UnitRule{
 		SuppressionWithoutRationaleRule{},
 		ExportedSymbolCommentRule{IgnoreInternalPackages: boolOption(config, "docs.exported-symbol-comment", "ignoreInternalPackages", true)},
+		UnexportedFunctionCommentRule{},
 		MissingParamDocRule{},
 		MissingReturnDocRule{},
 		ConfigFieldCommentRule{

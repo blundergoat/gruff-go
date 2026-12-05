@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // Matcher decides whether a slash-separated path inside the discovery root is ignored by the working tree's .gitignore files.
@@ -134,7 +135,7 @@ func (m *Matcher) matchPath(rel string, isDir bool) (bool, string) {
 		if file == nil {
 			continue
 		}
-		relFromDir := relPathFrom(dir, rel)
+		relFromDir := matchBytes(relPathFrom(dir, rel))
 		for _, rule := range file.rules {
 			// A trailing-slash pattern such as build/ skips files here; Match still ignores files under build through its ancestor check.
 			if rule.dirOnly && !isDir {
@@ -216,6 +217,7 @@ func parseIgnoreFile(dir, text string) *ignoreFile {
 //
 // raw is one trimmed, non-comment line from parseIgnoreFile; a leading backslash escapes ! or #, and an unescaped leading ! sets negation.
 // A leading slash or any inner slash sets anchored, and a trailing slash sets dirOnly; the remaining pattern is split into parts on slashes.
+// Each part other than ** is rewritten for path.Match, so Git's bracket syntax works and matching compares bytes rather than runes.
 //
 // It returns the parsed rule, with raw kept verbatim, and a nil error on success.
 // It fails with a zero ignoreRule when the pattern is empty after stripping or a segment other than ** is a malformed path.Match pattern.
@@ -248,16 +250,86 @@ func parseIgnoreRule(raw string) (ignoreRule, error) {
 		rule.anchored = true
 	}
 	parts := strings.Split(line, "/")
-	for _, segment := range parts {
+	for i, segment := range parts {
 		if segment == "**" {
 			continue
 		}
-		if _, err := path.Match(segment, ""); err != nil {
+		parts[i] = withPathMatchClassNegation(matchBytes(segment))
+		if _, err := path.Match(parts[i], ""); err != nil {
 			return ignoreRule{}, fmt.Errorf("invalid pattern %q: %w", raw, err)
 		}
 	}
 	rule.parts = parts
 	return rule, nil
+}
+
+// withPathMatchClassNegation rewrites one segment already encoded by matchBytes into the syntax path.Match accepts.
+// It returns segment with [!...] written as [^...], a literal leading ] or - and trailing - escaped, and ? limited to one encoded byte.
+func withPathMatchClassNegation(segment string) string {
+	if !strings.ContainsAny(segment, "[?") {
+		return segment
+	}
+	var b strings.Builder
+	inClass := false
+	for i := 0; i < len(segment); i++ {
+		c := segment[i]
+		switch {
+		case c == '\\' && i+1 < len(segment):
+			b.WriteByte(c)
+			i++
+			b.WriteByte(segment[i])
+		case !inClass && c == '[':
+			inClass = true
+			b.WriteByte(c)
+			if i+1 < len(segment) && (segment[i+1] == '!' || segment[i+1] == '^') {
+				b.WriteByte('^')
+				// While expanding *, path.Match can try this class at a UTF-8 continuation byte, which it decodes as RuneError.
+				// Excluding RuneError keeps a negated class such as [!a] from matching a fragment of a non-ASCII character.
+				b.WriteRune(utf8.RuneError)
+				i++
+			}
+			// Git permits a leading ] or -, which path.Match accepts only escaped.
+			if i+1 < len(segment) && (segment[i+1] == ']' || segment[i+1] == '-') {
+				i++
+				b.WriteByte('\\')
+				b.WriteByte(segment[i])
+			}
+		// Git reads a - just before ] as a literal, which path.Match rejects unless escaped.
+		case inClass && c == '-' && i+1 < len(segment) && segment[i+1] == ']':
+			b.WriteString(`\-`)
+		case inClass && c == ']':
+			inClass = false
+			b.WriteByte(c)
+		case !inClass && c == '?':
+			// The range holds non-NUL ASCII and every rune matchBytes makes, but not RuneError, so ? matches one whole original byte.
+			b.WriteString("[\x01-ſ]")
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// matchBytes encodes each non-ASCII byte as one rune, so ? and bracket ranges in path.Match match single bytes as Git does.
+// input is a pattern or path. It returns ASCII-only input unchanged and otherwise maps bytes 128 to 255 to runes 256 to 383, in order.
+func matchBytes(input string) string {
+	for i := 0; i < len(input); i++ {
+		if input[i] < 128 {
+			continue
+		}
+		var encoded strings.Builder
+		encoded.Grow(len(input) * 2)
+		encoded.WriteString(input[:i])
+		for ; i < len(input); i++ {
+			if input[i] < 128 {
+				encoded.WriteByte(input[i])
+			} else {
+				encoded.WriteRune(rune(input[i]) + 128)
+			}
+		}
+		return encoded.String()
+	}
+	return input
 }
 
 // match reports whether the rule applies to the given relative path.

@@ -13,6 +13,7 @@ import (
 // TestRuleBackedPillarsCoversEveryRegisteredPillar fails when a registered rule can emit a pillar the composite denominator does not count.
 //
 // Primary and secondary pillars must both appear in the catalogue-derived set, so the denominator counts them before any finding exists.
+// Returns no value.
 func TestRuleBackedPillarsCoversEveryRegisteredPillar(t *testing.T) {
 	registry := rule.Defaults()
 	definitions := registry.Definitions()
@@ -42,6 +43,7 @@ func TestRuleBackedPillarsCoversEveryRegisteredPillar(t *testing.T) {
 //
 // Adding a rule under a new pillar must widen the denominator on its own.
 // A hand-written list would return the same set for both registries, so these assertions check that a new pillar widens it.
+// Returns no value.
 func TestRuleBackedPillarsIsDerivedNotHandWritten(t *testing.T) {
 	base := []rule.Definition{{ID: "a.one", Pillar: finding.PillarDesign}}
 	// A rule under a new pillar must enter the scoring denominator even before it produces a finding.

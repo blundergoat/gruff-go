@@ -36,6 +36,7 @@ func parseReviewFixture(t *testing.T, path, src string) parserpkg.Unit {
 }
 
 // TestLoopVariableAddressSkipsShadowedZeroArgAppend ensures a shadowing zero-arg append() never panics the scan.
+// Returns no value.
 func TestLoopVariableAddressSkipsShadowedZeroArgAppend(t *testing.T) {
 	src := `package p
 func f(xs []int, append func()) {
@@ -54,6 +55,7 @@ func f(xs []int, append func()) {
 }
 
 // TestRequestSanitizerCallNameHandlesUnicodeCaseShrinking ensures Kelvin-sign call names never panic or break sanitizer matching.
+// Returns no value.
 func TestRequestSanitizerCallNameHandlesUnicodeCaseShrinking(t *testing.T) {
 	unsafeSrc := `package p
 import ("net/http"; "os")
@@ -86,6 +88,7 @@ func h(r *http.Request) {
 }
 
 // TestParallelRangeCaptureDeterministicOrder ensures multi-variable range capture reports the key deterministically on every run.
+// Returns no value.
 func TestParallelRangeCaptureDeterministicOrder(t *testing.T) {
 	src := `package p
 import "testing"
@@ -119,6 +122,7 @@ func TestCases(t *testing.T) {
 }
 
 // TestPackageStutterHandlesUnicodeCaseExpansion ensures Unicode case mappings that expand UTF-8 byte length never panic.
+// Returns no value.
 func TestPackageStutterHandlesUnicodeCaseExpansion(t *testing.T) {
 	src := "package ⱥ\nfunc Ⱥ() {}\n"
 	unit := parseReviewFixture(t, "stutter.go", src)
@@ -129,6 +133,7 @@ func TestPackageStutterHandlesUnicodeCaseExpansion(t *testing.T) {
 }
 
 // TestURLGuardsDoNotSuppressSinksInsideTheirOwnBodies ensures SSRF and open-redirect sinks inside rejection branches or trim loops remain flagged.
+// Returns no value.
 func TestURLGuardsDoNotSuppressSinksInsideTheirOwnBodies(t *testing.T) {
 	ssrfSrc := `package p
 import ("net/http"; "net/url")
@@ -184,6 +189,7 @@ func trimLoopSafeAfter(w http.ResponseWriter, r *http.Request) {
 }
 
 // TestRequestTaintTracksLoopBackEdges ensures loop back-edge re-taint defeats pre-loop clears and flags sinks on iteration 2+.
+// Returns no value.
 func TestRequestTaintTracksLoopBackEdges(t *testing.T) {
 	clearedBeforeLoop := `package p
 import "net/http"
@@ -234,6 +240,7 @@ func fetch(w http.ResponseWriter, r *http.Request) {
 }
 
 // TestPackageLevelRulesRespectReportableAnchorAndIncompleteAST verifies explicit-file anchoring and nil-AST sibling skipping.
+// Returns no value.
 func TestPackageLevelRulesRespectReportableAnchorAndIncompleteAST(t *testing.T) {
 	a := parseReviewFixture(t, "pkg/a.go", "package my_pkg\nfunc A() {}\n")
 	b := parseReviewFixture(t, "pkg/b.go", "package my_pkg\nfunc B() {}\n")
@@ -260,6 +267,7 @@ func TestPackageLevelRulesRespectReportableAnchorAndIncompleteAST(t *testing.T) 
 }
 
 // TestAssertionPackageHeuristicsAvoidPackageV2FalsePositivesAndFalseSuppressions pins T085, T055/T095, and T096 fixes.
+// Returns no value.
 func TestAssertionPackageHeuristicsAvoidPackageV2FalsePositivesAndFalseSuppressions(t *testing.T) {
 	v2Src := `package v2
 import "testing"
@@ -310,6 +318,7 @@ func TestPoll(t *testing.T) {
 }
 
 // TestSecurityRuleRegressionsForTaintWorkflowAndArchive covers taint clearing, indentless/flow workflow YAML, and archive zip-slip hardening.
+// Returns no value.
 func TestSecurityRuleRegressionsForTaintWorkflowAndArchive(t *testing.T) {
 	// Sink precedes target = raw assignment; taintIntroPos must not back-date target to raw's earlier declaration.
 	preSink := `package p
@@ -403,6 +412,7 @@ func handle(r *http.Request) {
 }
 
 // assertArchiveTraversalHardening covers Clean-only, wrapped entry names, unrelated Contains filters, ignored Rel, and stdlib IsLocal guards.
+// Returns no value.
 func assertArchiveTraversalHardening(t *testing.T) {
 	t.Helper()
 	cases := []struct {
@@ -459,6 +469,7 @@ func assertArchiveTraversalHardening(t *testing.T) {
 }
 
 // TestSizeDocsAndStyleRuleRegressions covers init() keys, multiline var funcs, FuncLit args, rationales, empty blocks, receivers, and panic.
+// Returns no value.
 func TestSizeDocsAndStyleRuleRegressions(t *testing.T) {
 	// First init() carries a data-only keyed literal (discounted below cap) while the second is long with FuncLit (flagged).
 	dataFields := strings.Repeat("\t\tA: 1,\n", 10)

@@ -16,6 +16,7 @@ import (
 
 // TestDuplicateTestBodyGroups checks that interleaved duplicates form two complete groups, each anchored at its first test in source order.
 // Every member must appear in the message as name, line and column 6 and in the members metadata, alongside the case-loop advice.
+// Returns no value.
 func TestDuplicateTestBodyGroups(t *testing.T) {
 	unit := parseOne(t, "groups_test.go", `package sample
 import "testing"
@@ -63,6 +64,7 @@ func TestTail(t *testing.T) { setup(t); warm(t); got := parse("e"); check(got, 5
 //
 // Same-kind literal values, comments and formatting may differ; literal kinds, names, keys, indexes, operators and statement order may not.
 // Strings holding ASCII whitespace keep their value, and a body under the four-statement minimum never groups.
+// Returns no value.
 func TestDuplicateTestBodyNormalization(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -118,6 +120,7 @@ func TestDuplicateTestBodyNormalization(t *testing.T) {
 //
 // Aliased and dot imports count; benchmarks, fuzz targets, testing.M signatures, lowercase suffixes, methods and a non-testing T do not.
 // Production files, fewer than four tests, and one test in each of three files never form a group.
+// Returns no value.
 func TestDuplicateTestBodyDiscovery(t *testing.T) {
 	cases := []struct {
 		name, path, imported, prefix, param string
@@ -160,6 +163,7 @@ func TestDuplicateTestBodyDiscovery(t *testing.T) {
 
 // TestDuplicateTestBodyCaseLoops checks that tests already looping over a case table, or calling t.Run in a loop, are not grouped.
 // Loops over loaded, reassigned or conditionally set data, another receiver's Run, a shadowed t and loops inside unused closures still group.
+// Returns no value.
 func TestDuplicateTestBodyCaseLoops(t *testing.T) {
 	cases := []struct {
 		name, body string
@@ -192,6 +196,7 @@ func TestDuplicateTestBodyCaseLoops(t *testing.T) {
 //
 // A range loop qualifies on the table alone; an indexed or integer-range loop must also read the table through its counter.
 // Ignoring the element, shadowing the counter, table or len, indexing a string or reassigning a package table all still group.
+// Returns no value.
 func TestDuplicateTestBodyTableBindings(t *testing.T) {
 	cases := []struct {
 		name, declarations, body string
@@ -226,6 +231,7 @@ func TestDuplicateTestBodyTableBindings(t *testing.T) {
 
 // TestDuplicateTestBodyOptIn checks that test-quality.duplicate-test-body runs by default, turns off through Config.Enabled, and runs when enabled.
 // Each reported group must be an advisory, low-confidence finding whose remediation starts with the Go table-driven case loop advice.
+// Returns no value.
 func TestDuplicateTestBodyOptIn(t *testing.T) {
 	unit := parseOne(t, "opt_in_test.go", duplicateTestSource("testing", "Test", "*testing.T", []string{
 		"got := parse(1); check(got)", "got := parse(2); check(got)", "got := parse(3); check(got)",

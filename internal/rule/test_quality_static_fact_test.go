@@ -15,6 +15,7 @@ import (
 //
 // It expects three high-confidence findings on TestWidgetShape that cite pkg/widget/widget.go.
 // It rejects empty-string assertion, staticFact and confidenceReason metadata values.
+// Returns no value.
 func TestStaticAnalysisRedundantTestFlagsReflectShapeAssertions(t *testing.T) {
 	production := parseOne(t, "pkg/widget/widget.go", `package widget
 
@@ -66,6 +67,7 @@ func TestWidgetShape(t *testing.T) {
 // TestStaticAnalysisRedundantTestFlagsFieldByNameAssertions covers direct field-existence checks whose field declaration is visible in the AST.
 //
 // It expects exactly one finding, whose static fact names the Name field and whose fact line is that field's line.
+// Returns no value.
 func TestStaticAnalysisRedundantTestFlagsFieldByNameAssertions(t *testing.T) {
 	production := parseOne(t, "pkg/widget/widget.go", `package widget
 
@@ -102,6 +104,7 @@ func TestWidgetHasNameField(t *testing.T) {
 // TestStaticAnalysisRedundantTestIgnoresBehaviourAssertions confirms value behaviour remains out of scope even when tests mention reflected types.
 //
 // The FieldByName check asserts absence, a shape this rule does not match; the test expects no findings.
+// Returns no value.
 func TestStaticAnalysisRedundantTestIgnoresBehaviourAssertions(t *testing.T) {
 	production := parseOne(t, "pkg/widget/widget.go", `package widget
 
@@ -139,6 +142,7 @@ func TestWidgetBehaviour(t *testing.T) {
 // TestStaticAnalysisRedundantTestIgnoresExternalTestPackages confirms parser-only declaration evidence stays scoped to the package under analysis.
 //
 // The test file is package widget_test, so its Widget is not proven to be the production type; the test expects no findings.
+// Returns no value.
 func TestStaticAnalysisRedundantTestIgnoresExternalTestPackages(t *testing.T) {
 	production := parseOne(t, "pkg/widget/widget.go", `package widget
 
@@ -166,6 +170,7 @@ func TestWidgetShape(t *testing.T) {
 // TestStaticAnalysisRedundantTestIsOptInCandidate checks the rule stays out of default scans until broader calibration.
 //
 // It also pins the rule to parser capability and advisory severity.
+// Returns no value.
 func TestStaticAnalysisRedundantTestIsOptInCandidate(t *testing.T) {
 	def := StaticAnalysisRedundantTestRule{}.Definition()
 	if def.DefaultEnabled {

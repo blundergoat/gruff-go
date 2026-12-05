@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/blundergoat/gruff-go/internal/config"
@@ -241,7 +242,7 @@ func migrateSelectionBlock(block []string) ([]string, []string) {
 
 // migrateRuleListSection removes retired rule IDs from a YAML block list or inline flow list inside block (such as select or excludeRules).
 //
-// It returns the updated YAML lines (dropping the key header when removals leave it empty) and human-readable change notes for each removed rule ID.
+// It returns the kept lines and a "removed <id>" note per dropped ID; an emptied list goes, unless finishEmptyRuleList keeps a selection.
 // Returns block unchanged and a nil note slice when no retired rule ID appears in block.
 func migrateRuleListSection(block []string) ([]string, []string) {
 	header := block[0]
@@ -274,9 +275,9 @@ func migrateRuleListSection(block []string) ([]string, []string) {
 		if len(removed) == 0 {
 			return block, nil
 		}
-		// If every item in the inline list was retired, omit the entire key line so migration leaves clean YAML.
+		// Every inline item was retired, so the key line goes unless finishEmptyRuleList must keep a selection.
 		if len(keptItems) == 0 {
-			return nil, removed
+			return finishEmptyRuleList(block, nil, removed)
 		}
 		return []string{keyPart + ": [" + strings.Join(keptItems, ", ") + "]"}, removed
 	}
@@ -293,11 +294,36 @@ func migrateRuleListSection(block []string) ([]string, []string) {
 		}
 		keptLines = append(keptLines, line)
 	}
-	// Drop the list header when removals emptied it so the migrated config does not retain a dangling empty key.
+	// Removals left only the header plus comments or blank lines, so the key goes unless finishEmptyRuleList must keep a selection.
 	if firstConfigLine(keptLines, 1) == len(keptLines) && len(removed) > 0 {
-		return keptLines[1:], removed
+		return finishEmptyRuleList(block, keptLines[1:], removed)
 	}
 	return keptLines, removed
+}
+
+// finishEmptyRuleList decides what is left of a rule list after migration removed every rule ID in it.
+// block is the original list, remaining holds its surviving comment and blank lines, and removed holds the "removed <id>" notes.
+//
+// A select or rules list that named the retired defer-in-loop rule keeps that ID, so the migrated config runs no rules instead of the defaults.
+// Returns block and nil notes when defer-in-loop was the only removal, or a one-entry flow list and the other notes when there were more.
+// Any other list returns remaining and removed as given, which drops its key line.
+func finishEmptyRuleList(block, remaining, removed []string) ([]string, []string) {
+	header := block[0]
+	if !keyIs(header, "select") && !keyIs(header, "rules") {
+		return remaining, removed
+	}
+	deferNote := slices.IndexFunc(removed, func(note string) bool {
+		return config.IsRetiredDeferInLoopRuleID(strings.TrimPrefix(note, "removed "))
+	})
+	if deferNote < 0 {
+		return remaining, removed
+	}
+	// The list named only the defer-in-loop rule, so it stays as the user wrote it and no removal is reported.
+	if len(removed) == 1 {
+		return block, nil
+	}
+	key, _, _ := strings.Cut(header, ":")
+	return append([]string{key + ": [" + config.RetiredDeferInLoopRuleID + "]"}, remaining...), slices.Delete(removed, deferNote, deferNote+1)
 }
 
 // trimYAMLQuotes removes one matching pair of single or double quotes around raw after trimming whitespace and returns the unquoted string.
@@ -310,7 +336,7 @@ func trimYAMLQuotes(raw string) string {
 	return trimmed
 }
 
-// isRetiredRuleID reports whether raw names one of the 8 rules retired in 0.6.0, in either canonical dotted form or legacy hyphenated form.
+// isRetiredRuleID reports whether raw names a rule retired in 0.6.0 or 0.7.0, in canonical or legacy form.
 func isRetiredRuleID(raw string) bool {
 	switch trimYAMLQuotes(raw) {
 	case "design.hotspot-file", "design-hotspot-file",
@@ -323,7 +349,7 @@ func isRetiredRuleID(raw string) bool {
 		"test-quality.skipped-test", "test-quality-skipped-test":
 		return true
 	}
-	return false
+	return config.IsRetiredDeferInLoopRuleID(trimYAMLQuotes(raw))
 }
 
 // migrateConfigBlock returns block with retired preview and rule entries removed while keeping supported settings.

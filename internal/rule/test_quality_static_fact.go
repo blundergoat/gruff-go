@@ -159,6 +159,7 @@ func (i staticFactIndex) groupForUnit(unit parser.Unit) *staticFactPackage {
 
 // collectTypes records parser-visible named type declarations from unit.
 // A type name declared in two files of one group keeps the last one seen, so its proof points at that file.
+// Returns no value.
 func (p *staticFactPackage) collectTypes(unit parser.Unit) {
 	for _, decl := range unit.AST.Decls {
 		genDecl, ok := decl.(*ast.GenDecl)
@@ -189,6 +190,7 @@ func (p *staticFactPackage) collectTypes(unit parser.Unit) {
 //
 // structType is the declaration's struct type, and unit is the file it sits in, kept with each field for proof locations.
 // Embedded fields named by an identifier, a selector, or a pointer to one are also recorded by name; a nil field list leaves d unchanged.
+// Returns no value.
 func (d *staticFactTypeDecl) collectStructFields(unit parser.Unit, structType *ast.StructType) {
 	if structType.Fields == nil {
 		return

@@ -22,6 +22,7 @@ import (
 //
 // It runs the one unconditional marker policy: it scans the planted fixture and requires each tracked finding to carry its approved marker.
 // The t handle runs each artifact from renderSensitiveArtifacts as a subtest that fails when it contains any forbidden substring.
+// Returns no value.
 func TestSensitiveRedactionPolicyAcrossRealArtifacts(t *testing.T) {
 	states := []struct {
 		name string
@@ -161,6 +162,7 @@ func analyzeSensitiveArtifactFixture(t *testing.T, sourceBody string) analysis.R
 //
 // Each item in findings that belongs to a tracked rule must carry a preview equal to sensitiveArtifactApprovedMarker for that item.
 // The t handle fails the test at once on a wrong preview, a wrong GCP secondary preview, or a tracked sensitive-data rule with no finding.
+// Returns no value.
 func assertSensitiveArtifactMarkers(t *testing.T, findings []finding.Finding) {
 	t.Helper()
 	wantRules := map[string]bool{

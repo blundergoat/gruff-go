@@ -331,6 +331,8 @@ Any of these failures emits a `config:` diagnostic and exits the scan with code 
 
 `gruff-go` emits **dotted** rule IDs (`size.file-length`, `complexity.cyclomatic`). Older configs that use legacy hyphenated IDs (`size-file-length`) or `documentation.*` aliases are still accepted and canonicalised on load, but listing one rule under both its dotted ID and a legacy alias exits `2`. New configs should use the dotted form.
 
+Version 0.7.0 retired `maintainability.defer-in-loop`. A config that still lists it loads with a notice on stderr. Its settings and exclusions have no effect. A selection containing only this rule runs zero rules, and `migrate-config` keeps the selection so the default rules stay off.
+
 ## Where defaults live
 
 The default rule pack, default thresholds, and default severities live under `internal/rule/`; the built-in discovery ignore list lives under `internal/source/`. Run `gruff-go list-rules --format json` to inspect the built-in defaults; your config's overrides are not applied to the listing, and the config file is the record of them.

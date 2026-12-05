@@ -21,6 +21,7 @@ const securityRuleIDPrefix = "security."
 //
 // It asserts the invariant rather than a rule count, so adding an advisory security rule stays green.
 // It reads Defaults(), not the effective registry, because this project's .gruff-go.yaml raises security.shell-command to error.
+// Returns no value.
 func TestDefaultSecurityRulesStayBelowError(t *testing.T) {
 	severityCounts := map[finding.Severity]int{}
 	errorTierRuleIDs := []string{}

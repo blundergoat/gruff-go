@@ -7,6 +7,7 @@ package rule
 import "testing"
 
 // TestRequestControlledURLPackageShadowing checks local http and fmt shadows while genuine, aliased and DefaultClient Get calls still report.
+// Returns no value.
 func TestRequestControlledURLPackageShadowing(t *testing.T) {
 	tests := []struct {
 		name string

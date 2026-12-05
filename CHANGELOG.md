@@ -1,5 +1,33 @@
 # Changelog
 
+## v0.7.0 - Unreleased
+
+### Added
+
+- New rule `docs.unexported-function-comment`, on by default, reports unexported functions and methods on unexported types that have no doc comment. The Gin scan reported 282 findings for this rule. Set `rules.docs.unexported-function-comment.enabled: false` to turn it off.
+- Gruff suppression comments in Go files that name an unknown or retired rule ID now give a `suppression-unknown-rule` warning. The run still passes; `hook --fail-on-diagnostics` exits `1` on it.
+
+### Changed
+
+- Go now checks comments on methods declared in exported interfaces. A callable comment that only repeats its name and a generator marker alone on a type or callable count as missing. A lint directive alone leaves a package undocumented. Across 112 Gin files, findings rose from 5 to 36 for `docs.exported-symbol-comment` (+31), from 137 to 138 for `docs.missing-param-doc` (+1), and from 269 to 280 for `docs.missing-return-doc` (+11). `docs.unexported-function-comment` stayed at 282 and `docs.package-comment` at 6.
+- `docs.missing-return-doc` also checks documented callables that return no value. The Gin scan went from 125 to 269 findings for this rule, an increase of 144. Set `rules.docs.missing-return-doc.enabled: false` to suppress all findings from the rule.
+
+### Removed
+
+- Retired `maintainability.defer-in-loop` after none of its 28 judged findings were right. Existing configs can still name it and receive a retirement notice on stderr. `migrate-config` removes it from rule lists, but keeps a selection where it is the only rule so the default rules stay off.
+
+### Fixed
+
+- Explicitly excluded nested projects and symlink operands retain the launch project's path exclusion. The hook also omits excluded operands from its Git comparison.
+- A failed whole-project scan now reports zero resolved or stale baseline findings, preserving reviews for files the scanner could not read.
+
+- The comment checks distinguish generated markers from prose about signed values and recognize passive descriptions of functions that return no value. `check-ignore` reads policy from the selected project for external operands.
+- Go source containing a NUL byte exits 2 with a `parse` diagnostic even when the file exceeds the structural scan budget.
+- Config errors name the removed preview keys they found and show how to migrate a 0.5 config to a new YAML file. An unknown rule ID in a selection points to `gruff-go list-rules --no-config`, and an invalid `minimumSeverity` lists the three valid severities.
+- **A partial scan no longer reports unscanned baseline entries as resolved** - A scan of one file or folder used to count every reviewed finding in the files it did not read as resolved, so pruning the baseline after that scan dropped reviews that still applied. Only a whole-project scan, with no path or a path that resolves to the project root, now counts resolved findings; a scan such as `analyse src` reports 0 resolved.
+- **`.gitignore` patterns with `[!...]`** - A negated bracket such as `[!a].go` now ignores the same files Git does; gruff-go used to scan the files Git ignores and skip the one Git keeps.
+- Scans follow symbolic links in the working directory and explicitly named targets. Ignore classes with a leading `]` or `-` and wildcards over non-ASCII filenames now match by byte, as Git does. `docs.package-comment` reports packages documented only by licence headers or test files; a package built only from test files may keep its comment in a test file, and a `Package` paragraph below a licence header in the same comment counts.
+
 ## v0.6.0 - 2026-11-29
 
 Coordinated family release: `v3` analysis, summary and baseline schemas, `gruff.hook.v2`, one scoring curve across all five ports, measured rule confidence, retired low-precision rules, and callable doc checks on by default.

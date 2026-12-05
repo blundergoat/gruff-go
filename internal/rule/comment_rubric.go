@@ -236,6 +236,7 @@ func (r CommentRubricRule) collectPackageSummaryStates(units []parser.Unit, ctx 
 
 // updatePackageSummaryState marks state as having an in-scope file and folds in the package comment of unit.
 // ctx lets explicit-file scans anchor findings to a reportable file rather than a context-only sibling.
+// Returns no value.
 func updatePackageSummaryState(state *packageSummaryState, unit parser.Unit, ctx Context) {
 	state.hasInScope = true
 	if !isGoTestFile(unit.File.Path) {
@@ -433,18 +434,58 @@ func hasUsefulComment(group *ast.CommentGroup) bool {
 	return stats.lines > 0 && stats.words > 0
 }
 
+// declarationProse returns the text of group without Go directives or generator marker lines.
+// Markers such as +kubebuilder:object:root=true describe generator input. A separate prose line still documents the declaration.
+func declarationProse(group *ast.CommentGroup) string {
+	text := group.Text()
+	// Ordinary prose can be used directly as evidence that a declaration is documented.
+	if !strings.Contains(text, "+") && !strings.Contains(text, "nolint") {
+		return text
+	}
+	var prose strings.Builder
+	// Read markers one line at a time so a directive can sit alongside useful documentation.
+	for line := range strings.SplitAfterSeq(text, "\n") {
+		trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "*"))
+		// Preserve the paragraph break between a license header and the package description below it.
+		if trimmed == "" {
+			prose.WriteByte('\n')
+			continue
+		}
+		// A bare lint directive suppresses a check without documenting the declaration.
+		if trimmed == "nolint" || trimmed == "nolint:" {
+			continue
+		}
+		// A leading plus can introduce a generator marker or describe a signed value such as +Inf.
+		if marker, ok := strings.CutPrefix(trimmed, "+"); ok {
+			// Generator options after a colon or equals sign belong to the marker.
+			if end := strings.IndexAny(marker, ":="); end >= 0 {
+				marker = marker[:end]
+			}
+			// Ignore a marker name on its own. Keep a sentence such as “+Inf is returned on positive overflow.”
+			if token.IsIdentifier(marker) {
+				continue
+			}
+		}
+		prose.WriteString(line)
+	}
+	return prose.String()
+}
+
 // hasUsefulDeclarationComment reports whether the comment differs from symbol after normalization and meets any enabled token floor.
 //
 // When minWordsBeyondSymbol is positive, the comment must also add that many unique non-stopword tokens outside the symbol's own identifier set.
 // group is the attached comment and symbol the documented name; a nil or blank group, or one matching symbol after normalizing, reports false.
 func hasUsefulDeclarationComment(group *ast.CommentGroup, symbol string, minWordsBeyondSymbol int) bool {
-	if !hasUsefulComment(group) {
+	text := declarationProse(group)
+	normalized := normalizeCommentText(text)
+	if normalized == "" || normalized == normalizeCommentText(symbol) {
 		return false
 	}
-	if normalizeCommentText(group.Text()) == normalizeCommentText(symbol) {
+	// Methods are reported as Type.Method, while a Go doc comment normally starts with the method name alone.
+	if _, method, qualified := strings.Cut(symbol, "."); qualified && normalized == normalizeCommentText(method) {
 		return false
 	}
-	if minWordsBeyondSymbol > 0 && commentTokensBeyondSymbol(group.Text(), symbol) < minWordsBeyondSymbol {
+	if minWordsBeyondSymbol > 0 && commentTokensBeyondSymbol(text, symbol) < minWordsBeyondSymbol {
 		return false
 	}
 	return true

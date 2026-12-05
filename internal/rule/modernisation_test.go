@@ -8,6 +8,7 @@ import "testing"
 // TestIoutilDeprecatedRule checks the total finding count for an aliased io/ioutil fixture using ReadFile, TempFile and Discard.
 //
 // It expects three findings and a first finding whose replacement metadata is not the empty string; an absent replacement key also passes.
+// Returns no value.
 func TestIoutilDeprecatedRule(t *testing.T) {
 	unit := parseOne(t, "modern.go", `// Package sample is a test package.
 package sample

@@ -9,6 +9,7 @@ import "testing"
 //
 // filepath.Clean alone, url.Parse, an unsafe-named helper and a containment check placed after the sink all still fire.
 // filepath.Base, a fixed literal, a safe-named helper and a containment check before the sink are the carve-outs that stay quiet.
+// Returns no value.
 func TestPathTraversalFileAccessRule(t *testing.T) {
 	tests := []struct {
 		name string

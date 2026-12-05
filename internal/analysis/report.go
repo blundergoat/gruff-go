@@ -17,6 +17,7 @@ import (
 	"github.com/blundergoat/gruff-go/internal/parser"
 	"github.com/blundergoat/gruff-go/internal/rule"
 	"github.com/blundergoat/gruff-go/internal/scoring"
+	"github.com/blundergoat/gruff-go/internal/source"
 )
 
 // SchemaVersion identifies the stable cross-port analysis report schema.
@@ -563,6 +564,7 @@ func confidenceReachesFloor(findingConfidence, floor finding.Confidence) bool {
 
 // SortReport orders report collections for deterministic output, so two runs over the same files print the same order.
 // report is sorted in place: path lists, skipped paths by path then reason, diagnostics, findings, and rules by ID.
+// Returns no value.
 func SortReport(report *Report) {
 	slices.Sort(report.Paths.Scanned)
 	slices.Sort(report.Paths.IgnoredPaths)
@@ -1055,6 +1057,7 @@ func machineDiagnostic(root string, diagnostic Diagnostic) (map[string]any, erro
 // addMachineDiagnosticLocation attaches available line data to the core diagnostic and keeps richer coordinates as a Go extension.
 //
 // payload is the diagnostic map, changed in place, and source the location; a nil source or one with no positive coordinate adds nothing.
+// Returns no value.
 func addMachineDiagnosticLocation(payload map[string]any, source *finding.Location) {
 	if source == nil {
 		return
@@ -1143,13 +1146,13 @@ func machineScore(root string, score scoring.Score) (map[string]any, error) {
 
 // errOutsideProjectRoot marks a path that has no project-relative form, so a caller may omit an optional key for it.
 //
-// The baseline path and a diagnostic's file are omitted on it, machineInputs retries an operand once, and any other path fails the envelope.
+// The baseline path and a diagnostic's file are omitted on it, machineInputs tries alternate spellings, and any other path fails the envelope.
 var errOutsideProjectRoot = errors.New("outside the project root")
 
 // machineInputs converts the operands a user typed to project-relative POSIX form for the run block's inputs list.
 //
 // An operand may be relative to the launch directory, which need not be the project root, so it can read as outside the root at first.
-// One that reads as outside the root is measured again from the launch directory before it is refused; one inside is only cleaned.
+// One that reads as outside the root is retried with its links followed, then measured from the launch directory, before it is refused.
 //
 // root is the project root and values the operands in the order they were typed.
 //
@@ -1160,8 +1163,13 @@ func machineInputs(root string, values []string) ([]string, error) {
 	for _, value := range values {
 		portable, err := machinePath(root, value)
 		if errors.Is(err, errOutsideProjectRoot) {
+			if linked := source.ResolveTarget(root, value); linked != value {
+				portable, err = machinePath(root, linked)
+			}
+		}
+		if errors.Is(err, errOutsideProjectRoot) {
 			if resolved, absErr := filepath.Abs(value); absErr == nil {
-				portable, err = machinePath(root, resolved)
+				portable, err = machinePath(root, source.ResolveLinks(resolved))
 			}
 		}
 		if err != nil {

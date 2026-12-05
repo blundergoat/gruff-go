@@ -136,6 +136,7 @@ func substantiveLineNumbers(unit parser.Unit) []int {
 //
 // The scanner can then count code without mistaking comments inside strings for prose.
 // It overwrites sourceWithoutComments in place, which must hold the bytes of unit.Source; unit must carry a non-nil AST and FileSet.
+// Returns no value.
 func maskParsedComments(sourceWithoutComments []byte, unit parser.Unit) {
 	cgoPreamble := cgoPreambleComment(unit.AST)
 	// Each group may contain adjacent line comments or one block comment.
@@ -207,6 +208,7 @@ func cgoPreambleSpan(text string) (int, int) {
 // It overwrites sourceWithoutComments in place from byte offset commentStart up to but excluding commentEnd, stopping at the end of the buffer.
 //
 // A negative commentStart below commentEnd panics with an index out of range.
+// Returns no value.
 func maskSourceRange(sourceWithoutComments []byte, commentStart int, commentEnd int) {
 	for byteIndex := commentStart; byteIndex < commentEnd && byteIndex < len(sourceWithoutComments); byteIndex++ {
 		// Newlines stay in place so finding line numbers still match the source file.
@@ -417,7 +419,7 @@ func (r CyclomaticComplexityRule) AnalyzeUnit(unit parser.Unit, _ Context) []fin
 	return findings
 }
 
-// PackageCommentRule is docs.package-comment: it flags a Go package where no file carries a package comment.
+// PackageCommentRule is docs.package-comment: it flags a Go package without a package comment in a production file.
 //
 // It judges the whole scan at once, so one documented file clears its package, and a finding sits on line 1 of one file in the package.
 type PackageCommentRule struct{}
@@ -437,7 +439,7 @@ func (PackageCommentRule) Definition() Definition {
 	}
 }
 
-// AnalyzeProject emits one finding per Go package that has no package-level comment.
+// AnalyzeProject emits one finding per Go package whose production files carry no package comment; a licence header alone does not count.
 //
 // The units are grouped by directory and package name; directories containing an unparsed Go sibling are skipped to avoid false positives.
 // ctx prefers a reportable file as the line-1 anchor; it returns the findings in no fixed order, skipping test-only _test packages.
@@ -450,6 +452,7 @@ func (PackageCommentRule) AnalyzeProject(units []parser.Unit, ctx Context) []fin
 		hasDoc      bool
 		hasCode     bool
 		hasNonTest  bool
+		hasTestDoc  bool
 	}
 	packages := map[string]packageState{}
 	incompleteDirs := map[string]bool{}
@@ -476,17 +479,18 @@ func (PackageCommentRule) AnalyzeProject(units []parser.Unit, ctx Context) []fin
 		}
 		state.name = unit.AST.Name.Name
 		state.hasCode = true
+		// A test file's comment is kept apart, because it counts only for a package with no production file.
+		docSeen := &state.hasTestDoc
 		if !isGoTestFile(unit.File.Path) {
 			state.hasNonTest = true
+			docSeen = &state.hasDoc
 		}
-		if unit.AST.Doc != nil {
-			state.hasDoc = true
-		}
+		*docSeen = *docSeen || isPackageComment(unit.AST.Doc)
 		packages[key] = state
 	}
 	findings := []finding.Finding{}
 	for _, state := range packages {
-		if !state.hasCode || state.hasDoc || incompleteDirs[state.dir] {
+		if !state.hasCode || isDocumentedPackage(state.hasDoc, state.hasNonTest, state.hasTestDoc) || incompleteDirs[state.dir] {
 			continue
 		}
 		// Only a package named with an _test suffix and built only from _test.go files is exempt; other test-only packages are still checked.
@@ -505,6 +509,49 @@ func (PackageCommentRule) AnalyzeProject(units []parser.Unit, ctx Context) []fin
 		})
 	}
 	return findings
+}
+
+// isDocumentedPackage reports whether a package satisfies docs.package-comment, so it gets no finding.
+//
+// hasDoc marks a production-file package comment, hasNonTest any production file, and hasTestDoc a test-file package comment.
+// It returns true for hasDoc, or for hasTestDoc in a package built only from _test.go files, which has nowhere else to put its comment.
+func isDocumentedPackage(hasDoc, hasNonTest, hasTestDoc bool) bool {
+	return hasDoc || (!hasNonTest && hasTestDoc)
+}
+
+// isPackageComment reports whether doc provides a package comment.
+//
+// It returns true when a paragraph opens with "Package ", even below a licence header in the same comment.
+// A missing comment, a directive or marker alone, and a licence header alone leave the package undocumented.
+func isPackageComment(doc *ast.CommentGroup) bool {
+	if doc == nil {
+		return false
+	}
+	text := strings.TrimSpace(declarationProse(doc))
+	if text == "" {
+		return false
+	}
+	paragraphStart := true
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimLeft(line, "* \t")
+		// A blank line in a block comment can contain a decorative asterisk between the license and the package summary.
+		if paragraphStart && strings.HasPrefix(line, "Package ") {
+			return true
+		}
+		paragraphStart = line == ""
+	}
+	opening := strings.TrimLeft(text, "* \t\n")
+	// Legal boilerplate alone leaves the package undocumented, including a standard Apache licence header.
+	if strings.HasPrefix(opening, "Copyright") || strings.HasPrefix(opening, "Licensed under ") {
+		return false
+	}
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.HasPrefix(strings.TrimLeft(line, "* \t"), "SPDX-License-Identifier:") {
+			return false
+		}
+	}
+	// Any other comment text counts, so a package comment worded without the Package prefix still clears the rule.
+	return true
 }
 
 // SensitiveDataRule is sensitive-data.secret-pattern: it flags secret-like key/value assignments in Go and text/config files.

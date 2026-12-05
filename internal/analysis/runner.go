@@ -147,10 +147,11 @@ func Analyze(opts Options) (Report, error) {
 	diagnostics = append(diagnostics, diagnosticsFromDiscovery(discovery.Missing)...)
 	diagnostics = append(diagnostics, diagnosticsFromParser(parseDiagnostics)...)
 	registry := opts.Registry
+	diagnostics = append(diagnostics, unknownGruffSuppressions(units, registry.Definitions())...)
 	findings := registry.AnalyzeWithProjectContext(units, projectUnits, rule.Context{Root: root, IncludeIgnored: opts.IncludeIgnored, ReportableFiles: reportableFileSet(discovery.Files)})
 	findings = filterFindingsToFiles(findings, reportableFileSet(discovery.Files))
-	// A scope the run could not read leaves nothing scoped to report. Publishing the unscoped findings beside the diagnostic would read as a successful
-	// narrow scan at a scope the run never applied.
+	// A scope the run could not read leaves nothing scoped to report.
+	// Publishing the unscoped findings beside the diagnostic would read as a successful narrow scan at a scope the run never applied.
 	if hasUnreadableChangedScope(diagnostics) {
 		findings = nil
 	}
@@ -166,7 +167,7 @@ func Analyze(opts Options) (Report, error) {
 	if err := ctx.Err(); err != nil {
 		return Report{}, err
 	}
-	findings, baselineSummary, diagnostics := applyBaseline(root, findings, diagnostics, opts.BaselinePath, opts.BaselineShow)
+	findings, baselineSummary, diagnostics := applyBaseline(root, findings, diagnostics, opts, discovery.WholeProject)
 	// An automatically discovered baseline is labeled so the report tells the developer how the comparison was chosen.
 	if baselineSummary.Applied && opts.BaselineDiscovered {
 		baselineSummary.Source = "default"
@@ -214,11 +215,12 @@ func Analyze(opts Options) (Report, error) {
 
 // analysisRoot resolves the supplied root to an absolute directory path before discovery starts.
 //
-// It returns the absolute path of root, or the current working directory when root is empty.
+// It returns the absolute path of root with its links resolved, or of the current working directory when root is empty.
 // It returns an error when the working directory or absolute path cannot be resolved, os.Stat fails, or the path is not a directory.
 func analysisRoot(root string) (string, error) {
 	if root == "" {
-		return os.Getwd()
+		workingDirectory, err := os.Getwd()
+		return source.ResolveLinks(workingDirectory), err
 	}
 	rootAbs, err := filepath.Abs(root)
 	if err != nil {
@@ -233,7 +235,7 @@ func analysisRoot(root string) (string, error) {
 	if !info.IsDir() {
 		return "", fmt.Errorf("analysis root is not a directory: %s", root)
 	}
-	return rootAbs, nil
+	return source.ResolveLinks(rootAbs), nil
 }
 
 // normalizeOptions fills defaults for empty Options fields before Analyze uses them.
@@ -322,18 +324,24 @@ func diagnosticsFromParser(parseDiagnostics []parser.Diagnostic) []Diagnostic {
 
 // applyBaseline suppresses findings that match the loaded baseline file and classifies the run into new, unchanged and resolved.
 //
-// show, set by --baseline-show, fills the unchanged and resolved detail arrays; the counts are emitted regardless.
-// A relative baselinePath is joined to root; an empty baselinePath returns findings and diagnostics unchanged with a zero BaselineSummary.
+// opts supplies BaselinePath and BaselineShow; a relative BaselinePath is joined to root.
+// An empty BaselinePath returns findings and diagnostics unchanged with a zero BaselineSummary.
+//
+// BaselineShow, set by --baseline-show, fills the unchanged and resolved detail arrays; the counts are emitted regardless.
+// wholeProject marks a full scan request. Missing reviewed findings count as resolved only if its structural checks also completed.
 //
 // It returns the findings the baseline kept, each stamped with its status, the summary, and diagnostics plus one warning per collision.
 // A baseline that fails to load or apply adds an error Diagnostic and returns findings unsuppressed, with Applied left false.
-func applyBaseline(root string, findings []finding.Finding, diagnostics []Diagnostic, baselinePath string, show bool) ([]finding.Finding, BaselineSummary, []Diagnostic) {
+func applyBaseline(root string, findings []finding.Finding, diagnostics []Diagnostic, opts Options, wholeProject bool) ([]finding.Finding, BaselineSummary, []Diagnostic) {
+	baselinePath := opts.BaselinePath
 	baselineSummary := BaselineSummary{}
+	// Without a baseline, the report shows every finding and has no reviewed counts.
 	if baselinePath == "" {
 		return findings, baselineSummary, diagnostics
 	}
 	displayPath := filepath.ToSlash(baselinePath)
 	loadPath := baselinePath
+	// Resolve a relative baseline against the selected project, including when the command started elsewhere.
 	if !filepath.IsAbs(loadPath) {
 		loadPath = filepath.Join(root, loadPath)
 	}
@@ -356,9 +364,15 @@ func applyBaseline(root string, findings []finding.Finding, diagnostics []Diagno
 	//
 	// It is set only after Load and Apply succeed, so a missing or invalid baseline never labels every result baselineState "new".
 	// That failure already shows as an error diagnostic instead.
-	result, err := baseline.Apply(findings, file)
-	// A foreign baseline or an unidentifiable finding is refused before matching; applying it would report every entry resolved and invite a destructive
-	// regenerate.
+	apply := baseline.Apply
+	structuralScanLimited := slices.ContainsFunc(diagnostics, func(d Diagnostic) bool { return d.DiagnosticType == parser.BoundedDeepScanDiagnosticType })
+	// A path filter, scan budget, or fatal diagnostic can hide a reviewed finding. Keep it in the baseline until a complete scan can resolve it.
+	if !wholeProject || structuralScanLimited || ResolveExitCode(diagnostics, nil, finding.FailThresholdNone) == 2 {
+		apply = baseline.ApplyToPartialScan
+	}
+	result, err := apply(findings, file)
+	// A foreign baseline or an unidentifiable finding is refused before matching.
+	// Applying it would report every entry resolved and invite a destructive regenerate.
 	if err != nil {
 		diagnostics = append(diagnostics, Diagnostic{
 			Stage:    "baseline",
@@ -389,7 +403,7 @@ func applyBaseline(root string, findings []finding.Finding, diagnostics []Diagno
 	}
 	// Detail arrays are filled only under --baseline-show; counts always emit.
 	// Gating the data, not just its rendering, keeps the default JSON payload free of the unchanged and resolved arrays whatever omitempty does.
-	if show {
+	if opts.BaselineShow {
 		baselineSummary.Show = true
 		baselineSummary.Unchanged = result.Unchanged
 		baselineSummary.Resolved = reportBaselineEntries(result.Resolved)
@@ -603,7 +617,7 @@ func resolveChangedScope(ctx context.Context, root string, files []source.File, 
 		diffSummary.ChangedFiles = changed.ChangedFiles
 		return changed, diffSummary, diagnostics
 	case opts.DiffMode != "":
-		changed, err := diff.FromMode(ctx, root, opts.DiffMode, opts.Paths)
+		changed, err := diff.FromMode(ctx, root, opts.DiffMode, gitScanTargets(root, opts.Paths))
 		// A --since ref git cannot resolve, or a root outside a git repository, lands here; the run reports no findings and exits 2.
 		if err != nil {
 			return diff.ChangedLines{}, diffSummary, appendDiffDiagnostic(diagnostics, err)
@@ -613,7 +627,7 @@ func resolveChangedScope(ctx context.Context, root string, files []source.File, 
 		diffSummary.ChangedFiles = changed.ChangedFiles
 		return changed, diffSummary, diagnostics
 	case opts.DiffBase != "":
-		changed, err := diff.FromGit(ctx, root, opts.DiffBase, opts.Paths)
+		changed, err := diff.FromGit(ctx, root, opts.DiffBase, gitScanTargets(root, opts.Paths))
 		// A --diff-base revision that does not exist, or a root outside a git repository, lands here with the same exit 2.
 		if err != nil {
 			return diff.ChangedLines{}, diffSummary, appendDiffDiagnostic(diagnostics, err)
@@ -625,6 +639,17 @@ func resolveChangedScope(ctx context.Context, root string, files []source.File, 
 	default:
 		return diff.ChangedLines{}, diffSummary, diagnostics
 	}
+}
+
+// gitScanTargets prepares the scan targets as git pathspecs for the git-backed diff modes, following any link in a target from root.
+//
+// It returns a new slice of the resolved targets in the same order; paths itself is not changed.
+func gitScanTargets(root string, paths []string) []string {
+	targets := slices.Clone(paths)
+	for index, path := range targets {
+		targets[index] = source.ResolveTarget(root, path)
+	}
+	return targets
 }
 
 // ChangedRegionDiagnosticType is the one type every port publishes when it cannot read the changed-region scope it was asked to analyse.

@@ -307,6 +307,7 @@ func collectBoundedRequestBodies(body *ast.BlockStmt, requests map[string]bool, 
 //
 // expr is the assignment target and requests names the *http.Request parameters.
 // bounded gains the request name plus .Body for a request body target, or a non-blank identifier itself; other targets add nothing.
+// Returns no value.
 func recordBoundedTarget(expr ast.Expr, requests, bounded map[string]bool) {
 	if requestName, ok := requestBodyExpr(expr, requests); ok {
 		bounded[requestName+".Body"] = true

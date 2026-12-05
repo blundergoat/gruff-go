@@ -37,7 +37,7 @@ type checkIgnoreResult struct {
 // Exit codes mirror git check-ignore: 0 when at least one path is ignored, 1 when none are, and 2 on a usage or config error.
 // Generated Go files are not detected, so one that matches no ignore rule reports not ignored.
 //
-// args holds the check-ignore flags and the paths to check; relative paths resolve against the current working directory, which is the root.
+// args holds the check-ignore flags and the paths to check. Relative operands resolve from the launch directory.
 // stdout receives the verdicts in the chosen format, and stderr receives flag usage and every error message.
 // It returns the exit code; 2 also covers an unsupported format, no paths, a failed working-directory lookup, and a failed JSON output write.
 func runCheckIgnore(args []string, stdout, stderr io.Writer) int {
@@ -51,30 +51,27 @@ func runCheckIgnore(args []string, stdout, stderr io.Writer) int {
 	if err := parseCommandArguments(flags, args); err != nil {
 		return 2
 	}
+	// An unsupported format exits before the command prints any verdicts.
 	if *format != "text" && *format != "json" {
 		fmt.Fprintf(stderr, "unsupported format %q (want text or json)\n", *format)
 		return 2
 	}
 	paths := flags.Args()
+	// This command checks named paths. With no operands it prints usage guidance and exits 2.
 	if len(paths) == 0 {
 		fmt.Fprintln(stderr, "check-ignore requires at least one path")
 		return 2
 	}
 
-	// Load config through analyse's own loader, so there is no second source of truth for the ignore patterns.
-	// No target paths are passed, so config is found from the launch directory, while analyse can resolve it from the paths it scans.
-	_, ignorePaths, _, err := configuredRegistry(*configPath, *noConfig, nil)
+	// Use the same project policy as analyse so a path receives the same verdict from either command.
+	_, ignorePaths, _, err := configuredRegistry(*configPath, *noConfig, paths, stderr)
 	// A typo in the --config path, or a malformed .gruff-go.yaml, lands here and the run exits 2 before any path is checked.
 	if err != nil {
 		fmt.Fprintf(stderr, "config: %v\n", err)
 		return 2
 	}
-	root, err := os.Getwd()
-	if err != nil {
-		fmt.Fprintf(stderr, "check-ignore: %v\n", err)
-		return 2
-	}
-	rootAbs, err := filepath.Abs(root)
+	rootAbs, err := projectRootForScan(paths, *configPath, *noConfig)
+	// Targets that cannot share a root cannot share a reliable set of ignore verdicts.
 	if err != nil {
 		fmt.Fprintf(stderr, "check-ignore: %v\n", err)
 		return 2
@@ -87,23 +84,28 @@ func runCheckIgnore(args []string, stdout, stderr io.Writer) int {
 	}
 	results := make([]checkIgnoreResult, 0, len(paths))
 	anyIgnored := false
-	for _, raw := range paths {
-		decision := source.CheckIgnore(rootAbs, checkIgnoreRel(rootAbs, raw), isDirArg(rootAbs, raw), options)
+	// Report paths relative to the selected project but honor a trailing slash in the caller’s original operand.
+	for i, target := range targetsForRoot(rootAbs, paths) {
+		rel := checkIgnoreRel(rootAbs, target)
+		decision := source.CheckIgnore(rootAbs, rel, strings.HasSuffix(paths[i], "/") || isDirArg(rootAbs, target), options)
 		results = append(results, checkIgnoreResult{
-			Path:    checkIgnoreRel(rootAbs, raw),
+			Path:    rel,
 			Ignored: decision.Ignored,
 			Source:  decision.Source,
 			Pattern: decision.Pattern,
 		})
+		// A single ignored match makes the command exit successfully, as git check-ignore does.
 		if decision.Ignored {
 			anyIgnored = true
 		}
 	}
 
+	// A failed JSON write, such as a closed output pipe, takes precedence over the ignore verdict.
 	if err := writeCheckIgnore(stdout, *format, results); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	// Scripts can distinguish a match from an all-clear result without parsing stdout.
 	if anyIgnored {
 		return 0
 	}
@@ -132,12 +134,12 @@ func writeCheckIgnore(stdout io.Writer, format string, results []checkIgnoreResu
 	return nil
 }
 
-// checkIgnoreRel converts a user path into the launch-directory-relative slash form that the ignore engine matches and the output echoes.
+// checkIgnoreRel returns the slash-separated path used for matching and display in the selected project.
 //
 // A path outside the root comes back with leading dot-dot steps, so a relative input reads back cleaned but an absolute one does not.
 // The engine treats such a path as not-under-root.
 //
-// rootAbs is the absolute launch directory, and raw is the user's path, joined to rootAbs when it is relative.
+// rootAbs is the selected project root. A relative raw path starts there.
 // It returns the root-relative slash path, or raw cleaned in slash form when filepath.Rel cannot relate it to rootAbs.
 func checkIgnoreRel(rootAbs, raw string) string {
 	abs := raw
@@ -156,7 +158,7 @@ func checkIgnoreRel(rootAbs, raw string) string {
 // A trailing slash forces directory semantics without touching the disk.
 // A non-existent path is treated as a file, the common hook case of a path the agent is about to create or edit.
 //
-// rootAbs is the absolute launch directory that a relative raw path is joined to before the os.Stat check; any stat failure reports false.
+// rootAbs supplies the project directory for a relative raw path. A failed stat returns false.
 func isDirArg(rootAbs, raw string) bool {
 	if strings.HasSuffix(raw, "/") {
 		return true

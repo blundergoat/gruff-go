@@ -21,6 +21,7 @@ func inlineFinding(ruleID string, pillar finding.Pillar, line int) finding.Findi
 }
 
 // TestDotenvVariantSuppressions checks that discovered dotenv variants recognize real comments.
+// Returns no value.
 func TestDotenvVariantSuppressions(t *testing.T) {
 	comments := suppressionCommentsByLine(".env.local", "NOTE=\" #nosec\"\nKEY=sample #nosec G101\n")
 	// A dotenv value and an actual directive share the same text, but only the directive can hide a finding.
@@ -30,6 +31,7 @@ func TestDotenvVariantSuppressions(t *testing.T) {
 }
 
 // TestYAMLBlockTextDoesNotSuppressFindings preserves the declared block indentation after a deeper first line.
+// Returns no value.
 func TestYAMLBlockTextDoesNotSuppressFindings(t *testing.T) {
 	source := "steps:\r\n  - run: |2\r\n\r\n        echo sample\r\n      # zizmor: ignore[unpinned-uses]\r\n  - uses: actions/checkout@v4 # zizmor: ignore[unpinned-uses]\r\n"
 	comments := suppressionCommentsByLine(".github/workflows/ci.yml", source)
@@ -43,6 +45,7 @@ func TestYAMLBlockTextDoesNotSuppressFindings(t *testing.T) {
 //
 // Controls keep reporting: gosec G304, G101 and nolint:funlen leave security findings, bare nosec leaves function length.
 // Sibling lines and lines below a comment that shares its line with code stay kept, as does the rationale rule on its own comment.
+// Returns no value.
 func TestInlineCommentsSuppressOnlyTheChecksSection13cNames(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -90,6 +93,7 @@ func TestInlineCommentsSuppressOnlyTheChecksSection13cNames(t *testing.T) {
 //
 // Two commented lines must merge into one row with the contract's inline source and section 13c reason; uncommented line 4 stays kept.
 // It also checks the suppressed count and that the first suppressed finding's justification carries the row's reason.
+// Returns no value.
 func TestInlineRowsFollowTheBuiltInRows(t *testing.T) {
 	builtIn := []SuppressionSummary{
 		{Index: 0, Rule: "sensitive-data.high-entropy-string", Paths: []string{"go.sum"}, Reason: "lockfile", Suppressed: 3, Source: SuppressionSourceBuiltIn},
@@ -124,6 +128,7 @@ func TestInlineRowsFollowTheBuiltInRows(t *testing.T) {
 //
 // A nolint:funlen comment above one long function suppresses it and counts in one inline row; its unsuppressed sibling still reports.
 // The rationale-free comment on line 4 still draws gruff-go's own docs.suppression-without-rationale finding where it was written.
+// Returns no value.
 func TestAnalyzeCountsAnInlineSuppressionAndKeepsTheRationaleFinding(t *testing.T) {
 	root := t.TempDir()
 	body := strings.Repeat("\t_ = 1\n", 90)

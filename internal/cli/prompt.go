@@ -60,14 +60,14 @@ func extractNoInteraction(commandArguments []string) ([]string, bool) {
 // Callers consult the returned Config's FailOn for per-command exit thresholds and MinimumSeverity for the display floor.
 //
 // configPath is an explicit config file path, empty for auto-discovery, and noConfig asks for no config; either one skips the prompt.
-// interactive enables root discovery and the prompt step, promptWriter receives its text, and targets are the scan paths that locate the root.
+// interactive enables root discovery and the prompt step, promptWriter receives its text and any config notice, and targets locate the scan root.
 //
-// Returns the registry, the config's IgnorePaths and the loaded Config from configuredRegistry, which receives configPath, noConfig and targets;
+// Returns the registry, the config's IgnorePaths and the loaded Config from configuredRegistry, which receives every argument except interactive;
 // with no config file in use they are rule.Defaults(), nil and a zero Config.
 // Any error comes with zero values: an unreadable launch directory, a failed maybeBootstrapConfigInRoot, or a config or rule-option load failure.
 func configuredRegistryInteractive(configPath string, noConfig, interactive bool, promptWriter io.Writer, targets []string) (rule.Registry, []string, cfgpkg.Config, error) {
 	if interactive {
-		root, err := configDiscoveryRoot(configPath, targets)
+		root, err := configDiscoveryRoot(configPath, noConfig, targets)
 		if err != nil {
 			return rule.Registry{}, nil, cfgpkg.Config{}, err
 		}
@@ -76,7 +76,7 @@ func configuredRegistryInteractive(configPath string, noConfig, interactive bool
 			return rule.Registry{}, nil, cfgpkg.Config{}, err
 		}
 	}
-	return configuredRegistry(configPath, noConfig, targets)
+	return configuredRegistry(configPath, noConfig, targets, promptWriter)
 }
 
 // maybeBootstrapConfigInRoot prompts to create .gruff-go.yaml in root when auto-discovery there would otherwise find no config.

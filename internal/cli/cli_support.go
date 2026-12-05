@@ -17,55 +17,112 @@ import (
 	"github.com/blundergoat/gruff-go/internal/analysis"
 	cfgpkg "github.com/blundergoat/gruff-go/internal/config"
 	"github.com/blundergoat/gruff-go/internal/finding"
+	"github.com/blundergoat/gruff-go/internal/pathfilter"
 	"github.com/blundergoat/gruff-go/internal/rule"
+	"github.com/blundergoat/gruff-go/internal/source"
 )
 
 // projectRootFromTargets finds the directory that owns the scan paths the user passed, so report paths and policy resolve together.
 //
-// Returns the launch directory for empty paths or paths inside it (unless an unmarked parent spans distinct projects).
-// External paths resolve to their shared project marker root, or deepest common directory when unmarked; returns an error on disjoint roots.
+// Explicit targets in a marked project use its root across launches. Unmarked targets inside the launch directory keep that directory.
+// Returns the chosen directory, or an error when the targets cannot share a root.
 func projectRootFromTargets(paths []string) (string, error) {
 	workingDirectory, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
-	// Someone typed `gruff-go analyse` with no target, so the directory they ran it from is the project.
+	workingDirectory = source.ResolveLinks(workingDirectory)
+	// Omitting the operand scans the same directory as naming "." explicitly.
 	if len(paths) == 0 {
-		return workingDirectory, nil
+		paths = []string{"."}
 	}
 	common, err := commonTargetDirectory(workingDirectory, paths)
 	if err != nil {
 		return "", err
 	}
-	// The targets are inside the directory the command was run from, so that stays the project root unless an unmarked parent spans distinct repos.
-	if isSameOrDescendant(common, workingDirectory) {
-		// Several targets under an unmarked folder, such as ~/src holding two repos, must belong to one project or paths and totals would mix.
-		if len(paths) > 1 && nearestProjectMarkerRoot(workingDirectory) == "" {
-			if _, shared := externalTargetsShareProject(workingDirectory, paths); !shared {
-				return "", fmt.Errorf("scan targets do not share a project root")
-			}
+	inside := isSameOrDescendant(common, workingDirectory)
+	if len(paths) > 1 && (!inside || nearestProjectMarkerRoot(workingDirectory) == "") {
+		// Targets outside a marked launch project must belong to one project to share its paths and configuration.
+		if !inside && common == filepath.Dir(common) {
+			return "", fmt.Errorf("scan targets do not share a project root")
 		}
+		markerRoot, shared := externalTargetsShareProject(workingDirectory, paths)
+		if !shared {
+			return "", fmt.Errorf("scan targets do not share a project root")
+		}
+		if markerRoot != "" {
+			return markerRoot, nil
+		}
+	} else if markerRoot := nearestProjectMarkerRoot(common); markerRoot != "" {
+		return markerRoot, nil
+	}
+	if inside {
 		return workingDirectory, nil
 	}
-	// A single external target, such as ../other-repo/main.go, is reported from its own project root.
-	if len(paths) == 1 {
-		return singleExternalTargetRoot(workingDirectory, paths[0], common), nil
-	}
-	// Climbing all the way to the filesystem root (such as / or C:\) means the external targets do not belong to one project.
-	if common == filepath.Dir(common) {
-		return "", fmt.Errorf("scan targets do not share a project root")
-	}
-	// Reject multiple external targets whose nearest project markers disagree, and use their shared marker root when one exists.
-	sharedRoot, ok := externalTargetsShareProject(workingDirectory, paths)
-	// External targets from two different projects have no single root to report from.
-	if !ok {
-		return "", fmt.Errorf("scan targets do not share a project root")
-	}
-	// Targets inside one marked project, such as one go.mod, use that project's root.
-	if sharedRoot != "" {
-		return sharedRoot, nil
-	}
 	return common, nil
+}
+
+// projectRootForScan keeps an explicitly excluded operand under its launch project's paths.ignore policy.
+//
+// paths are the requested targets. A relative configPath starts in the launch directory and noConfig skips the policy lookup.
+// Returns the target project unless a launch-project exclusion applies, or an error if the root or policy cannot be read.
+func projectRootForScan(paths []string, configPath string, noConfig bool) (string, error) {
+	projectRoot, err := projectRootFromTargets(paths)
+	// A scan without targets or with --no-config can use its ordinary root. A root error already explains why the scan cannot start.
+	if err != nil || noConfig || len(paths) == 0 {
+		return projectRoot, err
+	}
+	cwd, err := os.Getwd()
+	// A removed working directory leaves no place to resolve the ignore policy or an explicit relative config.
+	if err != nil {
+		return "", err
+	}
+	cwd = source.ResolveLinks(cwd)
+	launchRoot := nearestProjectMarkerRoot(cwd)
+	// An explicit --config can supply exclusions even when the launch directory has no project marker.
+	if launchRoot == "" && configPath != "" {
+		launchRoot = cwd
+	}
+	// There is no second project policy to compare when both roots coincide or the launch directory has no marker.
+	if launchRoot == "" || launchRoot == projectRoot {
+		return projectRoot, nil
+	}
+	var localPaths []string
+	// Check the paths the caller typed before following links into a different project.
+	for _, input := range targetsForRoot(launchRoot, paths) {
+		rel := checkIgnoreRel(launchRoot, input)
+		// Only targets inside the launch project can match its path exclusions.
+		if filepath.IsLocal(rel) {
+			localPaths = append(localPaths, rel)
+		}
+	}
+	// External targets use the policy from their own project.
+	if len(localPaths) == 0 {
+		return projectRoot, nil
+	}
+	// An explicit relative config keeps the same meaning when the target belongs to a nested project.
+	if configPath != "" && !filepath.IsAbs(configPath) {
+		configPath = filepath.Join(cwd, configPath)
+	}
+	configFile, ok, err := cfgpkg.ResolvePath(launchRoot, configPath)
+	// A missing config leaves the target root in charge. An error locating an explicit config goes back to the caller.
+	if err != nil || !ok {
+		return projectRoot, err
+	}
+	defaults := rule.Defaults()
+	policy, err := cfgpkg.Load(configFile, defaults.Definitions())
+	// A malformed launch config stops the scan before it can treat an excluded path as eligible.
+	if err != nil {
+		return "", err
+	}
+	// One excluded operand keeps the scan rooted where that exclusion was set.
+	for _, path := range localPaths {
+		// For example, naming an ignored nested module directly still reports it as skipped.
+		if excluded, _ := pathfilter.FirstMatch(policy.IgnorePaths, path); excluded {
+			return launchRoot, nil
+		}
+	}
+	return projectRoot, nil
 }
 
 // commonTargetDirectory computes the deepest directory containing every operand in paths resolved relative to workingDirectory.
@@ -78,7 +135,7 @@ func commonTargetDirectory(workingDirectory string, paths []string) (string, err
 		if !filepath.IsAbs(absolute) {
 			absolute = filepath.Join(workingDirectory, absolute)
 		}
-		absolute = filepath.Clean(absolute)
+		absolute = filepath.Clean(source.ResolveLinks(absolute))
 		directory := absolute
 		// A single file target such as main.go, or a missing path, contributes its parent folder to the common directory.
 		if info, statErr := os.Stat(absolute); statErr != nil || !info.IsDir() {
@@ -100,21 +157,6 @@ func commonTargetDirectory(workingDirectory string, paths []string) (string, err
 	return common, nil
 }
 
-// singleExternalTargetRoot resolves the report root for one external operand target given workingDirectory and its containing directory common.
-// It returns common when target is a directory, or enclosingProjectRoot(common) when target is a file.
-func singleExternalTargetRoot(workingDirectory, target, common string) string {
-	resolved := target
-	// A relative target is resolved from the folder the user ran the command in.
-	if !filepath.IsAbs(resolved) {
-		resolved = filepath.Join(workingDirectory, resolved)
-	}
-	// A file target, or one that cannot be read, reports from its enclosing project rather than its own folder.
-	if info, statErr := os.Stat(resolved); statErr != nil || !info.IsDir() {
-		return enclosingProjectRoot(common)
-	}
-	return common
-}
-
 // externalTargetsShareProject resolves whether every target in paths shares one enclosing project marker when markers exist.
 //
 // workingDirectory resolves relative entries before inspecting ancestors for project markers.
@@ -127,7 +169,7 @@ func externalTargetsShareProject(workingDirectory string, paths []string) (strin
 		if !filepath.IsAbs(targetPath) {
 			targetPath = filepath.Join(workingDirectory, targetPath)
 		}
-		targetPath = filepath.Clean(targetPath)
+		targetPath = filepath.Clean(source.ResolveLinks(targetPath))
 		targetDir := targetPath
 		// File targets anchor to their containing directory when searching upward for a project marker.
 		if info, err := os.Stat(targetPath); err != nil || !info.IsDir() {
@@ -160,8 +202,9 @@ func externalTargetsShareProject(workingDirectory string, paths []string) (strin
 // Returns an empty string when walking up to the filesystem root finds none of those markers.
 func nearestProjectMarkerRoot(dir string) string {
 	for candidate := dir; ; candidate = filepath.Dir(candidate) {
-		for _, marker := range []string{defaultConfigFileName, "go.mod", ".git"} {
-			if _, err := os.Stat(filepath.Join(candidate, marker)); err == nil {
+		// A linked worktree has a .git file. A repository directory carries HEAD, even before its first commit.
+		for _, marker := range []string{defaultConfigFileName, "go.mod", ".git", ".git/HEAD"} {
+			if info, err := os.Stat(filepath.Join(candidate, marker)); err == nil && info.Mode().IsRegular() {
 				return candidate
 			}
 		}
@@ -172,36 +215,24 @@ func nearestProjectMarkerRoot(dir string) string {
 	}
 }
 
-// enclosingProjectRoot returns the nearest parent of dir with a Gruff config, Go module, or Git marker.
-// An external file with no enclosing project uses dir so its report paths still have a local anchor.
-func enclosingProjectRoot(dir string) string {
-	// Walk upward from an external file so a nested path can still inherit the enclosing policy.
-	for candidate := dir; ; candidate = filepath.Dir(candidate) {
-		// A Gruff config, Go module, or Git marker can establish the project whose paths the user expects in the report.
-		for _, marker := range []string{defaultConfigFileName, "go.mod", ".git"} {
-			// The nearest marker owns the scan, even when a parent directory also contains a project.
-			if _, err := os.Stat(filepath.Join(candidate, marker)); err == nil {
-				return candidate
-			}
-		}
-		// A file outside any project keeps its own directory as the report root.
-		if filepath.Dir(candidate) == candidate {
-			return dir
-		}
-	}
-}
-
 // targetsForRoot rewrites each relative target as an absolute path from the launch directory when the project root is somewhere else.
 //
 // The analyzer reads operands against the root, so .. typed from proj/src, meaning proj, would otherwise scan the directory above proj.
 //
 // projectRoot is the chosen project root and paths are the targets as typed; absolute targets are always kept as they are.
-// It returns paths unchanged when projectRoot is the launch directory or that cannot be read, otherwise a new slice of the same length.
+// It returns paths unchanged when projectRoot is the launch directory or that cannot be read. An implicit target still scans the launch directory.
 func targetsForRoot(projectRoot string, paths []string) []string {
 	workingDirectory, err := os.Getwd()
-	// Inside the launch directory the root and the operands already agree, so they are passed on exactly as typed.
-	if err != nil || workingDirectory == projectRoot {
+	if err != nil {
 		return paths
+	}
+	workingDirectory = source.ResolveLinks(workingDirectory)
+	// Inside the launch directory the root and the operands already agree, so they are passed on exactly as typed.
+	if workingDirectory == projectRoot {
+		return paths
+	}
+	if len(paths) == 0 {
+		return []string{workingDirectory}
 	}
 	resolved := make([]string, len(paths))
 	for index, path := range paths {
@@ -243,6 +274,8 @@ func baselinePathForRun(projectRoot string, values analyseFlagValues) string {
 // An absolute input and the filepath.Rel fallback stay absolute and can carry a host path.
 func rootRelativePath(projectRoot, path string) string {
 	workingDirectory, err := os.Getwd()
+	// projectRoot has its links resolved, so a launch directory reached through a link must be resolved the same way to match it.
+	workingDirectory = source.ResolveLinks(workingDirectory)
 	// Inside the launch directory the root and the typed path already agree, so the path is passed on as typed.
 	if path == "" || filepath.IsAbs(path) || err != nil || workingDirectory == projectRoot {
 		return path
@@ -255,15 +288,16 @@ func rootRelativePath(projectRoot, path string) string {
 	return relativePath
 }
 
-// analyseFromTargets analyses options.Paths against the project root those targets name, not the launch directory.
+// analyseFromTargets runs the requested scan under the project root that owns its path policy.
 //
 // Run from a sibling directory, summary ../proj --format=json then reports paths inside proj, as it would from proj itself.
 // A baseline generated that way keys its identities by paths inside the project, not absolute host paths.
 //
 // options carries the run's settings; Root is set to the chosen project root, and Paths and BaselinePath are rewritten to match it.
 // It returns the analysis report and true, or an empty Report and false once the reason has been written to stderr.
-func analyseFromTargets(options analysis.Options, stderr io.Writer) (analysis.Report, bool) {
-	projectRoot, err := projectRootFromTargets(options.Paths)
+// configPath and noConfig select the launch exclusions used when resolving an explicit target.
+func analyseFromTargets(options analysis.Options, configPath string, noConfig bool, stderr io.Writer) (analysis.Report, bool) {
+	projectRoot, err := projectRootForScan(options.Paths, configPath, noConfig)
 	// An unreadable launch directory, or targets with no shared filesystem root, lands here and the run stops with a project root error.
 	if err != nil {
 		fmt.Fprintf(stderr, "project root: %v\n", err)
@@ -326,13 +360,14 @@ func isSameOrDescendant(candidate, ancestor string) bool {
 // An explicit --config path keeps the meaning the user typed, relative to the launch directory.
 // Otherwise the config is the project's own, at the root its targets name, so gruff-go analyse /srv/checkout run from elsewhere finds it.
 //
-// A non-empty configPath makes it return the launch directory; otherwise it returns the root projectRootFromTargets picks for targets.
-// When projectRootFromTargets fails, the launch directory stands in; an error comes only from failing to read the launch directory.
-func configDiscoveryRoot(configPath string, targets []string) (string, error) {
+// With no explicit config, targets select the scan root and noConfig skips its launch-policy lookup.
+// Returns the launch directory if root discovery fails, or an error if that directory is also unavailable.
+func configDiscoveryRoot(configPath string, noConfig bool, targets []string) (string, error) {
+	// An explicit --config is interpreted from the directory where the user ran the command.
 	if configPath != "" {
 		return os.Getwd()
 	}
-	root, err := projectRootFromTargets(targets)
+	root, err := projectRootForScan(targets, configPath, noConfig)
 	// When target root discovery fails, the launch directory stands in; if it cannot be read either, that error is returned.
 	if err != nil {
 		return os.Getwd()
@@ -346,12 +381,13 @@ func configDiscoveryRoot(configPath string, targets []string) (string, error) {
 // With no config file the returned Config is zero-valued, so a MinimumSeverity lookup yields an empty string, which callers read as no value set.
 //
 // configPath and noConfig are passed to the config loader as given, and targets decide the discovery root through configDiscoveryRoot.
+// stderr receives a notice when the config names the retired defer-in-loop rule.
 //
 // The string slice holds the config's IgnorePaths; it is nil when no config file is in use, and the registry is then rule.Defaults().
 // It fails, returning zero values, when the launch directory cannot be read, the config does not load, or its rule options are rejected.
-func configuredRegistry(configPath string, noConfig bool, targets []string) (rule.Registry, []string, cfgpkg.Config, error) {
+func configuredRegistry(configPath string, noConfig bool, targets []string, stderr io.Writer) (rule.Registry, []string, cfgpkg.Config, error) {
 	defaults := rule.Defaults()
-	root, err := configDiscoveryRoot(configPath, targets)
+	root, err := configDiscoveryRoot(configPath, noConfig, targets)
 	if err != nil {
 		return rule.Registry{}, nil, cfgpkg.Config{}, err
 	}
@@ -366,6 +402,9 @@ func configuredRegistry(configPath string, noConfig bool, targets []string) (rul
 	registry, err := rule.DefaultsConfigured(cfg.RuleOptions())
 	if err != nil {
 		return rule.Registry{}, nil, cfgpkg.Config{}, err
+	}
+	if cfg.ReferencesRetiredDeferInLoop() {
+		fmt.Fprintf(stderr, "config: %s was retired in 0.7.0 and will not run.\n", cfgpkg.RetiredDeferInLoopRuleID)
 	}
 	return registry, cfg.IgnorePaths, cfg, nil
 }

@@ -17,6 +17,7 @@ import (
 //
 // Each must come out advisory with medium confidence and carry true testFile metadata.
 // A failure means test-file calibration changed, or the fixture no longer yields exactly those two findings.
+// Returns no value.
 func TestSizeRulesCalibrateTestFiles(t *testing.T) {
 	unit := parser.Unit{
 		File:      source.File{Path: "long_test.go", Type: source.FileTypeGo},
@@ -45,6 +46,7 @@ func TestSizeRulesCalibrateTestFiles(t *testing.T) {
 
 // TestSizeRuleConfiguredSeverityOverridesTestCalibration verifies a configured severity beats test-file calibration for an upper-band finding.
 // A user who sets size.file-length to error in the config file sees error with high confidence on a _test.go file twice the length limit.
+// Returns no value.
 func TestSizeRuleConfiguredSeverityOverridesTestCalibration(t *testing.T) {
 	registry, err := DefaultsConfigured(Config{
 		Severities: map[string]finding.Severity{"size.file-length": finding.SeverityError},
@@ -73,6 +75,7 @@ func TestSizeRuleConfiguredSeverityOverridesTestCalibration(t *testing.T) {
 // It fails when item has an empty RuleID, is not advisory severity with medium confidence, or lacks true testFile metadata.
 // An empty RuleID means the rule never fired on the fixture.
 // ruleID only labels the failure messages; it is not compared with item.RuleID.
+// Returns no value.
 func assertCalibratedTestSizeFinding(t *testing.T, ruleID string, item finding.Finding) {
 	t.Helper()
 	if item.RuleID == "" {

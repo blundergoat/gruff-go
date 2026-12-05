@@ -12,6 +12,7 @@ import (
 
 // TestDiscoverClassifiesAndSkipsDefaultIgnoredPaths verifies the built-in classification on a tree with no .gitignore.
 // Config under .agents, .claude, .codex, .github and .goat-flow is scanned, while vendor and the generated Go file are listed in Skipped.
+// Returns no value.
 func TestDiscoverClassifiesAndSkipsDefaultIgnoredPaths(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "package main\n")
@@ -57,6 +58,7 @@ func TestDiscoverClassifiesAndSkipsDefaultIgnoredPaths(t *testing.T) {
 }
 
 // TestDiscoverRespectsGitignoreWithNegation exercises gitignore matching including negation.
+// Returns no value.
 func TestDiscoverRespectsGitignoreWithNegation(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "bin/*\n!bin/keeper.go\n*.log\n")
@@ -88,6 +90,7 @@ func TestDiscoverRespectsGitignoreWithNegation(t *testing.T) {
 }
 
 // TestDiscoverGitignoreNestedOverride verifies a nested !keep.tmp re-includes only that name; other *.tmp files under pkg stay gitignored.
+// Returns no value.
 func TestDiscoverGitignoreNestedOverride(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "*.tmp\n")
@@ -121,6 +124,7 @@ func TestDiscoverGitignoreNestedOverride(t *testing.T) {
 }
 
 // TestDiscoverIncludeIgnoredBypassesGitignore verifies --include-ignored disables gitignore filtering.
+// Returns no value.
 func TestDiscoverIncludeIgnoredBypassesGitignore(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "secret.go\n")
@@ -145,6 +149,7 @@ func TestDiscoverIncludeIgnoredBypassesGitignore(t *testing.T) {
 }
 
 // TestDiscoverIncludeIgnoredPreservesConfigIgnores verifies config-level ignores survive --include-ignored.
+// Returns no value.
 func TestDiscoverIncludeIgnoredPreservesConfigIgnores(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "secret.go\n")
@@ -171,6 +176,7 @@ func TestDiscoverIncludeIgnoredPreservesConfigIgnores(t *testing.T) {
 }
 
 // TestDiscoverRootGitignoreOwnsFallbackDirectories verifies a comment-only root .gitignore disables the node_modules fallback.
+// Returns no value.
 func TestDiscoverRootGitignoreOwnsFallbackDirectories(t *testing.T) {
 	root := t.TempDir()
 	// A root .gitignore holding only a comment is enough: its presence alone turns off the node_modules fallback.
@@ -194,6 +200,7 @@ func TestDiscoverRootGitignoreOwnsFallbackDirectories(t *testing.T) {
 }
 
 // TestDiscoverExplicitIgnoredInputDirectoryPrunes verifies explicit ignored input directories are pruned.
+// Returns no value.
 func TestDiscoverExplicitIgnoredInputDirectoryPrunes(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "node_modules/pkg/index.go", "package pkg\n")
@@ -216,6 +223,7 @@ func TestDiscoverExplicitIgnoredInputDirectoryPrunes(t *testing.T) {
 }
 
 // TestDiscoverExplicitDefaultIgnoredFileIsScanned verifies an explicitly named file under dist bypasses its default build-output exclusion.
+// Returns no value.
 func TestDiscoverExplicitDefaultIgnoredFileIsScanned(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "dist/config.json", "{}\n")
@@ -231,6 +239,7 @@ func TestDiscoverExplicitDefaultIgnoredFileIsScanned(t *testing.T) {
 }
 
 // TestDiscoverExplicitGitignoredFileIsScanned verifies explicit files bypass repository ignores.
+// Returns no value.
 func TestDiscoverExplicitGitignoredFileIsScanned(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "secret.go\n")
@@ -246,6 +255,7 @@ func TestDiscoverExplicitGitignoredFileIsScanned(t *testing.T) {
 }
 
 // TestDiscoverExplicitVCSFileRemainsBlocked verifies VCS internals override explicit files and include-ignored.
+// Returns no value.
 func TestDiscoverExplicitVCSFileRemainsBlocked(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".git/config.json", "{}\n")
@@ -263,6 +273,7 @@ func TestDiscoverExplicitVCSFileRemainsBlocked(t *testing.T) {
 //
 // The hardcoded fallback stops pruning services/api/node_modules, while services/web and the root, with no .gitignore, still get it.
 // This matches the monorepo case where each service manages its own ignore policy.
+// Returns no value.
 func TestDiscoverSubtreeGitignoreDisablesFallbackInSubtree(t *testing.T) {
 	root := t.TempDir()
 	// No root .gitignore.
@@ -291,6 +302,7 @@ func TestDiscoverSubtreeGitignoreDisablesFallbackInSubtree(t *testing.T) {
 }
 
 // TestDiscoverNoGitignoreFallsBackToHardcoded verifies fallback skips when no .gitignore is present.
+// Returns no value.
 func TestDiscoverNoGitignoreFallsBackToHardcoded(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "package main\n")
@@ -318,6 +330,7 @@ func TestDiscoverNoGitignoreFallsBackToHardcoded(t *testing.T) {
 // TestDiscoverExplicitInputOutsideRootIgnoresRepoGitignore confirms the repository .gitignore never drops an explicit file outside the root.
 //
 // The test requires main.go and the outside file, identified by AbsPath, to appear in Files.
+// Returns no value.
 func TestDiscoverExplicitInputOutsideRootIgnoresRepoGitignore(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "tmp/\n")
@@ -348,6 +361,7 @@ func TestDiscoverExplicitInputOutsideRootIgnoresRepoGitignore(t *testing.T) {
 }
 
 // TestDiscoverMalformedGitignore verifies malformed .gitignore files are surfaced as diagnostics.
+// Returns no value.
 func TestDiscoverMalformedGitignore(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "*.log\n[bad\n")
@@ -369,6 +383,7 @@ func TestDiscoverMalformedGitignore(t *testing.T) {
 }
 
 // TestDiscoverRecordsMissingInputs verifies missing input paths are reported as missing.
+// Returns no value.
 func TestDiscoverRecordsMissingInputs(t *testing.T) {
 	root := t.TempDir()
 	result, err := Discover(Options{Root: root, Paths: []string{"missing.go"}})
@@ -381,6 +396,7 @@ func TestDiscoverRecordsMissingInputs(t *testing.T) {
 }
 
 // TestCheckIgnoreSharesEngineWithDiscover proves both recursive-directory spellings report one pattern in a root walk, a file operand, CheckIgnore.
+// Returns no value.
 func TestCheckIgnoreSharesEngineWithDiscover(t *testing.T) {
 	for _, pattern := range []string{"ignored/", "ignored/**"} {
 		t.Run(pattern, func(t *testing.T) {
@@ -391,6 +407,7 @@ func TestCheckIgnoreSharesEngineWithDiscover(t *testing.T) {
 
 // assertConfigIgnoreAgreement checks a directory walk, an explicit file, and CheckIgnore against one ordered config-pattern list.
 // pattern is the paths.ignore entry under test, set between two entries that never match; all three must name it as the config pattern.
+// Returns no value.
 func assertConfigIgnoreAgreement(t *testing.T, pattern string) {
 	t.Helper()
 	root := t.TempDir()
@@ -430,6 +447,7 @@ func assertConfigIgnoreAgreement(t *testing.T, pattern string) {
 //
 // The first Skipped entry of result whose Path equals path must have Source OriginConfig and a Pattern equal to pattern, or the test fails.
 // The test also fails when result has no skipped entry for path.
+// Returns no value.
 func assertConfigSkip(t *testing.T, result Result, path, pattern string) {
 	t.Helper()
 	for _, item := range result.Skipped {
@@ -445,6 +463,7 @@ func assertConfigSkip(t *testing.T, result Result, path, pattern string) {
 
 // TestCheckIgnoreIncludeIgnoredStillHonorsConfig proves --include-ignored never releases a config paths.ignore match.
 // CheckIgnore still reports that path as ignored with source config, while a gitignore-only match under the same flag is released.
+// Returns no value.
 func TestCheckIgnoreIncludeIgnoredStillHonorsConfig(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "gitignored.go\n")
@@ -466,6 +485,7 @@ func TestCheckIgnoreIncludeIgnoredStillHonorsConfig(t *testing.T) {
 // TestCheckIgnoreReportsGitignoreAndDefaultSources confirms non-config ignores report their own source, and the gitignore one has no pattern.
 //
 // The default-source assertion checks .git; only the gitignore assertion checks that Pattern is empty.
+// Returns no value.
 func TestCheckIgnoreReportsGitignoreAndDefaultSources(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "ignored/\n")
@@ -485,6 +505,7 @@ func TestCheckIgnoreReportsGitignoreAndDefaultSources(t *testing.T) {
 // TestDiscoverThirdPartyClassesIgnoreGitignore verifies third-party, build-output and supported minified fixtures are skipped with reasons.
 // The directory fixtures include nested and mixed-case names under a governing .gitignore.
 // The unsupported minified JavaScript fixture has no skipped-path record.
+// Returns no value.
 func TestDiscoverThirdPartyClassesIgnoreGitignore(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "*.log\n")
@@ -513,6 +534,7 @@ func TestDiscoverThirdPartyClassesIgnoreGitignore(t *testing.T) {
 
 // TestDiscoverThirdPartyClassesComeBackOnRequest verifies --include-ignored restores the vendor, dist and minified fixtures.
 // Explicit operands restore the vendor and minified fixtures.
+// Returns no value.
 func TestDiscoverThirdPartyClassesComeBackOnRequest(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "vendor/copied.go", "package copied\n")
@@ -540,6 +562,7 @@ func TestDiscoverThirdPartyClassesComeBackOnRequest(t *testing.T) {
 //
 // So are the build, external and lib directories.
 // The root .gitignore turns off the no-gitignore fallback, which would otherwise prune build/.
+// Returns no value.
 func TestDiscoverFirstPartyNamesThatResembleTheClassesStayInScope(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "*.log\n")
@@ -562,6 +585,7 @@ func TestDiscoverFirstPartyNamesThatResembleTheClassesStayInScope(t *testing.T) 
 // TestCheckIgnoreJudgesNamedFilesAsExplicitInputs verifies a named file gets the verdict analyse gives an explicit input.
 // The fallback and third-party directories that contain those files are still ignored themselves.
 // A .gitignore makes the fallback directory defer, while the third-party dist directory stays ignored.
+// Returns no value.
 func TestCheckIgnoreJudgesNamedFilesAsExplicitInputs(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "node_modules/pkg/a.go", "package pkg\n")
@@ -590,6 +614,7 @@ func TestCheckIgnoreJudgesNamedFilesAsExplicitInputs(t *testing.T) {
 }
 
 // TestDiscoverSkipsWalkedSymlinks verifies directory walks do not follow symlinks pointing outside the project root.
+// Returns no value.
 func TestDiscoverSkipsWalkedSymlinks(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()

@@ -15,6 +15,7 @@ import (
 
 // TestCommentRubricRulePackageSummary verifies package summary detection across missing, short, and well-formed files.
 // A failure means users see a wrong or missing package-summary finding, or one per file when doc.go already holds the summary.
+// Returns no value.
 func TestCommentRubricRulePackageSummary(t *testing.T) {
 	rule := CommentRubricRule{
 		RequirePackageSummary:  true,
@@ -61,6 +62,7 @@ package sample
 
 // TestCommentRubricRuleFunctionComments checks that function and method declarations require useful comments.
 // A missing doc or one that only repeats the name is reported; a failure means one slips through or a real doc is flagged.
+// Returns no value.
 func TestCommentRubricRuleFunctionComments(t *testing.T) {
 	unit := parseOne(t, "functions.go", `package sample
 
@@ -96,6 +98,7 @@ func (Worker) MissingMethod() {}
 
 // TestCommentRubricRuleNamedTypeComments exercises the named-type, struct-only, and interface-only enforcement modes.
 // A failure means a mode flags a type of a kind it should skip, or misses one with no doc or a name-only doc.
+// Returns no value.
 func TestCommentRubricRuleNamedTypeComments(t *testing.T) {
 	unit := parseOne(t, "types.go", `package sample
 
@@ -142,6 +145,7 @@ type (
 
 // TestCommentRubricRuleConstAndVarComments confirms const and var enforcement skips function-local declarations.
 // Package-level values with no doc or a name-only doc are reported; a failure means one is missed or a grouped or local value is flagged.
+// Returns no value.
 func TestCommentRubricRuleConstAndVarComments(t *testing.T) {
 	unit := parseOne(t, "values.go", `package sample
 
@@ -195,6 +199,7 @@ func localValues() {
 
 // TestCommentRubricRuleScopeControlsAndTests verifies include, exclude, and test-skip path controls.
 // A failure means IncludePaths, ExcludePaths or IgnoreTests reports a file the user scoped out, or skips one they kept in.
+// Returns no value.
 func TestCommentRubricRuleScopeControlsAndTests(t *testing.T) {
 	mainUnit := parseOne(t, "internal/config/config.go", `package config
 
@@ -232,6 +237,7 @@ func MissingTestHelper() {}
 
 // TestCommentRubricRuleDefaultsConfigured confirms stricter comment-rubric options are threaded from config.
 // A failure means findings appear with no config, or a config that turns on the checks still misses the undocumented Missing function.
+// Returns no value.
 func TestCommentRubricRuleDefaultsConfigured(t *testing.T) {
 	unit := parseOne(t, "sample.go", `package sample
 
@@ -278,6 +284,7 @@ func Missing() {}
 //
 // Every undocumented top-level function and method must be reported, including unexported names, unexported receivers and generics.
 // The same ten symbols must appear under internal/ and a public pkg/ path; a failure means a declaration is missed or wrongly flagged.
+// Returns no value.
 func TestCommentRubricRuleRequireFunctionCommentsCoversEveryDeclaration(t *testing.T) {
 	source := `package helper
 

@@ -3,7 +3,7 @@
 **Status:** Accepted
 **Date:** 2026-05-31
 **Author(s):** Codex, human direction
-**Ticket/Context:** `.goat-flow/tasks/0.3.0/M34-cross-port-rubric-calibration.md`
+**Ticket/Context:** 0.3.0 M34, cross-port rubric calibration (local task file)
 
 ## Decision
 

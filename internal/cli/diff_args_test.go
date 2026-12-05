@@ -13,6 +13,7 @@ import (
 // TestNormalizeAnalyseDiffArgs covers the bare --diff optional-value rewrite and the filesystem fallback.
 //
 // A prefix-less token that names an existing file stays a positional scan path, while an unknown token is consumed as the base ref.
+// Returns no value.
 func TestNormalizeAnalyseDiffArgs(t *testing.T) {
 	// scanme.go must exist in the working directory so the existing-path row is kept as a scan path instead of read as a ref.
 	dir := t.TempDir()

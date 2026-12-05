@@ -69,6 +69,7 @@ func refuseMinSeverity(flags *flag.FlagSet, stderr io.Writer) bool {
 //
 // flags is the parsed flag set; only flags actually passed are visited, in lexical order, and each is looked up in supersededSpellings.
 // stderr receives one warning per match naming the old flag and its replacement; nothing is written when no superseded name was passed.
+// Returns no value.
 func warnSupersededSpellings(flags *flag.FlagSet, stderr io.Writer) {
 	flags.Visit(func(passed *flag.Flag) {
 		if replacement, superseded := supersededSpellings[passed.Name]; superseded {

@@ -42,6 +42,7 @@ func analyseJSONReport(t *testing.T, args ...string) map[string]any {
 
 // TestAnalyseHonoursSensitiveExclusionAndPublishesTheAudit verifies an accepted entry removes the finding from the report.
 // The suppressions array must count it in one audit row with no symbol, so the suppression is never silently invisible.
+// Returns no value.
 func TestAnalyseHonoursSensitiveExclusionAndPublishesTheAudit(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "fixture.go", sensitiveExclusionFixture())
@@ -82,6 +83,7 @@ func TestAnalyseHonoursSensitiveExclusionAndPublishesTheAudit(t *testing.T) {
 
 // TestAnalyseKeepsUnexcludedSensitiveFinding is the control: the enabled AWS rule reports the fixture when no sensitive exclusion is configured.
 // This shows TestAnalyseHonoursSensitiveExclusionAndPublishesTheAudit sees a real suppression, not a rule that never fired.
+// Returns no value.
 func TestAnalyseKeepsUnexcludedSensitiveFinding(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "fixture.go", sensitiveExclusionFixture())
@@ -104,6 +106,7 @@ func TestAnalyseKeepsUnexcludedSensitiveFinding(t *testing.T) {
 
 // TestAnalyseRejectsValueMatchingExclusion verifies a sensitiveExclusions entry that matches by value is a fatal configuration error.
 // Analyse must exit 2, publish a JSON report with no findings and one config diagnostic, and name the entry index and offending key on stderr.
+// Returns no value.
 func TestAnalyseRejectsValueMatchingExclusion(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "fixture.go", sensitiveExclusionFixture())
@@ -166,6 +169,7 @@ func suppressionAuditLine(t *testing.T, surface, output string) string {
 //
 // With one entry configured, summary prints the suppression count on a line byte-identical to the one analyse prints for the same tree.
 // FAMILY-CONTRACT.md section 13a, "Where the audit must appear", requires the line; the test checks it follows the first "Composite:" marker.
+// Returns no value.
 func TestSummaryTextReportsTheSameSuppressionAuditAsAnalyse(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "fixture.go", sensitiveExclusionFixture())

@@ -111,6 +111,7 @@ func cloneTemplateValueKinds(seed templateValueKinds) templateValueKinds {
 //
 // values is updated in place: each name in spec paired with a value expression is set to that expression's origin, or removed when unknown.
 // Blank names and names without a value are skipped; pkgs holds the local import names of text/template and html/template.
+// Returns no value.
 func updateTemplateValueSpecKinds(values templateValueKinds, spec *ast.ValueSpec, pkgs templateXSSPackages) {
 	for i, name := range spec.Names {
 		if name.Name == "_" || i >= len(spec.Values) {
@@ -122,6 +123,7 @@ func updateTemplateValueSpecKinds(values templateValueKinds, spec *ast.ValueSpec
 
 // setTemplateValueKind stores a known template origin or clears stale evidence.
 // values is modified in place: name maps to kind, or is deleted from values when kind is templateKindUnknown.
+// Returns no value.
 func setTemplateValueKind(values templateValueKinds, name string, kind templateKind) {
 	if kind == templateKindUnknown {
 		delete(values, name)

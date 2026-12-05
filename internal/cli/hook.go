@@ -40,6 +40,7 @@ type hookFlagValues struct {
 	// failOnDiagnostics makes non-fatal report diagnostics block with exit 1; fatal analysis diagnostics retain exit 2.
 	failOnDiagnostics bool
 	paths             []string
+	allPathsExcluded  bool
 }
 
 // runHook executes the agent-hook JSON contract with advisory finding exits.
@@ -76,7 +77,7 @@ func runHook(commandArguments []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	ruleRegistry, ignoredPathPatterns, hookConfig, err := configuredRegistry(hookFlags.configPath, hookFlags.noConfig, hookFlags.paths)
+	ruleRegistry, ignoredPathPatterns, hookConfig, err := configuredRegistry(hookFlags.configPath, hookFlags.noConfig, hookFlags.paths, stderr)
 	// Invalid project config is returned in-band so the agent can explain it.
 	if err != nil {
 		// A secondary JSON write failure leaves no usable hook contract for the user.
@@ -105,13 +106,13 @@ func runHook(commandArguments []string, stdout, stderr io.Writer) int {
 //
 // Returns the gate exit code, sends hook JSON to stdout, and writes command or comparison errors to stderr.
 func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr io.Writer) int {
-	projectRoot, err := projectRootFromTargets(hookFlags.paths)
+	projectRoot, err := projectRootForScan(hookFlags.paths, hookFlags.configPath, hookFlags.noConfig)
 	// An agent naming paths across filesystem roots gets one discovery diagnostic instead of an ambiguous report.
 	if err != nil {
 		return writeHookFatal("discovery", err, stdout, stderr)
 	}
 	scanFlags := hookFlags
-	scanFlags.paths = pathsRelativeToProject(projectRoot, hookFlags.paths)
+	scanFlags.paths = targetsForRoot(projectRoot, hookFlags.paths)
 	scanFlags.baselinePath = rootRelativePath(projectRoot, hookFlags.baselinePath)
 	analysisReport, err := analyzeHook(projectRoot, scanFlags, hookScan)
 	// Pipeline failures mean the user's requested project could not be analyzed.
@@ -119,6 +120,9 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	// Compare only eligible paths. If all explicit operands were ignored, an empty list must never trigger a whole-project Git scan.
+	scanFlags.paths = pathsRelativeToProject(projectRoot, hookFlags.paths, analysisReport.Paths.Skipped)
+	scanFlags.allPathsExcluded = len(hookFlags.paths) != 0 && len(scanFlags.paths) == 0
 	scanContext := context.Background()
 	gitBaseWarningWritten := false
 	changedLines, changedScopeEnabled, err := resolveHookChanged(scanContext, projectRoot, analysisReport.Paths.Scanned, scanFlags)
@@ -407,6 +411,7 @@ func isDegradableHookGitBaseError(diffMode string, hookError error) bool {
 
 // writeHookGitBaseWarning prints the git-base fallback warning to stderr at most once per hook run, leaving the stdout JSON untouched.
 // stderr receives one warning containing hookError, and warningWritten is set so later calls in the same run write nothing.
+// Returns no value.
 func writeHookGitBaseWarning(stderr io.Writer, hookError error, warningWritten *bool) {
 	// Multiple git operations may fail from the same missing base; explain it once.
 	if *warningWritten {

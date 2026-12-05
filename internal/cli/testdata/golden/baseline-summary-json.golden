@@ -236,7 +236,7 @@
           {
             "id": "docs.exported-symbol-comment",
             "title": "Exported symbol comment",
-            "description": "Flags exported top-level Go declarations (functions, methods on exported types, types, vars, consts) that have no doc comment.",
+            "description": "Flags undocumented exported declarations and methods of exported interfaces. A function or method comment must say more than its name, and generator markers alone do not document types or callables.",
             "pillar": "documentation",
             "severity": "advisory",
             "confidence": "high",
@@ -250,7 +250,7 @@
           {
             "id": "docs.missing-param-doc",
             "title": "Missing parameter doc",
-            "description": "Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not name each parameter; context, HTTP request and response, and testing handles are skipped.",
+            "description": "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit a parameter. Context, HTTP and testing handles are skipped.",
             "pillar": "documentation",
             "severity": "advisory",
             "confidence": "medium",
@@ -261,13 +261,13 @@
           {
             "id": "docs.missing-return-doc",
             "title": "Missing return doc",
-            "description": "Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not explain the returned values or, when an error is returned, when that happens; callables that return nothing are skipped.",
+            "description": "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit the returned value, no-value return, or error case.",
             "pillar": "documentation",
             "severity": "advisory",
             "confidence": "medium",
             "capability": "parser",
             "defaultEnabled": true,
-            "remediation": "Say in the doc comment what the callable returns and, when it returns an error, when that happens; plain prose is enough and no tag format is required."
+            "remediation": "Say what the callable returns, including when it returns no value. If it can return an error, say when."
           },
           {
             "id": "docs.package-comment",
@@ -296,6 +296,17 @@
             "remediation": "Add a short reason after the suppression, such as `-- false positive because ...` or `// tracked in ISSUE-123`."
           },
           {
+            "id": "docs.unexported-function-comment",
+            "title": "Unexported function comment",
+            "description": "Flags unexported Go functions and methods, including methods on unexported types, whose comments are missing, contain only generator markers, or just repeat the callable name.",
+            "pillar": "documentation",
+            "severity": "advisory",
+            "confidence": "high",
+            "capability": "parser",
+            "defaultEnabled": true,
+            "remediation": "Add a doc comment naming the function and explaining its purpose, inputs and return."
+          },
+          {
             "id": "maintainability.context-todo-production",
             "title": "Context TODO in production",
             "description": "Flags context.TODO calls in production files where cancellation ownership should be explicit.",
@@ -308,20 +319,6 @@
               "context"
             ],
             "remediation": "Accept a caller-provided context or use a documented bootstrap context where cancellation is intentionally unavailable."
-          },
-          {
-            "id": "maintainability.defer-in-loop",
-            "title": "Defer in loop",
-            "description": "Flags defer statements directly inside loops, where cleanup is delayed until the enclosing function returns.",
-            "pillar": "maintainability",
-            "severity": "advisory",
-            "confidence": "high",
-            "capability": "parser",
-            "defaultEnabled": true,
-            "tags": [
-              "lifecycle"
-            ],
-            "remediation": "Move the loop body into a helper function or close the resource explicitly before the next iteration."
           },
           {
             "id": "maintainability.ignored-error",

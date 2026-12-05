@@ -15,6 +15,7 @@ import (
 
 // TestDefinitionValidationRejectsBadIDs ensures Definition.Validate refuses malformed rule IDs.
 // A failure means Validate accepted the malformed rule ID bad_id.
+// Returns no value.
 func TestDefinitionValidationRejectsBadIDs(t *testing.T) {
 	definition := validDefinition("bad_id")
 	if err := definition.Validate(); err == nil {
@@ -24,6 +25,7 @@ func TestDefinitionValidationRejectsBadIDs(t *testing.T) {
 
 // TestDefinitionValidateDefaultsCapability confirms an empty Capability defaults to CapabilityParser.
 // A failure means Validate rejected the blank Capability or left it blank instead of filling in the parser default.
+// Returns no value.
 func TestDefinitionValidateDefaultsCapability(t *testing.T) {
 	definition := validDefinition("size.file-length")
 	definition.Capability = ""
@@ -38,6 +40,7 @@ func TestDefinitionValidateDefaultsCapability(t *testing.T) {
 
 // TestDefinitionValidateRejectsInvalidCapability ensures unknown capability values are rejected.
 // A failure means Validate accepted the made-up capability magic.
+// Returns no value.
 func TestDefinitionValidateRejectsInvalidCapability(t *testing.T) {
 	definition := validDefinition("size.file-length")
 	definition.Capability = Capability("magic")
@@ -49,6 +52,7 @@ func TestDefinitionValidateRejectsInvalidCapability(t *testing.T) {
 
 // TestDefinitionValidateRejectsIncompleteFalsePositiveShapes ensures catalogue
 // guidance always tells users both what can misfire and how to mitigate it.
+// Returns no value.
 func TestDefinitionValidateRejectsIncompleteFalsePositiveShapes(t *testing.T) {
 	testCases := []struct {
 		name       string
@@ -72,6 +76,7 @@ func TestDefinitionValidateRejectsIncompleteFalsePositiveShapes(t *testing.T) {
 }
 
 // TestRegistryRejectsDuplicateIDs verifies NewRegistry returns an error when two rules share an ID.
+// Returns no value.
 func TestRegistryRejectsDuplicateIDs(t *testing.T) {
 	ruleA := fakeUnitRule{id: "size.file-length"}
 	ruleB := fakeUnitRule{id: "size.file-length"}
@@ -82,6 +87,7 @@ func TestRegistryRejectsDuplicateIDs(t *testing.T) {
 
 // TestRegistrySortsAndDispatchesRuleShapes checks Registry sorts definitions and dispatches both unit and project rules.
 // It also checks that every finding leaves Analyze with a non-empty Fingerprint.
+// Returns no value.
 func TestRegistrySortsAndDispatchesRuleShapes(t *testing.T) {
 	unit := parser.Unit{File: source.File{Path: "b.go", Type: source.FileTypeGo}}
 	unitRule := fakeUnitRule{id: "size.file-length"}
@@ -109,6 +115,7 @@ func TestRegistrySortsAndDispatchesRuleShapes(t *testing.T) {
 
 // TestRegistryCachesDefinitionsForDispatch ensures Definition() is invoked only once per rule.
 // A failure means NewRegistry did not call Definition exactly once, or Analyze called it again instead of reusing the cached copy.
+// Returns no value.
 func TestRegistryCachesDefinitionsForDispatch(t *testing.T) {
 	calls := 0
 	registry, err := NewRegistry([]UnitRule{countedUnitRule{id: "size.file-length", calls: &calls}}, nil)
@@ -128,6 +135,7 @@ func TestRegistryCachesDefinitionsForDispatch(t *testing.T) {
 
 // TestRegistryDoesNotDispatchDisabledRules confirms rules with DefaultEnabled=false are skipped during Analyze.
 // A failure means Analyze, given a zero Context, still ran a rule that is off by default.
+// Returns no value.
 func TestRegistryDoesNotDispatchDisabledRules(t *testing.T) {
 	calls := 0
 	registry, err := NewRegistry([]UnitRule{disabledUnitRule{id: "size.parameter-count", calls: &calls}}, nil)
@@ -143,6 +151,7 @@ func TestRegistryDoesNotDispatchDisabledRules(t *testing.T) {
 }
 
 // TestDefaultsCapability asserts every built-in rule advertises CapabilityParser.
+// Returns no value.
 func TestDefaultsCapability(t *testing.T) {
 	defaults := Defaults()
 	definitions := defaults.Definitions()
@@ -160,6 +169,7 @@ func TestDefaultsCapability(t *testing.T) {
 // TestDefaultsPrecisionGuidance ensures every medium- or low-confidence rule tells catalogue users how to spot and mitigate its known context limit.
 //
 // The totals 78 and 43 are pinned, so adding or removing a rule, or moving one across the high-confidence line, fails until they are updated.
+// Returns no value.
 func TestDefaultsPrecisionGuidance(t *testing.T) {
 	defaults := Defaults()
 	definitions := defaults.Definitions()
@@ -190,6 +200,7 @@ func TestDefaultsPrecisionGuidance(t *testing.T) {
 
 // TestRegistryDefinitionsCapabilityInvariant verifies a freshly built Registry exposes parser-capability definitions.
 // The stub leaves Capability blank, so a failure means NewRegistry stopped filling in the CapabilityParser default.
+// Returns no value.
 func TestRegistryDefinitionsCapabilityInvariant(t *testing.T) {
 	registry, err := NewRegistry([]UnitRule{fakeUnitRule{id: "size.file-length"}}, nil)
 	if err != nil {

@@ -31,13 +31,13 @@ Generated Go files are skipped by default when their leading comments contain bo
 | [`dependency.go-mod-remote-replace`](#dependencygo-mod-remote-replace) | security | advisory | parser | - | go.mod replace directives that redirect a module to a different remote module. |
 | [`docs.comment-rubric`](#docscomment-rubric) | documentation | advisory | parser | `minPackageCommentLines: 1` | Path-scoped maintainer comments for package summaries and declarations. |
 | [`docs.config-field-comment`](#docsconfig-field-comment) | documentation | advisory | parser | - | Doc comments on exported struct fields, optionally scoped with `includePaths`. |
-| [`docs.exported-symbol-comment`](#docsexported-symbol-comment) | documentation | advisory | parser | - | Exported declarations missing a doc comment. |
+| [`docs.exported-symbol-comment`](#docsexported-symbol-comment) | documentation | advisory | parser | - | Missing doc comments on exported declarations and methods of exported interfaces. |
 | [`docs.missing-param-doc`](#docsmissing-param-doc) | documentation | advisory | parser | - | Documented callables whose doc comment does not name each parameter. |
-| [`docs.missing-return-doc`](#docsmissing-return-doc) | documentation | advisory | parser | - | Documented callables whose doc comment does not explain the returned values or when an error is returned. |
+| [`docs.missing-return-doc`](#docsmissing-return-doc) | documentation | advisory | parser | - | Documented callables whose comment leaves their return or error case unexplained. |
 | [`docs.package-comment`](#docspackage-comment) | documentation | advisory | parser | - | Packages with no package-level comment in any file. |
 | [`docs.suppression-without-rationale`](#docssuppression-without-rationale) | documentation | advisory | parser | - | `nolint` and `nosec` suppression comments that do not explain why the suppression is intentional. |
+| [`docs.unexported-function-comment`](#docsunexported-function-comment) | documentation | advisory | parser | - | Unexported functions and methods without a doc comment. |
 | [`maintainability.context-todo-production`](#maintainabilitycontext-todo-production) | maintainability | advisory | parser | - | `context.TODO()` calls in production files. |
-| [`maintainability.defer-in-loop`](#maintainabilitydefer-in-loop) | maintainability | advisory | parser | - | `defer` statements directly inside loops, where cleanup is delayed until the enclosing function returns. |
 | [`maintainability.ignored-error`](#maintainabilityignored-error) | maintainability | advisory | parser | - | Error-looking values assigned directly to the blank identifier. |
 | [`maintainability.log-fatal-library`](#maintainabilitylog-fatal-library) | maintainability | advisory | parser | - | `log.Fatal*` and `os.Exit` calls outside command entrypoints and tests. |
 | [`maintainability.loop-variable-address`](#maintainabilityloop-variable-address) | maintainability | advisory | parser | - | Storing, returning, or appending the address of a range variable copy. |
@@ -367,7 +367,7 @@ rules:
 - **Confidence:** high
 - **Capability:** parser
 
-Flags exported top-level Go declarations (functions, methods on exported types, types, vars, consts) that have no doc comment.
+Flags missing doc comments on exported functions, methods on exported receiver types, types, variables, and constants. It also checks each method declared directly in an exported interface, including methods with unexported names. Embedded interfaces are checked at their own declaration if eligible. A comment such as `// Add ...` only repeats the function name. A generator marker such as `// +kubebuilder:object:root=true` needs a separate line of prose to document a type or callable.
 
 For a function or method, the message also lists what the new comment should cover, built from the signature: each parameter by name, skipping blank and unnamed parameters and context, HTTP request and response, and testing handles; the returned value or values, only when a non-error result exists; and when an error is returned, only when a result has the type `error`. A function or method with none of these keeps the bare message.
 
@@ -385,9 +385,9 @@ Set `ignoreInternalPackages: false` when internal package exports should follow 
 - **Confidence:** medium
 - **Capability:** parser
 
-Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not name each parameter; context, HTTP request and response, and testing handles are skipped.
+Checks parameter descriptions on documented functions, receiver methods, methods declared in exported interfaces, and package-level variables holding a function literal.
 
-The rule reads the doc comment as plain prose: a parameter counts as named when its full name appears as a word in any letter case, or when every meaningful camelCase or snake_case token appears in singular or simple plural form (ignoring trailing `Val`, `Str`, `List`, `Slice`, or `Map` suffixes when preceded by a stem). No tag format is required. Only callables whose doc comment passes the `docs.comment-rubric` usefulness test are inspected; undocumented callables are left to `docs.exported-symbol-comment` and `docs.comment-rubric`. A package-level var holding a function literal is read through the var's own doc comment, and closures inside function bodies are out of scope. Blank and unnamed parameters are skipped, and so are parameters whose type expression is `context.Context`, `*http.Request`, `http.ResponseWriter`, or a `testing` handle (`*testing.T`, `*testing.B`, `*testing.F`, `*testing.M`, `testing.TB`, `*testing.PB`). One finding per callable names every missing parameter.
+The rule reads the doc comment as plain prose: a parameter counts as named when its full name appears as a word in any letter case, or when every meaningful camelCase or snake_case token appears in singular or simple plural form (ignoring trailing `Val`, `Str`, `List`, `Slice`, or `Map` suffixes when preceded by a stem). No tag format is required. The parameter check starts once a callable has useful prose. For a function or method with a missing or placeholder comment, the applicable exported or unexported comment rule gives one finding with the signature details to document. A package-level var holding a function literal is read through the var's own doc comment, and closures inside function bodies are out of scope. Blank and unnamed parameters are skipped, and so are parameters whose type expression is `context.Context`, `*http.Request`, `http.ResponseWriter`, or a `testing` handle (`*testing.T`, `*testing.B`, `*testing.F`, `*testing.M`, `testing.TB`, `*testing.PB`). One finding per callable names every missing parameter.
 
 **Remediation.** Name each listed parameter in the doc comment and say what it carries; plain prose is enough and no tag format is required.
 
@@ -401,11 +401,11 @@ The rule reads the doc comment as plain prose: a parameter counts as named when 
 - **Confidence:** medium
 - **Capability:** parser
 
-Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not explain the returned values or, when an error is returned, when that happens; callables that return nothing are skipped.
+Checks return and error descriptions on documented functions, receiver methods, methods declared in exported interfaces, and package-level function variables. For a signature without results, prose such as “Returns no value” satisfies the rule.
 
-The rule reads the doc comment as plain prose and requires no tag format. A non-error result counts as described when a sentence uses a return word (`return`, `returns`, `returned`, `returning`, `result`, `results`, `reports`, `yields`, `gives`) or an idiomatic third-person Go verb (`creates`, `builds`, `checks`, `parses`, `converts`, `transforms`, `fetches`, `merges`, `extracts`, `loads`) whose object is not an error, or when the comment names a named result. An `error` result counts as explained when the comment uses a failure word (`error`, `errors`, `err`, `fail`, `fails`, `failed`, `failing`, `failure`, `failures`) or names the named error result, so "returns an error when the file is missing" explains the error case but does not describe a returned value. The message asks for the returned value only when a non-error result exists and for the error case only when a result has the type `error`. It inspects the same documented functions, methods, and package-level function-literal vars as `docs.missing-param-doc`, and one finding per callable asks for what is missing.
+The rule reads the doc comment as plain prose and requires no tag format. A non-error result counts as described when a sentence uses a return word (`return`, `returns`, `returned`, `returning`, `result`, `results`, `reports`, `yields`, `gives`) or an idiomatic third-person Go verb (`creates`, `builds`, `checks`, `parses`, `converts`, `transforms`, `fetches`, `merges`, `extracts`, `loads`) whose object is not an error, or when the comment names a named result. An `error` result counts as explained when the comment uses a failure word (`error`, `errors`, `err`, `fail`, `fails`, `failed`, `failing`, `failure`, `failures`) or names the named error result, so "returns an error when the file is missing" explains the error case but does not describe a returned value. The rule inspects the same documented callables as `docs.missing-param-doc` and reports one finding per callable.
 
-**Remediation.** Say in the doc comment what the callable returns and, when it returns an error, when that happens; plain prose is enough and no tag format is required.
+**Remediation.** Say what the callable returns, including when it returns no value. If it can return an error, say when.
 
 **Known precision limit.** A doc comment can explain the result without a return word, such as a constructor summary or an interface-implementation note, so the prose is not recognised as describing it. Say what the callable returns in plain words, or keep this opt-in rule disabled for the reviewed path. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
@@ -417,7 +417,7 @@ The rule reads the doc comment as plain prose and requires no tag format. A non-
 - **Confidence:** high
 - **Capability:** parser
 
-Flags Go packages that have no package-level comment in any file. Package comments are the standard `godoc` entry point and are cheap to add. `_test.go`-only external test packages such as `package foo_test` are skipped because they normally document black-box tests, not a production package API.
+Flags Go packages that lack a package-level description. A directive such as `//nolint:revive` or a generator marker alone leaves the package undocumented. A separate line of prose in the same comment group counts. External test packages such as `package foo_test` that consist entirely of `_test.go` files are skipped.
 
 **Remediation.** Add a package comment that explains the package's responsibility, scope, and the public surface.
 
@@ -436,6 +436,16 @@ Flags `//nolint` and `#nosec` suppression comments that contain only the directi
 
 **Known precision limit.** A suppression separated from its explanation by a blank line, another directive or a declaration doc comment can be reported. Put the rationale directly above the directive in a standalone comment, or explain it inline. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
+### `docs.unexported-function-comment`
+
+- **Pillar:** documentation
+- **Default severity:** advisory
+- **Default-enabled:** yes
+- **Confidence:** high
+- **Capability:** parser
+
+Flags unexported functions and methods, including exported methods on unexported receiver types, whose comments are missing, contain only generator markers, or merely repeat the callable name. It checks internal packages and test files. Add a comment that explains the callable's purpose, inputs, and return. Use `rules.docs.unexported-function-comment.enabled: false` to disable this check.
+
 ### `maintainability.context-todo-production`
 
 - **Pillar:** maintainability
@@ -448,19 +458,6 @@ Flags `//nolint` and `#nosec` suppression comments that contain only the directi
 Flags `context.TODO()` calls in production files. Test files, `testdata`, and example paths are skipped. The rule reports static evidence only: it does not claim cancellation is broken, only that ownership is still expressed as a TODO placeholder in production code.
 
 **Remediation.** Accept a caller-provided context or use a documented bootstrap context where cancellation is intentionally unavailable.
-
-### `maintainability.defer-in-loop`
-
-- **Pillar:** maintainability
-- **Default severity:** advisory
-- **Default-enabled:** yes
-- **Confidence:** high
-- **Capability:** parser
-- **Tags:** `lifecycle`
-
-Flags `defer` statements directly inside `for` and `range` loop bodies. Deferred cleanup runs when the enclosing function returns, not at the end of the current iteration, so loop-scoped resources can stay open longer than intended. Defers inside function literals launched or called from the loop are treated as their own function scope and are not reported.
-
-**Remediation.** Move the loop body into a helper function, call cleanup explicitly at the end of the iteration, or use `t.Cleanup` in tests when test lifecycle semantics are intended.
 
 ### `maintainability.ignored-error`
 
@@ -1492,7 +1489,6 @@ A rule's confidence follows its measured precision: high at an error-adjusted sc
 | `docs.config-field-comment` | medium | unmeasured |
 | `docs.missing-param-doc` | medium | pass, held: an added rule has no re-review route yet |
 | `maintainability.context-todo-production` | high | unmeasured |
-| `maintainability.defer-in-loop` | high | insufficient |
 | `maintainability.ignored-error` | medium | unmeasured |
 | `maintainability.log-fatal-library` | high | unmeasured |
 | `maintainability.loop-variable-address` | medium | unmeasured |

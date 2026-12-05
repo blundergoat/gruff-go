@@ -25,6 +25,7 @@ func suppressionLines(t *testing.T, source string) []int {
 //
 // The source text is a whole Go file checked through suppressionLines, so source that fails to parse stops the test before any count is compared.
 // On a count mismatch the test stops via t.Fatalf, listing the reported lines.
+// Returns no value.
 func requireSuppressionCount(t *testing.T, source string, n int) {
 	t.Helper()
 	if got := suppressionLines(t, source); len(got) != n {
@@ -34,6 +35,7 @@ func requireSuppressionCount(t *testing.T, source string, n int) {
 
 // The cobra shape: a prose block above, the directive trailing the statement below.
 // A failure means a gosec suppression with a two-sentence rationale above it is reported again, the false positive this file pins.
+// Returns no value.
 func TestSuppressionAcceptsAProseBlockAboveTheDirective(t *testing.T) {
 	requireSuppressionCount(t, `package pkg
 
@@ -49,6 +51,7 @@ func find(matches []string) string {
 }
 
 // TestSuppressionStillReportsABareDirective expects one finding for the fixture's unexplained nolint directive.
+// Returns no value.
 func TestSuppressionStillReportsABareDirective(t *testing.T) {
 	requireSuppressionCount(t, `package pkg
 
@@ -61,6 +64,7 @@ func widget() int {
 
 // Ordinary prose in a declaration's doc group describes the declaration, not the suppression below it.
 // A failure means a function's doc comment would excuse the directive placed under it.
+// Returns no value.
 func TestSuppressionRejectsADeclarationDocGroup(t *testing.T) {
 	requireSuppressionCount(t, `package pkg
 
@@ -74,6 +78,7 @@ func Execute() int {
 
 // A detached comment is about something else, so a blank line breaks the block.
 // A failure means any comment above a blank line would excuse the directive below it.
+// Returns no value.
 func TestSuppressionRejectsADetachedComment(t *testing.T) {
 	requireSuppressionCount(t, `package pkg
 
@@ -88,6 +93,7 @@ func widget() int {
 
 // One suppression cannot excuse another, so a stack of directives is still reported.
 // Both must be reported; a failure means one directive is taken as the other's rationale.
+// Returns no value.
 func TestSuppressionRejectsAStackOfDirectives(t *testing.T) {
 	requireSuppressionCount(t, `package pkg
 
@@ -103,6 +109,7 @@ func widget() int {
 //
 // Measured in prometheus: the pathBuf array declaration carries a trailing comment about reducing allocations during recursion.
 // It sits directly above an errcheck suppression and says nothing about it.
+// Returns no value.
 func TestSuppressionRejectsACommentTrailingCode(t *testing.T) {
 	requireSuppressionCount(t, `package pkg
 
