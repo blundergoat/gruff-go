@@ -60,6 +60,7 @@ func runBaseline(args []string, stdout, stderr io.Writer) int {
 	}
 	// When both spellings carry a non-empty value, --migrate-baseline wins over --migrate.
 	return writeBaselineFromScan(baselineScanOptions{
+		configPath: *configPath, noConfig: *noConfig,
 		paths:               flags.Args(),
 		outPath:             *outPath,
 		migratePath:         firstNonEmpty(*migrateBaselinePath, *migratePath),
@@ -77,8 +78,10 @@ func runBaseline(args []string, stdout, stderr io.Writer) int {
 // Both entry points hand writeBaselineFromScan this one struct, so a baseline from either one is built by the same scan and write path.
 // For gruff-go baseline, paths and outPath come from the command line and the rest from flags and the loaded config.
 type baselineScanOptions struct {
-	paths   []string
-	outPath string
+	configPath string
+	noConfig   bool
+	paths      []string
+	outPath    string
 	// migratePath names a 0.5 baseline whose reviewed findings are carried into
 	// the v3 file at outPath; empty means generate from the scan alone.
 	migratePath string
@@ -108,7 +111,7 @@ func writeBaselineFromScan(opts baselineScanOptions, stdout, stderr io.Writer) i
 		SensitiveExclusions: opts.sensitiveExclusions,
 		DeepScanBudget:      opts.deepScanBudget,
 		IncludeIgnored:      opts.includeIgnored,
-	}, stderr)
+	}, opts.configPath, opts.noConfig, stderr)
 	if !ok {
 		return 2
 	}

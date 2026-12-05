@@ -7,6 +7,7 @@ package analysis
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/blundergoat/gruff-go/internal/baseline"
@@ -216,4 +217,51 @@ func runnerBaselineTestFinding(lineNumber int) finding.Finding {
 		Message:  "duplicate finding",
 		Location: &finding.Location{Line: lineNumber},
 	}.WithFingerprint()
+}
+
+// TestIncompleteSourceKeepsReviewedEntries checks that failed or bounded structural analysis preserves reviewed occurrences.
+// A suppression spelling warning still permits resolving a genuinely removed occurrence.
+// Returns no value.
+func TestIncompleteSourceKeepsReviewedEntries(t *testing.T) {
+	// Exercise the three outcomes a baseline reviewer can see after rescanning a previously reviewed file.
+	for _, tc := range []struct {
+		name           string
+		suffix         string
+		removed        bool
+		exit, resolved int
+	}{
+		{"go file with NUL", "\n// \x00" + strings.Repeat("x", 512), false, 2, 0},
+		{"valid over-budget Go file", "\n// " + strings.Repeat("x", 512), false, 0, 0},
+		{"unknown suppression with reviewed declaration removed", "\n// gruff: disable=docs.package-coment -- fixture typo\n", true, 0, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, registry, basePath := writeTwoFileBaselineProject(t)
+			source, err := os.ReadFile(filepath.Join(root, "b.go"))
+			// The fixture starts with a readable reviewed declaration so the later change determines the result.
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Only the warning case actually removes the declaration and should resolve its review.
+			if tc.removed {
+				source = []byte("package p\n")
+			}
+			writeFile(t, root, "b.go", string(source)+tc.suffix)
+			report, err := Analyze(Options{
+				Root: root, Registry: registry, BaselinePath: basePath, BaselineShow: true, FailOn: finding.FailThresholdNone,
+				DeepScanBudget: DeepScanBudget{Enabled: true, MaxBytes: 512, MaxLines: 50, Override: "test"},
+			})
+			// A failed scan must still return its report so the test can inspect the baseline counts.
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The typo must remain a nonfatal suppression warning or it would invalidate this comparison.
+			if tc.removed && (len(report.Diagnostics) != 1 || report.Diagnostics[0].DiagnosticType != "suppression-unknown-rule") {
+				t.Fatalf("expected the nonfatal suppression warning, got %v", report.Diagnostics)
+			}
+			// Check the exit code and resolved entries together so a clean exit cannot hide a lost review.
+			if report.Summary.ExitCode != tc.exit || report.Baseline.UnchangedFindings != 1 || report.Baseline.ResolvedFindings != tc.resolved || len(report.Baseline.Resolved) != tc.resolved {
+				t.Fatalf("exit %d, baseline %+v; want exit %d, one unchanged, %d resolved", report.Summary.ExitCode, report.Baseline, tc.exit, tc.resolved)
+			}
+		})
+	}
 }

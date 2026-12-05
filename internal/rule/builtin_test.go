@@ -209,6 +209,7 @@ func TestPackageCommentRuleRequiresProductionDocumentation(t *testing.T) {
 		wantFinding bool
 	}{
 		{name: "Copyright header", production: "// Copyright 2026 The authors.\n", wantFinding: true},
+		{name: "Apache license header", production: "// Licensed under the Apache License, Version 2.0.\n", wantFinding: true},
 		{name: "lint directive alone", production: "//nolint:revive\n", wantFinding: true},
 		{name: "lint directive without rule list", production: "//nolint:\n", wantFinding: true},
 		{name: "bare lint directive", production: "//nolint\n", wantFinding: true},
@@ -219,6 +220,8 @@ func TestPackageCommentRuleRequiresProductionDocumentation(t *testing.T) {
 		{name: "ordinary production comment", production: "// Shared command helpers.\n"},
 		{name: "header above separate docs", production: "// Copyright 2026 The authors.\n\n// Package pkg provides command helpers.\n"},
 		{name: "header joined to package docs", production: "// Copyright 2026 The authors.\n//\n// Package pkg provides command helpers.\n"},
+		{name: "block header joined to docs", production: "/* Copyright 2026 The authors.\n *\n * Package pkg provides command helpers.\n */\n"},
+		{name: "header joined to docs with a signed value", production: "// Copyright 2026 The authors.\n//\n// Package pkg handles values such as +Inf.\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -194,6 +194,12 @@ func TestCheckIgnoreDirectoryPatternFormsAgreeWithAnalyse(t *testing.T) {
 			// Walking the project root must exit 0 and record the skip on the ignored directory.
 			assertAnalyseConfigSkip(t, []string{"ignored/nested/bad.go"}, "ignored/nested/bad.go", pattern, 2)
 			assertAnalyseConfigSkip(t, []string{"."}, "ignored", pattern, 0)
+			t.Chdir(root + "/ignored")
+			var nested bytes.Buffer
+			// Starting inside an ignored directory must still identify the excluded file by its project-relative name.
+			if code := Main([]string{"check-ignore", "nested/bad.go"}, &nested, &checkErr); code != 0 || nested.String() != "ignored/nested/bad.go\n" {
+				t.Fatalf("nested check-ignore exit %d, output %q, stderr %s", code, nested.String(), checkErr.String())
+			}
 		})
 	}
 }

@@ -40,6 +40,7 @@ type hookFlagValues struct {
 	// failOnDiagnostics makes non-fatal report diagnostics block with exit 1; fatal analysis diagnostics retain exit 2.
 	failOnDiagnostics bool
 	paths             []string
+	allPathsExcluded  bool
 }
 
 // runHook executes the agent-hook JSON contract with advisory finding exits.
@@ -105,7 +106,7 @@ func runHook(commandArguments []string, stdout, stderr io.Writer) int {
 //
 // Returns the gate exit code, sends hook JSON to stdout, and writes command or comparison errors to stderr.
 func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr io.Writer) int {
-	projectRoot, err := projectRootFromTargets(hookFlags.paths)
+	projectRoot, err := projectRootForScan(hookFlags.paths, hookFlags.configPath, hookFlags.noConfig)
 	// An agent naming paths across filesystem roots gets one discovery diagnostic instead of an ambiguous report.
 	if err != nil {
 		return writeHookFatal("discovery", err, stdout, stderr)
@@ -119,8 +120,9 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	// Later steps need project-relative operands with links resolved, so changed-region and git-base lookups find the same files.
-	scanFlags.paths = pathsRelativeToProject(projectRoot, hookFlags.paths)
+	// Compare only eligible paths. If all explicit operands were ignored, an empty list must never trigger a whole-project Git scan.
+	scanFlags.paths = pathsRelativeToProject(projectRoot, hookFlags.paths, analysisReport.Paths.Skipped)
+	scanFlags.allPathsExcluded = len(hookFlags.paths) != 0 && len(scanFlags.paths) == 0
 	scanContext := context.Background()
 	gitBaseWarningWritten := false
 	changedLines, changedScopeEnabled, err := resolveHookChanged(scanContext, projectRoot, analysisReport.Paths.Scanned, scanFlags)

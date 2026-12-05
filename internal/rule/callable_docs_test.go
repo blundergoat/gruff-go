@@ -338,6 +338,11 @@ func Reset() {}
 // store saves the value for later.
 // It returns no value.
 func store(value int) {}
+// Clear empties the cache. No value is returned.
+func Clear() {}
+// Value handles overflow.
+// +Inf is returned on positive overflow.
+func Value() float64 { return 0 }
 `)
 	assertReturnDocMessages(t, findings, []string{
 		`doc comment on function "Reset" does not say that it returns no value`,

@@ -512,3 +512,62 @@ func TestJSONReportSurvivesATargetAndABaselineOutsideTheLaunchDirectory(t *testi
 		t.Fatalf("baseline.path = %v, want it left out for a baseline outside the project", withBaseline.Baseline["path"])
 	}
 }
+
+// TestLaunchIgnoresApplyBeforeChangingProject checks excluded lexical operands and an allowed independent project.
+// Returns no value.
+func TestLaunchIgnoresApplyBeforeChangingProject(t *testing.T) {
+	root := t.TempDir()
+	launch := filepath.Join(root, "launch")
+	target := filepath.Join(root, "external")
+	writeFile(t, launch, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore: [hidden/**, alias/**]\n")
+	// Give the ignored, allowed and external targets their own module markers so each could otherwise become the scan root.
+	for _, project := range []string{target, filepath.Join(launch, "hidden"), filepath.Join(launch, "allowed")} {
+		writeFile(t, project, "go.mod", "module example.test/nested\n")
+		writeFile(t, project, "app.go", "package app\n")
+	}
+	// The alias case requires a filesystem that lets the test create a symbolic link.
+	if err := os.Symlink(target, filepath.Join(launch, "alias")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	t.Chdir(launch)
+	// Naming an excluded directory or a file inside it must produce the same skip verdict.
+	for _, path := range []string{"alias", "alias/app.go", "hidden", "hidden/app.go"} {
+		t.Run(path, func(t *testing.T) {
+			// The launch project owns the exclusion whether the CLI discovers its config or the user supplies it.
+			for _, config := range [][]string{nil, {"--config", ".gruff-go.yaml"}} {
+				args := append([]string{"hook", "--format", "json", path}, config...)
+				code, stdout, stderr := captureCLIResult(args)
+				// A config skip reports its source and emits no finding for the excluded operand.
+				if code != 0 || !strings.Contains(string(stdout), `"source": "config"`) || strings.Contains(string(stdout), `"ruleId"`) {
+					t.Errorf("%v: exit %d stdout=%s stderr=%s", args, code, stdout, stderr)
+				}
+			}
+		})
+	}
+	code, stdout, stderr := captureCLIResult([]string{"hook", "--format", "json", "allowed"})
+	// The allowed nested module still produces findings under its own relative path.
+	if code != 0 || !strings.Contains(string(stdout), `"file": "app.go"`) {
+		t.Fatalf("allowed nested project: exit %d, stdout=%s, stderr=%s", code, stdout, stderr)
+	}
+}
+
+// TestHookBaseRetainsIgnoredAlias verifies that a broken tracked base behind an excluded link stays out of Git analysis.
+// Returns no value.
+func TestHookBaseRetainsIgnoredAlias(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore: [alias.go]\n")
+	writeFile(t, root, "target.go", "package (\n")
+	hookRunGit(t, root, "init", "-q")
+	hookRunGit(t, root, "add", ".")
+	hookRunGit(t, root, "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", "commit", "-qm", "base")
+	// An unsupported symlink would leave the test without the ignored path it intends to exercise.
+	if err := os.Symlink("target.go", filepath.Join(root, "alias.go")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	code, stdout, stderr := captureCLIResult([]string{"hook", "--format", "json", "--diff", "HEAD", "alias.go"})
+	// The broken file behind the alias must remain excluded even when the hook also checks HEAD.
+	if code != 0 || !strings.Contains(string(stdout), `"source": "config"`) {
+		t.Fatalf("ignored alias: exit %d stdout=%s stderr=%s", code, stdout, stderr)
+	}
+}

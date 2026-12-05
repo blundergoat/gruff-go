@@ -328,18 +328,20 @@ func diagnosticsFromParser(parseDiagnostics []parser.Diagnostic) []Diagnostic {
 // An empty BaselinePath returns findings and diagnostics unchanged with a zero BaselineSummary.
 //
 // BaselineShow, set by --baseline-show, fills the unchanged and resolved detail arrays; the counts are emitted regardless.
-// wholeProject is true when the run scanned the whole project; only then is a reviewed finding the run no longer has reported resolved.
+// wholeProject marks a full scan request. Missing reviewed findings count as resolved only if its structural checks also completed.
 //
 // It returns the findings the baseline kept, each stamped with its status, the summary, and diagnostics plus one warning per collision.
 // A baseline that fails to load or apply adds an error Diagnostic and returns findings unsuppressed, with Applied left false.
 func applyBaseline(root string, findings []finding.Finding, diagnostics []Diagnostic, opts Options, wholeProject bool) ([]finding.Finding, BaselineSummary, []Diagnostic) {
 	baselinePath := opts.BaselinePath
 	baselineSummary := BaselineSummary{}
+	// Without a baseline, the report shows every finding and has no reviewed counts.
 	if baselinePath == "" {
 		return findings, baselineSummary, diagnostics
 	}
 	displayPath := filepath.ToSlash(baselinePath)
 	loadPath := baselinePath
+	// Resolve a relative baseline against the selected project, including when the command started elsewhere.
 	if !filepath.IsAbs(loadPath) {
 		loadPath = filepath.Join(root, loadPath)
 	}
@@ -363,8 +365,9 @@ func applyBaseline(root string, findings []finding.Finding, diagnostics []Diagno
 	// It is set only after Load and Apply succeed, so a missing or invalid baseline never labels every result baselineState "new".
 	// That failure already shows as an error diagnostic instead.
 	apply := baseline.Apply
-	// A partial scan never read the rest of the project, so a reviewed finding missing from it proves nothing and none is reported resolved.
-	if !wholeProject {
+	structuralScanLimited := slices.ContainsFunc(diagnostics, func(d Diagnostic) bool { return d.DiagnosticType == parser.BoundedDeepScanDiagnosticType })
+	// A path filter, scan budget, or fatal diagnostic can hide a reviewed finding. Keep it in the baseline until a complete scan can resolve it.
+	if !wholeProject || structuralScanLimited || ResolveExitCode(diagnostics, nil, finding.FailThresholdNone) == 2 {
 		apply = baseline.ApplyToPartialScan
 	}
 	result, err := apply(findings, file)

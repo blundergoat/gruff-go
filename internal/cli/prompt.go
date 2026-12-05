@@ -67,7 +67,7 @@ func extractNoInteraction(commandArguments []string) ([]string, bool) {
 // Any error comes with zero values: an unreadable launch directory, a failed maybeBootstrapConfigInRoot, or a config or rule-option load failure.
 func configuredRegistryInteractive(configPath string, noConfig, interactive bool, promptWriter io.Writer, targets []string) (rule.Registry, []string, cfgpkg.Config, error) {
 	if interactive {
-		root, err := configDiscoveryRoot(configPath, targets)
+		root, err := configDiscoveryRoot(configPath, noConfig, targets)
 		if err != nil {
 			return rule.Registry{}, nil, cfgpkg.Config{}, err
 		}

@@ -18,8 +18,12 @@
 
 ### Fixed
 
+- Explicitly excluded nested projects and symlink operands retain the launch project's path exclusion. The hook also omits excluded operands from its Git comparison.
+- A failed whole-project scan now reports zero resolved or stale baseline findings, preserving reviews for files the scanner could not read.
+
+- The comment checks distinguish generated markers from prose about signed values and recognize passive descriptions of functions that return no value. `check-ignore` reads policy from the selected project for external operands.
 - Go source containing a NUL byte exits 2 with a `parse` diagnostic even when the file exceeds the structural scan budget.
-- Config errors name the removed preview keys they found and show how to migrate a 0.5 config to a new YAML file. An unknown rule ID points to `gruff-go list-rules`, and an invalid `minimumSeverity` lists the three valid severities.
+- Config errors name the removed preview keys they found and show how to migrate a 0.5 config to a new YAML file. An unknown rule ID in a selection points to `gruff-go list-rules --no-config`, and an invalid `minimumSeverity` lists the three valid severities.
 - **A partial scan no longer reports unscanned baseline entries as resolved** - A scan of one file or folder used to count every reviewed finding in the files it did not read as resolved, so pruning the baseline after that scan dropped reviews that still applied. Only a whole-project scan, with no path or a path that resolves to the project root, now counts resolved findings; a scan such as `analyse src` reports 0 resolved.
 - **`.gitignore` patterns with `[!...]`** - A negated bracket such as `[!a].go` now ignores the same files Git does; gruff-go used to scan the files Git ignores and skip the one Git keeps.
 - Scans follow symbolic links in the working directory and explicitly named targets. Ignore classes with a leading `]` or `-` and wildcards over non-ASCII filenames now match by byte, as Git does. `docs.package-comment` reports packages documented only by licence headers or test files; a package built only from test files may keep its comment in a test file, and a `Package` paragraph below a licence header in the same comment counts.

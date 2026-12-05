@@ -469,10 +469,15 @@ type Widget struct{}
 type Record struct{}
 // +optional
 func Read() {}
+/*
+ * +optional
+ */
+type Annotated struct{}
 `)
 	assertExportedFuncMessages(t, got, map[string]string{
-		"Widget": `exported type "Widget" has no doc comment`,
-		"Read":   `exported function "Read" has no doc comment`,
+		"Widget":    `exported type "Widget" has no doc comment`,
+		"Annotated": `exported type "Annotated" has no doc comment`,
+		"Read":      `exported function "Read" has no doc comment`,
 	})
 }
 

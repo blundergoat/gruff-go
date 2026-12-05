@@ -113,6 +113,9 @@ func resolveHookChanged(scanContext context.Context, projectRoot string, scanned
 	case hookFlags.diffMode == "-":
 		changedLines, err := diff.ParseStdin(hookFlags.diffPatch)
 		return changedLines, err == nil, err
+	case hookFlags.diffMode != "" && hookFlags.allPathsExcluded:
+		// With no eligible operands, the base check below still validates the requested revision.
+		return diff.ChangedLines{}, true, nil
 	case hookFlags.diffMode != "":
 		changedLines, err := diff.FromMode(scanContext, projectRoot, hookFlags.diffMode, hookFlags.paths)
 		return changedLines, err == nil, err
@@ -155,6 +158,14 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 	if !hasBaseRevision {
 		return hookFindingBaseline{}, nil
 	}
+	// When every requested path is excluded, the hook needs only to verify that the Git revision exists.
+	if hookFlags.allPathsExcluded {
+		// An unknown revision still produces a diagnostic even when there is nothing to compare.
+		if _, err := gitTreeHasPath(scanContext, projectRoot, baseRevision, "."); err != nil {
+			return hookFindingBaseline{}, err
+		}
+		return hookFindingBaselineFromFindings(nil)
+	}
 	baseProjectRoot, cleanupBaseProject, err := exportGitTree(scanContext, projectRoot, baseRevision, hookFlags.paths)
 	// An unavailable base tree cannot provide reliable prior findings.
 	if err != nil {
@@ -190,21 +201,36 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 }
 
 // pathsRelativeToProject keeps the hook operands usable in both root and its exported Git base.
+//
+// skipped lists live exclusions. An ignored symlink and its target must stay out of the comparison.
 // It returns paths outside root as absolute names so discovery can report the original input.
-func pathsRelativeToProject(root string, paths []string) []string {
-	resolved := targetsForRoot(root, paths)
-	relative := make([]string, len(resolved))
-	// Express files inside the project relative to its root so the same hook inputs work in the exported comparison tree.
-	for index, path := range resolved {
-		// A symbolic link in the operand may exist only in the working tree, so use the path it points to when matching the exported tree.
+func pathsRelativeToProject(root string, paths []string, skipped []analysis.SkippedPath) []string {
+	excluded := make(map[string]bool)
+	// Carry the scan’s explicit config exclusions into the Git comparison.
+	for _, entry := range skipped {
+		// Git and default ignores follow their own rules during discovery.
+		if entry.Source == source.OriginConfig {
+			excluded[entry.Path] = true
+		}
+	}
+	var relative []string
+	// Translate each requested path for use in the exported revision.
+	for _, path := range targetsForRoot(root, paths) {
+		// An ignored alias must stay excluded even when the file it points to would be eligible.
+		if excluded[checkIgnoreRel(root, path)] {
+			continue
+		}
 		path = source.ResolveTarget(root, path)
-		relative[index] = path
-		// Keep paths outside the chosen project absolute so discovery can explain the original request.
+		// A file inside the project has a matching name in the exported tree. External paths keep their absolute name.
 		if filepath.IsAbs(path) && isSameOrDescendant(path, root) {
-			// A relative path inside the project selects the same file in the current tree and the exported base.
+			// Use the relative name when both trees can address the same file.
 			if inside, err := filepath.Rel(root, path); err == nil {
-				relative[index] = inside
+				path = inside
 			}
+		}
+		// An allowed alias can also point at a file the project explicitly excludes.
+		if !excluded[filepath.ToSlash(filepath.Clean(path))] {
+			relative = append(relative, path)
 		}
 	}
 	return relative

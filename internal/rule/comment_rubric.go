@@ -438,20 +438,30 @@ func hasUsefulComment(group *ast.CommentGroup) bool {
 // Markers such as +kubebuilder:object:root=true describe generator input. A separate prose line still documents the declaration.
 func declarationProse(group *ast.CommentGroup) string {
 	text := group.Text()
+	// Ordinary prose can be used directly as evidence that a declaration is documented.
 	if !strings.Contains(text, "+") && !strings.Contains(text, "nolint") {
 		return text
 	}
 	var prose strings.Builder
+	// Read markers one line at a time so a directive can sit alongside useful documentation.
 	for line := range strings.SplitAfterSeq(text, "\n") {
-		trimmed := strings.TrimSpace(line)
-		// CommentGroup.Text omits named lint directives but retains the two forms without a rule list.
+		trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "*"))
+		// Preserve the paragraph break between a license header and the package description below it.
+		if trimmed == "" {
+			prose.WriteByte('\n')
+			continue
+		}
+		// A bare lint directive suppresses a check without documenting the declaration.
 		if trimmed == "nolint" || trimmed == "nolint:" {
 			continue
 		}
+		// A leading plus can introduce a generator marker or describe a signed value such as +Inf.
 		if marker, ok := strings.CutPrefix(trimmed, "+"); ok {
-			if end := strings.IndexAny(marker, ":= \t"); end >= 0 {
+			// Generator options after a colon or equals sign belong to the marker.
+			if end := strings.IndexAny(marker, ":="); end >= 0 {
 				marker = marker[:end]
 			}
+			// Ignore a marker name on its own. Keep a sentence such as “+Inf is returned on positive overflow.”
 			if token.IsIdentifier(marker) {
 				continue
 			}

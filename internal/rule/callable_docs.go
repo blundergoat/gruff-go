@@ -470,6 +470,7 @@ func describesNoReturnValue(doc *ast.CommentGroup) bool {
 	for _, phrase := range []string{
 		"returns no value", "returns no values", "returns no result", "returns no results", "returns nothing",
 		"does not return a value", "does not return anything", "no return value", "never returns",
+		"no value is returned", "no values are returned", "no result is returned", "no results are returned",
 	} {
 		if strings.Contains(prose, " "+phrase+" ") {
 			return true

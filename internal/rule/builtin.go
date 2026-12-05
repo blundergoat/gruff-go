@@ -531,13 +531,18 @@ func isPackageComment(doc *ast.CommentGroup) bool {
 	if text == "" {
 		return false
 	}
-	for paragraph := range strings.SplitSeq(text, "\n\n") {
-		if strings.HasPrefix(strings.TrimLeft(paragraph, "* \t\n"), "Package ") {
+	paragraphStart := true
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimLeft(line, "* \t")
+		// A blank line in a block comment can contain a decorative asterisk between the license and the package summary.
+		if paragraphStart && strings.HasPrefix(line, "Package ") {
 			return true
 		}
+		paragraphStart = line == ""
 	}
-	// A licence header alone leaves the package undocumented, whether it opens with Copyright or carries an SPDX line.
-	if strings.HasPrefix(strings.TrimLeft(text, "* \t\n"), "Copyright") {
+	opening := strings.TrimLeft(text, "* \t\n")
+	// Legal boilerplate alone leaves the package undocumented, including a standard Apache licence header.
+	if strings.HasPrefix(opening, "Copyright") || strings.HasPrefix(opening, "Licensed under ") {
 		return false
 	}
 	for line := range strings.SplitSeq(text, "\n") {

@@ -47,8 +47,9 @@ func validateRuleIDs(label string, ids []string, definitions map[string]rule.Def
 		if IsRetiredDeferInLoopRuleID(id) {
 			continue
 		}
+		// With a broken selection, --no-config still lets the user list the available rule IDs.
 		if _, ok := canonicalRuleID(id, definitions); !ok {
-			return fmt.Errorf("unknown %s rule %q. Check the ID with `gruff-go list-rules`. "+
+			return fmt.Errorf("unknown %s rule %q. Check the ID with `gruff-go list-rules --no-config`. "+
 				"Remove a retired ID or choose an active replacement if removing it would empty an intentional selection", label, id)
 		}
 	}
