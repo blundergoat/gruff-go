@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/blundergoat/gruff-go/internal/analysis"
 )
 
 // TestCommandsRejectUnusedPositionalArguments verifies surplus operands cause exit 2 with an explanation on stderr and no stdout.
@@ -167,6 +169,45 @@ func TestJSONReportSurvivesADiagnosticAboutAFileOutsideTheProject(t *testing.T) 
 	}
 	if report.Diagnostics[0].File != nil {
 		t.Fatalf("diagnostic file = %q, want it left out for a file outside the project", *report.Diagnostics[0].File)
+	}
+}
+
+// TestLaunchKeepsReviewedFindings applies a baseline to the same source from its parent project and its own directory.
+// Returns no value.
+func TestLaunchKeepsReviewedFindings(t *testing.T) {
+	parent := t.TempDir()
+	project := filepath.Join(parent, "sample")
+	writeFile(t, project, "go.mod", "module example.com/sample\n\ngo 1.23\n")
+	writeFile(t, project, "pkg/main.go", "package sample\n\nfunc Example() int { return 1 }\n")
+	if err := os.Mkdir(filepath.Join(project, "pkg", ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(project)
+	flags := []string{"analyse", "--format", "json", "--fail-on", "none"}
+	if code, _, stderr := captureCLIResult(append(flags, "--generate-baseline", "reviewed.json", "pkg/main.go")); code != 0 {
+		t.Fatalf("generate: exit %d, stderr=%s", code, stderr)
+	}
+	writeFile(t, project, "other/other.go", "package other\n\nfunc Unreviewed() {}\n")
+	applyFlags := append(flags, "--baseline")
+	for directory, operands := range map[string][]string{
+		parent:                        {"sample/reviewed.json", "sample/pkg/main.go"},
+		filepath.Join(project, "pkg"): {"../reviewed.json"},
+	} {
+		t.Chdir(directory)
+		code, stdout, stderr := captureCLIResult(append(applyFlags, operands...))
+		if code != 0 {
+			t.Fatalf("apply: exit %d, stderr=%s", code, stderr)
+		}
+		var report struct {
+			Baseline analysis.BaselineSummary `json:"baseline"`
+		}
+		if err := json.Unmarshal(stdout, &report); err != nil {
+			t.Fatal(err)
+		}
+		if report.Baseline.Path != "reviewed.json" || report.Baseline.Entries == 0 ||
+			report.Baseline.UnchangedFindings != report.Baseline.Entries || report.Baseline.NewFindings != 0 {
+			t.Fatalf("baseline from %s: %+v", directory, report.Baseline)
+		}
 	}
 }
 
