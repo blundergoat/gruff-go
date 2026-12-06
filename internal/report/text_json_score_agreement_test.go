@@ -1,4 +1,4 @@
-// Package report's M06 agreement test pins one property the ratified contract makes load-bearing.
+// Package report's agreement test pins one property the ratified contract makes load-bearing.
 //
 // The composite a person reads in the terminal and the one a script reads from the envelope come from one calculation and must never disagree.
 // A renderer that formats the score itself, instead of printing the scorer's value, can drift from the machine view without any test noticing.

@@ -168,7 +168,7 @@ func TestCalculateCompositeKeepsClearedPillarInMean(t *testing.T) {
 }
 
 // TestCalculateCompositeCarriesTwoDecimals checks the calculated composite is the two-decimal mean of the pillar scores.
-// Before M06 the composite was an integer that truncated a user's fractional score toward zero.
+// The legacy composite was an integer that truncated a user's fractional score toward zero.
 // Returns no value.
 func TestCalculateCompositeCarriesTwoDecimals(t *testing.T) {
 	registeredPillars := registeredRuleBackedPillars(t)
@@ -293,7 +293,7 @@ func TestCalculatePillarDetailsSortedAndCounted(t *testing.T) {
 	if security.Findings != 2 || security.Error != 2 {
 		t.Fatalf("security counts = %#v", security)
 	}
-	// Security weight = 2*error(12) = 24; the error weight dropped 2.5x at the M06 break.
+	// Security weight = 2*error(12) = 24; the error weight dropped 2.5x at the scoring change.
 	if security.Penalty != 24 {
 		t.Errorf("security penalty = %v, want 24 (ratified: 2*12 error)", security.Penalty)
 	}

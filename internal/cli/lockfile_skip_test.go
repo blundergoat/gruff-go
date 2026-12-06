@@ -4,7 +4,7 @@
 // Sensitive-data and security findings there are removed by path and counted as suppression rows in the analysis JSON report.
 //
 // gruff-go retired the entropy rule and with it the lockfile skip that existed only for that rule.
-// See precision-floor M19 and FAMILY-CONTRACT.md section 13a.
+// See FAMILY-CONTRACT.md section 13a.
 package cli
 
 import (
@@ -47,7 +47,7 @@ func TestTestPathSensitiveFindingsAreSkippedAndCounted(t *testing.T) {
 	writeFile(t, root, "examples/demo.json", body)
 	writeFile(t, root, "src/config.json", body)
 	writeFile(t, root, "src/latest.json", body)
-	// The AWS rule is off by default since precision-floor M19, so the fixture enables it.
+	// The AWS rule is off by default after precision calibration, so the fixture enables it.
 	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\nrules:\n  sensitive-data.aws-access-key:\n    enabled: true\n")
 	t.Chdir(root)
 

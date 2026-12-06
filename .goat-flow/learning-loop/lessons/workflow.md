@@ -1,6 +1,6 @@
 ---
 category: workflow
-last_reviewed: 2026-10-15
+last_reviewed: 2026-12-06
 ---
 
 # Workflow Lessons
@@ -75,6 +75,10 @@ CodeRabbit flagged two of the seven stale strings; codex and CodeRabbit missed t
 **Do differently:** After an enum-like rename (severity, pillar, capability, status, log level), grep for `want <oldname>` and old-vocabulary string literals across the whole tree, not just the package that defines the enum. Concretely: `rg -nE '"(want |"|, |= ")(<old1>|<old2>|...)"\b'` flushes out format strings and test input literals in one pass. Plain `grep` for the assertion predicate (`SeverityMedium`) won't catch these because the predicate was already migrated; you have to grep for the *human-readable* name in string form. Treat this as a mandatory step in the verify phase of any enum rename.
 
 ## Lesson: Never name source files after milestone/sprint IDs - file names survive every prose grep
+
+**Recurrence 2026-12-06:** Two Go tests for the family scoring contract used a plan number as their filename prefix. The report test checks agreement between the text and JSON composite. Its source is `internal/report/text_json_score_agreement_test.go` (search: `TestTextAndMachineViewsAgreeOnTheComposite`).
+
+Check tracked and untracked filenames as well as their consumers. Use `git ls-files --error-unmatch` and `git check-ignore -v` on fixture dependencies before claiming a clean checkout can run the test.
 
 **Created:** 2026-05-24
 

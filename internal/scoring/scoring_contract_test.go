@@ -1,4 +1,4 @@
-// Package scoring's M06 contract tests pin the seven behaviours the ratified family scoring
+// Package scoring's contract tests pin the seven behaviours the ratified family scoring
 // contract fixes, so a gruff-go-only change cannot regress one of them silently.
 //
 // The cross-port suite (`family-check --suite scoring`) proves the same properties for all five

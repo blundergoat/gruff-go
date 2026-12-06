@@ -426,7 +426,7 @@ def candidate_sort_key(item: dict[str, Any]) -> tuple[Any, ...]:
 
 
 def stratified_sample(items: list[dict[str, Any]], limit: int = 30) -> list[dict[str, Any]]:
-    """Apply the M03 quota and lexicographic round-robin redistribution algorithm."""
+    """Apply the per-group quota and lexicographic round-robin redistribution algorithm."""
     by_repo: dict[str, list[dict[str, Any]]] = {}
     for item in items:
         by_repo.setdefault(item["repository"], []).append(item)

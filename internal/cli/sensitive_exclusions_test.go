@@ -87,7 +87,7 @@ func TestAnalyseHonoursSensitiveExclusionAndPublishesTheAudit(t *testing.T) {
 func TestAnalyseKeepsUnexcludedSensitiveFinding(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "fixture.go", sensitiveExclusionFixture())
-	// The AWS rule is off by default since precision-floor M19, so the fixture enables it.
+	// The AWS rule is off by default after precision calibration, so the fixture enables it.
 	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\nrules:\n  sensitive-data.aws-access-key:\n    enabled: true\n")
 	t.Chdir(root)
 

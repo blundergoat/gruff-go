@@ -391,7 +391,7 @@ func measuredFuncDecls(file *ast.File) []*ast.FuncDecl {
 // The unit is the scanned file; a test file, or a unit without AST or FileSet, yields nil.
 // Otherwise the result holds one finding per function or package-level var function literal over the threshold, empty when none is.
 func (r CyclomaticComplexityRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
-	// A test's branches are its assertion sequence, which M14's measurement found not worth splitting.
+	// A test's branches are its assertion sequence, which corpus measurement found not worth splitting.
 	if unit.AST == nil || unit.FileSet == nil || isGoTestFile(unit.File.Path) {
 		return nil
 	}

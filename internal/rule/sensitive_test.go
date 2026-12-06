@@ -464,7 +464,7 @@ func TestSensitiveDetectorsAreDefaultEnabled(t *testing.T) {
 		GitLabTokenRule{}.Definition(),
 		GCPServiceAccountRule{}.Definition(),
 	} {
-		// Five provider rules are off by default since precision-floor M19 (ADR-021); the rest stay on.
+		// Five provider rules are off by default after precision calibration (ADR-021); the rest stay on.
 		wantEnabled := !map[string]bool{
 			"sensitive-data.aws-access-key":      true,
 			"sensitive-data.connection-string":   true,

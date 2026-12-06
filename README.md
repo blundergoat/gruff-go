@@ -51,7 +51,6 @@ Install as a project-pinned dev tool:
 
 ```bash
 go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.6.0
-go tool gruff-go init
 go tool gruff-go summary .
 ```
 
@@ -68,11 +67,9 @@ Linux, macOS, and Windows archives are attached to each [GitHub Release](https:/
 
 ## Quick Start
 
-```bash
-# Create the project config.
-go tool gruff-go init
+Run the first scan from your project root. Gruff uses its built-in defaults when the project has no configuration.
 
-# Review the current finding mix.
+```bash
 go tool gruff-go summary .
 
 # Inspect the current module.
@@ -159,6 +156,13 @@ go tool gruff-go analyse --format sarif --fail-on error . > gruff-go.sarif
 For incremental rollout, generate a baseline first and commit it after review; `analyse` applies a root `gruff-baseline.json` automatically. See [`docs/ci-integration.md`](https://github.com/blundergoat/gruff-go/blob/main/docs/ci-integration.md) for GitHub Actions and GitLab examples.
 
 ## Configuration
+
+To share thresholds or ignore generated files, optionally create `.gruff-go.yaml` in the project root.
+
+```bash
+go tool gruff-go init
+go tool gruff-go summary .
+```
 
 `gruff-go` auto-loads `.gruff-go.yaml` from the project root unless `--config <path>` or `--no-config` is supplied. Config validation fails closed on unknown keys, unknown rule IDs, unknown pillars, and invalid thresholds.
 

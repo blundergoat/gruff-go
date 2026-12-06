@@ -146,7 +146,7 @@ This is intentionally separate from `complexity.cyclomatic`: cyclomatic counts i
 - **Confidence:** high
 - **Capability:** parser
 
-Opt-in since precision-floor M14: measured on the 0.6.0 corpus after its repair, its findings at one and a half times the limit were worth acting on 23 times in 40, under the 0.60 floor, so it is off by default rather than deleted. `complexity.cognitive` stays on and covers the same functions. Enable it with `rules.complexity.cyclomatic.enabled: true`.
+Opt-in after precision calibration: measured on the 0.6.0 corpus after its repair, its findings at one and a half times the limit were worth acting on 23 times in 40, under the 0.60 floor, so it is off by default rather than deleted. `complexity.cognitive` stays on and covers the same functions. Enable it with `rules.complexity.cyclomatic.enabled: true`.
 
 Flags Go functions whose branch count exceeds the configured cyclomatic complexity threshold. The metric counts `if`, `for`, `range`, each `switch`, type switch and `select` once however many cases it has, and `&&` / `||` short-circuit operators. A flat dispatch over many cases is one decision, as gruff-rs counts one per `match`. `_test.go` files are not measured.
 
@@ -876,7 +876,7 @@ Each finding's metadata carries the random API and context word.
 - **Capability:** parser
 - **Tags:** `http`, `redirect`, `security`
 
-Opt-in since precision-floor M02: it reported four findings on the 0.6.0 precision corpus before its repair, too few to show it is right often enough to report by default, so it is off rather than deleted. Enable it with `rules.security.open-redirect-candidate.enabled: true`.
+Opt-in after calibration: it reported four findings on the 0.6.0 precision corpus before its repair, too few to show it is right often enough to report by default, so it is off rather than deleted. Enable it with `rules.security.open-redirect-candidate.enabled: true`.
 
 Flags request-derived values passed to `http.Redirect` or a `Location` response header without an affirmative allowlist, validator, or relative-path check (possible open redirect). Uses bounded same-function evidence: the request value can be inline (`r.FormValue`, `r.URL.Query().Get`) or a local tainted from one. Safe evidence is a literal committed path segment such as `"/account/" + value`, an exiting `HasPrefix(value, "/account/")` guard, a loop that strips every leading protocol-relative `//`, an exact validator/allowlist/local/relative identifier token, or an explicit parsed HTTP scheme-and-host allowlist. A bare `HasPrefix(value, "/")`, `url.Parse`, or a helper whose name merely contains `parse`, `prefix`, `allow`, or `trusted` is not destination validation. Candidate wording.
 
@@ -927,7 +927,7 @@ Flags literal file and directory modes in `os.OpenFile`, `os.Chmod`, `os.Mkdir`,
 - **Capability:** parser
 - **Tags:** `http`, `security`
 
-Opt-in since precision-floor M02: it reported seven findings on the 0.6.0 precision corpus before its repair, too few to show it is right often enough to report by default, so it is off rather than deleted. Enable it with `rules.security.request-body-without-limit.enabled: true`.
+Opt-in after calibration: it reported seven findings on the 0.6.0 precision corpus before its repair, too few to show it is right often enough to report by default, so it is off rather than deleted. Enable it with `rules.security.request-body-without-limit.enabled: true`.
 
 Flags `io.ReadAll` or `ioutil.ReadAll` calls that read a handler's `*http.Request.Body` directly in production files without local evidence of `http.MaxBytesReader` or `io.LimitReader`. Reads of unrelated `io.Reader` values, test files, and already-limited wrapper expressions are ignored. A function that reads a request this program built is not reported either: an `http.RoundTripper` method with the exact `RoundTrip(*http.Request) (*http.Response, error)` signature, which receives the client's own outgoing request, and a helper taking a `testing.TB` or `*testing.T`, `*testing.B` or `*testing.F` parameter, which only runs under `go test`.
 

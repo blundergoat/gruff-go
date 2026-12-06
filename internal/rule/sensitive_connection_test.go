@@ -28,7 +28,7 @@ func connectionURL(user, password, host, suffix string) string {
 	return "postgres" + "://" + user + ":" + password + "@" + host + suffix
 }
 
-// connectionCredentialCases returns every required M01 positive and negative boundary as a distinct, grep-friendly subtest.
+// connectionCredentialCases returns every required positive and negative boundary as a distinct, grep-friendly subtest.
 func connectionCredentialCases() []connectionCredentialCase {
 	return []connectionCredentialCase{
 		{name: "raw slash password", url: connectionURL("app", "alpha/slash-42", "localhost:5432", "/orders"), password: "alpha/slash-42", wantFinding: true},

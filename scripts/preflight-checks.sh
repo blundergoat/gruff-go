@@ -557,7 +557,7 @@ check_gruff_summary() {
 }
 
 # ---------------------------------------------------------------------------
-# Documentation drift (M09 task 14). The owned documentation must agree with the
+# Documentation drift. The owned documentation must agree with the
 # live rule catalogue, name only rules that ship, cite only decisions this port
 # carries, and link only to pages that exist. Every extraction fails closed: a
 # document that states no catalogue size or names no rule is a defect, not a pass.
@@ -809,9 +809,8 @@ expect_docs_drift_rejection() {
     fi
 }
 
-# Prove the drift gate rejects each mutation class without touching the real documentation
-# (M09 task 16): false-empty, phantom rule, decision-namespace and borrowed-slug, source-revision
-# and enabled-count, dead and escaping links, and stale or duplicated pillar-table rows.
+# Mutate a temporary copy to check empty and phantom rules, decision namespaces and borrowed slugs,
+# source revisions, enabled counts, dead and escaping links, and stale or duplicated pillar-table rows.
 check_docs_drift_fixtures() {
     local facts status harness valid root count enabled prefix_not_pillar first_decision
     local backtick='`'

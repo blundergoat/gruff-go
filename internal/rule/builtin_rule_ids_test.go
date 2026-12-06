@@ -171,17 +171,17 @@ func defaultRuleIDsSecurityOnward() []string {
 // They enforce house-style conventions or are candidate checks that still need calibration.
 // An ID absent from the map reads as false, which means the rule must be on by default.
 func defaultDisabledRuleIDs() map[string]bool {
-	// Precision-floor M19 added seven rules on 2026-10-04: each was right less than half the time
+	// The precision review identified seven rules on 2026-10-04: each was right less than half the time
 	// on fewer than ten findings, so it is off by default rather than deleted (ADR-021).
 	return map[string]bool{
-		// Precision-floor M14 turned it off on 2026-10-09: after its repair its upper band was right on 23 of 40.
+		// Calibration turned it off on 2026-10-09: after its repair its upper band was right on 23 of 40.
 		"complexity.cyclomatic":           true,
 		"dependency.go-mod-local-replace": true,
-		// Precision-floor M13 builds the parameter- and return-prose rules off by default until their own measurement passes.
+		// Calibration keeps the parameter- and return-prose rules off by default until their own measurement passes.
 		"security.insecure-random-secret": true,
-		// Precision-floor M02 turned it off on 2026-10-14: fewer than ten findings remain after its repair.
+		// Calibration turned it off on 2026-10-14: fewer than ten findings remain after its repair.
 		"security.open-redirect-candidate": true,
-		// Precision-floor M02 turned it off on 2026-10-14: fewer than ten findings remain after its repair.
+		// Calibration turned it off on 2026-10-14: fewer than ten findings remain after its repair.
 		"security.request-body-without-limit":         true,
 		"sensitive-data.aws-access-key":               true,
 		"sensitive-data.connection-string":            true,

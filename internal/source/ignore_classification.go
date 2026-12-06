@@ -61,7 +61,7 @@ const minifiedReason = "generated"
 
 // thirdPartyDir reports the skip reason of the outermost directory on rel named for third-party copies or dist.
 //
-// These names are skipped at any depth, even under a governing .gitignore (FAMILY-CONTRACT.md section 7, amended by precision-floor M04).
+// These names are skipped at any depth, even under a governing .gitignore (FAMILY-CONTRACT.md section 7).
 // The build and coverage names stay in fallbackIgnoredDir, which still defers to a .gitignore.
 //
 // Names compare over ASCII case, so Vendor/ matches as it does in every port; a file named dist never matches, since a file is not a directory.

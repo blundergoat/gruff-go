@@ -523,7 +523,7 @@ func gradeOrNA(grade *string) string {
 func writeCompositeBlock(writer io.Writer, report analysis.Report) error {
 	counts := severityCounts(report)
 	// A run that evaluated nothing has no composite to render, and printing 100.00 here is exactly what let an empty directory read as perfect before
-	// the M06 break.
+	// the scoring change.
 	if report.Score.Composite == nil {
 		if _, err := fmt.Fprintf(writer, "Composite: n/a (nothing evaluated)\n"); err != nil {
 			return err
