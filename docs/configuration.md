@@ -331,7 +331,7 @@ Any of these failures emits a `config:` diagnostic and exits the scan with code 
 
 `gruff-go` emits **dotted** rule IDs (`size.file-length`, `complexity.cyclomatic`). Older configs that use legacy hyphenated IDs (`size-file-length`) or `documentation.*` aliases are still accepted and canonicalised on load, but listing one rule under both its dotted ID and a legacy alias exits `2`. New configs should use the dotted form.
 
-Version 0.7.0 retired `maintainability.defer-in-loop`. A config that still lists it loads with a notice on stderr. Its settings and exclusions have no effect. A selection containing only this rule runs zero rules, and `migrate-config` keeps the selection so the default rules stay off.
+The rules `maintainability.defer-in-loop`, `dependency.go-mod-local-replace` and `security.insecure-random-secret` were retired in 0.7.0. A config that still lists any of them loads with a notice on stderr. Their settings and exclusions have no effect. A selection containing only these rules runs zero rules. `migrate-config` keeps one retired ID in that selection so the default rules stay off.
 
 ## Where defaults live
 

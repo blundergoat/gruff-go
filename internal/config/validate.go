@@ -15,15 +15,18 @@ import (
 	"github.com/blundergoat/gruff-go/internal/rule"
 )
 
-// RetiredDeferInLoopRuleID names the rule removed in 0.7.0.
-const RetiredDeferInLoopRuleID = "maintainability.defer-in-loop"
-
-// IsRetiredDeferInLoopRuleID reports whether id is the retired defer-in-loop rule, in its dotted or legacy hyphenated spelling.
-//
-// Config validation skips such an ID, so an older config still loads; the CLI prints a retirement notice instead.
-// It returns true for either spelling and false for any other ID.
-func IsRetiredDeferInLoopRuleID(id string) bool {
-	return id == RetiredDeferInLoopRuleID || id == "maintainability-defer-in-loop"
+// RetiredRuleID returns the canonical ID for a rule retired in 0.7.0, or an empty string for any other ID.
+// Config validation permits either spelling so the CLI can load the config and explain the retirement.
+func RetiredRuleID(id string) string {
+	switch id {
+	case "maintainability.defer-in-loop", "maintainability-defer-in-loop":
+		return "maintainability.defer-in-loop"
+	case "dependency.go-mod-local-replace", "dependency-go-mod-local-replace":
+		return "dependency.go-mod-local-replace"
+	case "security.insecure-random-secret", "security-insecure-random-secret":
+		return "security.insecure-random-secret"
+	}
+	return ""
 }
 
 // runChecks runs config validation closures in order and returns the first error, so the user sees only the first of several problems.
@@ -40,11 +43,11 @@ func runChecks(checks []func() error) error {
 // validateRuleIDs rejects unknown rule IDs in a config select or exclude list, such as a misspelt rule ID.
 //
 // Each entry in ids must resolve to a known rule in definitions through canonicalRuleID; label names the list in the message.
-// It returns an error naming label and the first unknown ID, or nil when ids is empty or each ID resolves or is the retired defer-in-loop ID.
+// It returns an error naming the first unknown ID, or nil when every ID resolves or names a rule retired in 0.7.0.
 func validateRuleIDs(label string, ids []string, definitions map[string]rule.Definition) error {
 	for _, id := range ids {
 		// A retired ID passes so an older config still loads; the CLI explains the retirement instead of refusing the file.
-		if IsRetiredDeferInLoopRuleID(id) {
+		if RetiredRuleID(id) != "" {
 			continue
 		}
 		// With a broken selection, --no-config still lets the user list the available rule IDs.
@@ -114,7 +117,7 @@ func validateRuleConfig(rules map[string]RuleConfig, definitions map[string]rule
 	seenCanonical := map[string]string{}
 	for _, id := range ids {
 		// A retired rule's old settings are ignored, not validated, so an older config still loads.
-		if IsRetiredDeferInLoopRuleID(id) {
+		if RetiredRuleID(id) != "" {
 			continue
 		}
 		if err := validateOneRuleConfig(id, rules[id], definitions); err != nil {

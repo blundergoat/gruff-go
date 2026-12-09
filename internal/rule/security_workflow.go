@@ -21,6 +21,7 @@ var (
 	workflowBroadPermsPattern  = regexp.MustCompile(`(?i)^\s*permissions:\s*['"]?(write-all|write)['"]?\s*(?:#.*)?$`)
 	workflowSecretPattern      = regexp.MustCompile(`\$\{\{\s*secrets\.([A-Za-z0-9_]+)`)
 	workflowRunKeyPattern      = regexp.MustCompile(`^\s*-?\s*run:`)
+	workflowLocalActionPattern = regexp.MustCompile(`^\s*-?\s*uses:\s*["']?\./`)
 	// workflowOnKeyPattern matches only a top-level, column-0 on: key, quoted or not.
 	//
 	// Allowing indentation would let a nested key, such as on: inside a step's with: map, be misread as a workflow trigger.
@@ -195,9 +196,16 @@ func (GitHubActionsBroadPermissionsRule) AnalyzeUnit(unit parser.Unit, _ Context
 
 // GitHubActionsPullRequestTargetRule is security.github-actions-pull-request-target, aimed at the classic fork-PR escalation footgun.
 //
-// It flags a workflow whose on: text mentions pull_request_target and that also mentions actions/checkout or a run: key.
-// The trigger check is a text search, so pull_request_target inside a nested event filter, such as a push filter value, also counts.
+// It flags a pull_request_target workflow with a job that checks out the pull request's own code and then runs a command or local action.
+// A job or step whose if condition is proven false for pull_request_target is skipped, and so is a checkout of the base branch.
 type GitHubActionsPullRequestTargetRule struct{}
+
+// pullRequestCodeRefPattern matches a ref or repository expression that names the pull request's own code rather than the base branch.
+var pullRequestCodeRefPattern = regexp.MustCompile(`github\.event\.pull_request\.head\.|github\.event\.pull_request\.merge_commit_sha|github\.head_ref|refs/pull/`)
+
+// pullRequestShellCheckoutPattern matches a shell command that switches the working tree to the pull request's code:
+// gh pr checkout, or a git checkout or git switch line that names a pull request ref. A git fetch alone leaves the base branch checked out.
+var pullRequestShellCheckoutPattern = regexp.MustCompile(`\bgh\s+pr\s+checkout\b|\bgit\s+(?:checkout|switch)\b.*(?:` + pullRequestCodeRefPattern.String() + `|\bpull/)`)
 
 // Definition declares the security.github-actions-pull-request-target rule.
 // It returns fixed rule metadata, advisory severity and medium confidence, enabled by default with no thresholds.
@@ -205,7 +213,7 @@ func (GitHubActionsPullRequestTargetRule) Definition() Definition {
 	return Definition{
 		ID:             "security.github-actions-pull-request-target",
 		Title:          "Risky pull_request_target workflow",
-		Description:    "Flags workflows triggered by pull_request_target that also check out or run code. pull_request_target runs with repository secrets in the context of a fork's pull request, so executing PR-controlled code can leak secrets. Candidate wording.",
+		Description:    "Flags pull_request_target workflows with a job that checks out the pull request's head or merge ref and then runs a command or local action. pull_request_target runs with repository secrets and a write token, so executing PR-controlled code can leak them. Jobs and steps whose if condition excludes pull_request_target are skipped. Candidate wording.",
 		Pillar:         finding.PillarSecurity,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
@@ -215,19 +223,19 @@ func (GitHubActionsPullRequestTargetRule) Definition() Definition {
 	}
 }
 
-// AnalyzeUnit emits a finding when pull_request_target pairs with execution.
+// AnalyzeUnit emits a finding when a pull_request_target workflow runs the pull request's own code.
 //
-// The unit must be a workflow YAML file whose on: section text contains pull_request_target, nested filter values included.
-// Some comment-stripped line must also mention actions/checkout or start a run: key, which workflowHasExecution takes as execution.
-// It returns a single finding on the first source line mentioning pull_request_target, and nil otherwise.
+// The unit must be a workflow YAML file whose on: section triggers pull_request_target.
+// One job must check out the pull request's code and run a command or local action in a later step; workflowRunsPullRequestCode decides that.
+// It returns a single finding on the line that triggers pull_request_target, and nil otherwise.
 func (GitHubActionsPullRequestTargetRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
 	// Only files under .github/workflows run as GitHub Actions workflows.
 	if !isWorkflowFile(unit.File.Path) {
 		return nil
 	}
 	triggerLine := pullRequestTargetTriggerLine(unit.Source)
-	// pull_request_target is risky only when the workflow then checks out or runs code with the repository's secrets.
-	if triggerLine == 0 || !workflowHasExecution(unit.Source) {
+	// pull_request_target is risky only when a job runs the pull request's code with the repository's secrets.
+	if triggerLine == 0 || !workflowRunsPullRequestCode(unit.Source) {
 		return nil
 	}
 	return []finding.Finding{{
@@ -324,20 +332,173 @@ func isMutableActionRef(ref string) bool {
 	return true
 }
 
-// workflowHasExecution reports whether any line mentions actions/checkout or starts a run: key.
+// workflowRunsPullRequestCode reports whether one job in the workflow text source checks out the pull request's code
+// and then runs a command or local action.
 //
-// That is a text proxy for the execution surface that makes pull_request_target dangerous.
-// Each line has its trailing comment stripped first, as in workflowTriggerSection, so a mention inside a comment does not count as execution.
-//
-// The source is the whole workflow text, so a name or other value that mentions actions/checkout also counts; false means no line qualifies.
-func workflowHasExecution(source string) bool {
-	for _, line := range strings.Split(source, "\n") {
-		code := stripYAMLComment(line)
-		if strings.Contains(code, "actions/checkout") || workflowRunKeyPattern.MatchString(code) {
+// A job or step whose own if condition is proven false for pull_request_target is skipped, so an unrelated push-only job proves nothing.
+// When the workflow's structure is too ambiguous to tell which job owns a line, workflowTextRunsPullRequestCode decides from the whole text.
+func workflowRunsPullRequestCode(source string) bool {
+	root := workflowGuardOwnership(source)
+	if root == nil {
+		return workflowTextRunsPullRequestCode(source)
+	}
+	jobs := workflowGuardChild(root, "jobs")
+	// A workflow without a top-level jobs block, or with jobs written inline as a flow mapping, has no job to inspect.
+	if jobs == nil || jobs.content != "" {
+		return false
+	}
+	lines := strings.Split(strings.ReplaceAll(source, "\r\n", "\n"), "\n")
+	for _, job := range jobs.children {
+		if job.isItem || job.content != "" || workflowGuardRejects(job) {
+			continue
+		}
+		if workflowJobRunsPullRequestCode(job, lines) {
 			return true
 		}
 	}
 	return false
+}
+
+// workflowJobRunsPullRequestCode reports whether a step of job checks out the pull request's code and a later step executes.
+// lines are the workflow's source lines, which the checkout step's span is read from.
+//
+// The checkout is an actions/checkout step with a pull request ref, or a run: script such as gh pr checkout, which also
+// executes when the same script runs another command after it.
+// Execution before that checkout runs only base-branch code, so step order matters; a step proven unreachable is skipped.
+func workflowJobRunsPullRequestCode(job *workflowGuardNode, lines []string) bool {
+	steps := workflowGuardChild(job, "steps")
+	if steps == nil || steps.content != "" {
+		return false
+	}
+	checkedOut := false
+	for _, step := range steps.children {
+		if !step.isItem || workflowGuardRejects(step) {
+			continue
+		}
+		if checkedOut && workflowStepExecutes(step) {
+			return true
+		}
+		if workflowStepChecksOutPullRequest(step, lines) {
+			checkedOut = true
+		}
+		// A later command in the same script can execute the checked-out code before the next workflow step.
+		if switched, runsAfter := workflowRunChecksOutPullRequest(step, lines); switched {
+			if runsAfter {
+				return true
+			}
+			checkedOut = true
+		}
+	}
+	return false
+}
+
+// workflowRunChecksOutPullRequest reports whether step's run: script switches the working tree to the pull request's code,
+// and whether the same script runs another command after that switch.
+// lines are the workflow's source lines; the run: key's span covers its block scalar, and comments and blank lines are not commands.
+func workflowRunChecksOutPullRequest(step *workflowGuardNode, lines []string) (switched bool, runsAfter bool) {
+	run := workflowGuardChild(step, "run")
+	if run == nil {
+		return false, false
+	}
+	for line := run.start; line <= run.end && line <= len(lines); line++ {
+		code := strings.TrimSpace(stripYAMLComment(lines[line-1]))
+		if line == run.start {
+			// A block scalar header such as run: | is YAML syntax. Its script starts on the next line.
+			if workflowGuardScalar.MatchString(run.content) {
+				continue
+			}
+			code = trimWorkflowYAMLQuotes(run.content)
+		}
+		for code != "" {
+			end, separatorWidth := workflowShellBoundary(code)
+			command := strings.TrimSpace(code[:end])
+			if switched && command != "" {
+				return true, true
+			}
+			switched = switched || pullRequestShellCheckoutPattern.MatchString(command)
+			code = strings.TrimSpace(code[end+separatorWidth:])
+		}
+	}
+	return switched, false
+}
+
+// workflowShellBoundary finds the next unquoted ; or && in a shell line.
+// It returns the separator offset and width, or the length of line and zero when no separator is present.
+// For this scan, a backslash escapes the following byte outside single quotes.
+func workflowShellBoundary(line string) (int, int) {
+	var quote byte
+	for index := 0; index < len(line); index++ {
+		ch := line[index]
+		switch {
+		case ch == '\\' && quote != '\'':
+			index++
+		case quote != 0:
+			if ch == quote {
+				quote = 0
+			}
+		case ch == '\'' || ch == '"':
+			quote = ch
+		case ch == ';':
+			return index, 1
+		case ch == '&' && index+1 < len(line) && line[index+1] == '&':
+			return index, 2
+		}
+	}
+	return len(line), 0
+}
+
+// workflowStepChecksOutPullRequest reports whether step uses actions/checkout with a ref or repository that names the pull request's code.
+// Only the step's with: input is read, so a name: or if: that mentions github.head_ref never marks a base-branch checkout.
+// lines are the workflow's lines; a with: written as a flow mapping is searched across the lines it spans.
+func workflowStepChecksOutPullRequest(step *workflowGuardNode, lines []string) bool {
+	uses := workflowGuardChild(step, "uses")
+	if uses == nil || !strings.HasPrefix(trimWorkflowYAMLQuotes(uses.content), "actions/checkout") {
+		return false
+	}
+	with := workflowGuardChild(step, "with")
+	if with == nil {
+		return false
+	}
+	if with.content != "" {
+		for line := with.start; line <= with.end && line <= len(lines); line++ {
+			if pullRequestCodeRefPattern.MatchString(stripYAMLComment(lines[line-1])) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, key := range []string{"ref", "repository"} {
+		if input := workflowGuardChild(with, key); input != nil && pullRequestCodeRefPattern.MatchString(stripYAMLComment(input.content)) {
+			return true
+		}
+	}
+	return false
+}
+
+// workflowStepExecutes reports whether step runs a shell command or a local action from the checked-out tree, such as uses: ./.github/actions/build.
+func workflowStepExecutes(step *workflowGuardNode) bool {
+	if workflowGuardChild(step, "run") != nil {
+		return true
+	}
+	uses := workflowGuardChild(step, "uses")
+	return uses != nil && strings.HasPrefix(trimWorkflowYAMLQuotes(uses.content), "./")
+}
+
+// workflowTextRunsPullRequestCode is the whole-text fallback for a workflow source whose job structure cannot be read.
+//
+// It reports whether some comment-free line checks out with actions/checkout, some line names the pull request's code,
+// and some line starts a run: key or uses a local ./ action; it cannot tell whether one job holds all three.
+// A shell line that switches to the pull request's code, such as gh pr checkout, counts as both the checkout and the code.
+func workflowTextRunsPullRequestCode(source string) bool {
+	checkout, pullRequestCode, execution := false, false, false
+	for _, line := range strings.Split(source, "\n") {
+		code := stripYAMLComment(line)
+		shellCheckout := pullRequestShellCheckoutPattern.MatchString(code)
+		checkout = checkout || shellCheckout || strings.Contains(code, "actions/checkout")
+		pullRequestCode = pullRequestCode || shellCheckout || pullRequestCodeRefPattern.MatchString(code)
+		execution = execution || workflowRunKeyPattern.MatchString(code) || workflowLocalActionPattern.MatchString(code)
+	}
+	return checkout && pullRequestCode && execution
 }
 
 // isPullRequestTargetTriggered reports whether source triggers on pull_request_target in its top-level on: block.

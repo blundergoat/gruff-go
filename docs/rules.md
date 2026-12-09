@@ -1,8 +1,8 @@
 # Rule Catalog
 
-`gruff-go` ships **78 rules** across **10 pillars**. **56 rules are enabled by default** and 22 rules are opt-in. Projects can disable default rules via `selection.excludeRules` or `rules.<id>.enabled: false`, and can enable opt-in rules with `rules.<id>.enabled: true`.
+`gruff-go` ships **79 rules** across **10 pillars**. **56 rules are enabled by default** and 23 rules are opt-in. Projects can disable default rules via `selection.excludeRules` or `rules.<id>.enabled: false`, and can enable opt-in rules with `rules.<id>.enabled: true`.
 
-Opt-in rules: `complexity.cyclomatic`, `dead-code.unused-private-const`, `dead-code.unused-private-type`, `dead-code.unused-private-var`, `dependency.go-mod-local-replace`, `modernisation.ioutil-deprecated`, `naming.acronym-case`, `naming.get-prefix`, `naming.package-stutter`, `naming.package-underscore`, `naming.receiver-consistency`, `security.insecure-random-secret`, `security.open-redirect-candidate`, `security.request-body-without-limit`, `sensitive-data.aws-access-key`, `sensitive-data.connection-string`, `sensitive-data.gcp-service-account`, `sensitive-data.github-token`, `sensitive-data.google-api-key`, `sensitive-data.phi-pattern`, `sensitive-data.pii-pattern`, `test-quality.static-analysis-redundant-test`.
+Opt-in rules: `complexity.cyclomatic`, `dead-code.unused-private-const`, `dead-code.unused-private-type`, `dead-code.unused-private-var`, `modernisation.ioutil-deprecated`, `naming.acronym-case`, `naming.get-prefix`, `naming.package-stutter`, `naming.package-underscore`, `naming.receiver-consistency`, `security.jwt-verify-bypass`, `security.open-redirect-candidate`, `security.plaintext-transport-literal`, `security.request-body-without-limit`, `security.timing-safe-comparison`, `sensitive-data.aws-access-key`, `sensitive-data.connection-string`, `sensitive-data.gcp-service-account`, `sensitive-data.github-token`, `sensitive-data.google-api-key`, `sensitive-data.phi-pattern`, `sensitive-data.pii-pattern`, `test-quality.static-analysis-redundant-test`.
 
 Print the live registry any time with `gruff-go list-rules` (text) or `gruff-go list-rules --format json` (full metadata including thresholds, severities, capability labels, and any documented `falsePositiveShapes`). The listing is always the built-in release defaults; a project `.gruff-go.yaml` is validated but its overrides are not shown.
 
@@ -27,7 +27,6 @@ Generated Go files are skipped by default when their leading comments contain bo
 | [`dead-code.unused-private-function`](#dead-codeunused-private-function) | dead-code | advisory | parser | - | Package-private top-level functions that are not referenced in their parsed package. |
 | [`dead-code.unused-private-type`](#dead-codeunused-private-type) | dead-code | advisory | parser | - | Opt-in candidate for package-private named types that are not referenced in their parsed package. |
 | [`dead-code.unused-private-var`](#dead-codeunused-private-var) | dead-code | advisory | parser | - | Opt-in candidate for package-private variables that are not referenced in their parsed package. |
-| [`dependency.go-mod-local-replace`](#dependencygo-mod-local-replace) | security | advisory | parser | - | go.mod replace directives that redirect a module to a local filesystem path. |
 | [`dependency.go-mod-remote-replace`](#dependencygo-mod-remote-replace) | security | advisory | parser | - | go.mod replace directives that redirect a module to a different remote module. |
 | [`docs.comment-rubric`](#docscomment-rubric) | documentation | advisory | parser | `minPackageCommentLines: 1` | Path-scoped maintainer comments for package summaries and declarations. |
 | [`docs.config-field-comment`](#docsconfig-field-comment) | documentation | advisory | parser | - | Doc comments on exported struct fields, optionally scoped with `includePaths`. |
@@ -52,20 +51,22 @@ Generated Go files are skipped by default when their leading comments contain bo
 | [`naming.receiver-consistency`](#namingreceiver-consistency) | naming | advisory | parser | - | Methods on the same type with inconsistent receiver names or pointer/value forms. |
 | [`security.archive-path-traversal`](#securityarchive-path-traversal) | security | advisory | parser | - | Archive entry paths joined into extraction destinations without containment evidence. |
 | [`security.github-actions-broad-permissions`](#securitygithub-actions-broad-permissions) | security | advisory | parser | - | Workflows granting blanket write access (permissions: write-all or bare write). |
-| [`security.github-actions-pull-request-target`](#securitygithub-actions-pull-request-target) | security | advisory | parser | - | pull_request_target workflows that also check out or run code. |
+| [`security.github-actions-pull-request-target`](#securitygithub-actions-pull-request-target) | security | advisory | parser | - | pull_request_target jobs that check out the pull request's code and then run it. |
 | [`security.github-actions-remote-shell`](#securitygithub-actions-remote-shell) | security | advisory | parser | - | Workflow run steps piping a remote download into a shell. |
 | [`security.github-actions-secrets-in-pr`](#securitygithub-actions-secrets-in-pr) | security | advisory | parser | - | pull_request_target workflows referencing a named secret other than GITHUB_TOKEN. |
 | [`security.github-actions-unpinned-action`](#securitygithub-actions-unpinned-action) | security | advisory | parser | - | Third-party actions pinned to a mutable branch ref instead of a tag or SHA. |
 | [`security.http-client-no-timeout`](#securityhttp-client-no-timeout) | security | advisory | parser | - | `http.Client` literals in production files without `Timeout`. |
 | [`security.http-server-no-timeout`](#securityhttp-server-no-timeout) | security | advisory | parser | - | Production `http.Server` literals and `ListenAndServe` helpers without explicit timeout controls. |
-| [`security.insecure-random-secret`](#securityinsecure-random-secret) | security | advisory | parser | - | `math/rand` calls used in token, nonce, session, key, or other secret-looking contexts. |
-| [`security.open-redirect-candidate`](#securityopen-redirect-candidate) | security | advisory | parser | - | Opt-in: request-derived values used as a redirect target without validation. |
+| [`security.jwt-verify-bypass`](#securityjwt-verify-bypass) | security | advisory | parser | - | JWT parsing with signature verification off, or unverified claims used beyond logging or direct returns. |
+| [`security.open-redirect-candidate`](#securityopen-redirect-candidate) | security | advisory | parser | - | Request-derived values used as a redirect target without validation. |
 | [`security.path-traversal-file-access`](#securitypath-traversal-file-access) | security | advisory | parser | - | Request-derived paths reaching filesystem sinks without containment evidence. |
 | [`security.permissive-file-mode`](#securitypermissive-file-mode) | security | advisory | parser | - | File and directory calls using world-writable or overly permissive literal modes. |
-| [`security.request-body-without-limit`](#securityrequest-body-without-limit) | security | advisory | parser | - | Opt-in: full reads of `http.Request.Body` without local size-limit evidence. |
+| [`security.plaintext-transport-literal`](#securityplaintext-transport-literal) | security | advisory | parser | - | `http://` URLs naming a remote host passed to a `net/http` client. |
+| [`security.request-body-without-limit`](#securityrequest-body-without-limit) | security | advisory | parser | - | Full reads of `http.Request.Body` without local size-limit evidence. |
 | [`security.request-controlled-url`](#securityrequest-controlled-url) | security | advisory | parser | - | Request-derived values used as an outbound HTTP request URL without allowlist/validation (SSRF). |
 | [`security.shell-command`](#securityshell-command) | security | warning | parser | - | `exec.Command` invocations that route through a shell interpreter. |
 | [`security.template-injection-xss`](#securitytemplate-injection-xss) | security | advisory | parser | - | Request-derived values reaching an HTML response without escaping (text/template, unsafe `template.HTML`, raw writes). |
+| [`security.timing-safe-comparison`](#securitytiming-safe-comparison) | security | advisory | parser | - | An HMAC, or a hash beside a secret-looking name, compared with `==`, `!=` or `bytes.Equal`. |
 | [`security.tls-insecure-config`](#securitytls-insecure-config) | security | warning | parser | - | `tls.Config` literals that disable verification or allow obsolete TLS versions. |
 | [`security.unsafe-deserialization`](#securityunsafe-deserialization) | security | advisory | parser | - | Decoding request-controlled input via `encoding/gob` or `gopkg.in/yaml`. |
 | [`security.weak-crypto`](#securityweak-crypto) | security | advisory | parser | - | MD5/SHA1 in security contexts, DES/RC4 construction, or RSA keys below 2048 bits. |
@@ -259,21 +260,6 @@ Opt-in candidate for package-private top-level variables whose names are not ref
 **When to keep it off.** The rule is opt-in because parser-only evidence cannot prove a variable is not used through indirect registration or a build-tagged file; leave it off for a package where either is part of the contract.
 
 **Known precision limit.** A package-private variable referenced through reflection, build-tagged files, or indirect registration can appear unreferenced to the parser-only package index. Keep a parser-visible reference, remove the variable, or leave this opt-in rule disabled for that package. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
-
-### `dependency.go-mod-local-replace`
-
-- **Pillar:** security
-- **Default severity:** advisory
-- **Default-enabled:** no
-- **Confidence:** high
-- **Capability:** parser
-- **Tags:** `dependency`, `security`, `supply-chain`
-
-Flags `go.mod` replace directives whose replacement target is a local filesystem path (`./…`, `../…`, an absolute path, or a Windows drive path), in both the single-line and block (`replace ( … )`) forms. Local replacements do not reproduce for other clones or CI and usually indicate in-progress local development that should not ship. Scanned as text; no `go list` or proxy queries.
-
-Each finding's metadata carries the replacement target.
-
-**Remediation.** Remove the local replace before shipping and depend on a published module version, or vendor the dependency explicitly.
 
 ### `dependency.go-mod-remote-replace`
 
@@ -741,13 +727,13 @@ rules:
 - **Capability:** parser
 - **Tags:** `archive`, `security`
 
-Flags Go files that import `archive/zip` or `archive/tar` and join an archive entry `Name` into an extraction destination without obvious containment evidence. The parser-only check recognises direct entry names such as `file.Name`, locals assigned from `header.Name`, and `filepath.Join` / `path.Join` calls. It suppresses when the same function contains obvious containment or sanitisation evidence such as `filepath.Clean`, `filepath.Rel`, `strings.HasPrefix`, or helper names containing `safe`, `sanitize`, `within`, or `contains`.
+Flags Go files that import `archive/zip` or `archive/tar` and join an archive entry `Name` into an extraction destination with `filepath.Join` or `path.Join` without containment evidence. An entry name is the `Name` of a tar header read with `Next` from a tar reader, of a zip entry ranged or indexed from a `File` list, or of a value declared as `*tar.Header`, `*zip.File` or `zip.FileHeader`, including locals assigned from it. A tar reader is one made by `tar.NewReader`, one returned by a function in the same file, or a struct field declared `*tar.Reader`. Any other `Name` field, such as a configured stream name, is not an entry name. Function literals are checked too, together with the guards of the bodies around them. Evidence is `filepath.IsLocal`, `Localize` or a `".."` test on the entry name, a checked `filepath.Rel` result over the joined path, `os.OpenInRoot` or `os.OpenRoot`, or `strings.HasPrefix` over the joined path against a base that ends in a path separator, such as `filepath.Clean(dest)+string(os.PathSeparator)`. A same-package helper counts when the entry or joined path is passed to the parameter its body checks and the helper uses the result. Production scans look up helpers in production source. A bare prefix test lets a sibling such as `/dest-evil` through, and a `".."` test on the joined path sees nothing because `Join` has already removed the dots, so neither suppresses.
 
 Each finding's metadata carries the archive entry expression and the missing check kind.
 
 **Remediation.** Clean the joined path and verify it remains inside the extraction root before creating files.
 
-**Known precision limit.** A containment check implemented in a helper outside the extraction function is not visible to the bounded same-function proof. Keep the destination containment check visible beside extraction, or review and disable the rule for the vetted helper. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+**Known precision limit.** A containment check in another package, in a method, or behind a second helper is not inspected, so the join still reports. Keep the containment check beside the extraction or in a same-package helper, or review the helper before disabling the rule. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
 ### `security.github-actions-broad-permissions`
 
@@ -771,11 +757,11 @@ Flags GitHub Actions workflows that grant blanket write access with `permissions
 - **Capability:** parser
 - **Tags:** `ci`, `github-actions`, `security`
 
-Flags workflows triggered by `pull_request_target` that also check out or run code. `pull_request_target` runs with repository secrets in the context of a fork's pull request, so executing PR-controlled code can leak them. Candidate wording.
+Flags workflows triggered by `pull_request_target` with a job that checks out the pull request's own code and then runs a `run:` step or a local `./` action. The checkout is an `actions/checkout` step whose ref or repository names `github.event.pull_request.head`, `github.event.pull_request.merge_commit_sha`, `github.head_ref` or `refs/pull/`, or a `run:` script that switches to that code with `gh pr checkout`, or with `git checkout` or `git switch` and a pull request ref. Such a script also executes the code when it runs another command after the switch. A `git fetch` of a pull request ref alone leaves the base branch checked out and does not count. `pull_request_target` runs with repository secrets and a write token, so executing PR-controlled code can leak them. A base-branch checkout, execution before the checkout, and checkout and execution in different jobs are not flagged, and a job or step whose `if:` condition excludes `pull_request_target` is skipped. Two risky shapes are not flagged: a job that hands the checked-out pull request to a third-party action without a `run:` step or local action, and a checkout whose ref comes from an earlier step's output. When the YAML structure is too ambiguous to tell which job owns a line, the checkout, the pull request ref and the execution are searched across the whole file. Candidate wording.
 
 **Remediation.** Use `pull_request` for untrusted contributions, or keep `pull_request_target` jobs free of fork-controlled checkout and execution.
 
-**Known precision limit.** The text scanner can see checkout or command execution but cannot prove that a condition selects only a trusted ref or event path. Use a safer trigger, isolate trusted work in another job, or disable the rule only after reviewing every privileged path. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+**Known precision limit.** A job that runs the checked-out pull request only behind an actor, label or repository condition the scanner cannot evaluate still reports. Use a safer trigger, isolate trusted work in another job, or disable the rule only after reviewing every privileged path. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
 ### `security.github-actions-remote-shell`
 
@@ -850,33 +836,36 @@ Flags production `http.Server` composite literals that omit all explicit timeout
 
 **Remediation.** Construct an `http.Server` with explicit read/header/write timeout ownership before calling `ListenAndServe`.
 
-### `security.insecure-random-secret`
+### `security.jwt-verify-bypass`
 
 - **Pillar:** security
 - **Default severity:** advisory
-- **Default-enabled:** no
+- **Default-enabled:** no (opt-in)
 - **Confidence:** medium
 - **Capability:** parser
-- **Tags:** `random`, `security`
+- **Tags:** `auth`, `jwt`, `security`
 
-Flags Go files that import `math/rand` and use package-level random APIs in secret-looking contexts such as token, nonce, session, password, key, CSRF, salt, OTP, or OAuth state generation. The parser-only check looks at the enclosing function name, assignment target, and call arguments, so ordinary sampling, shuffling, simulation, benchmark, and test-randomness names are ignored unless the surrounding symbol clearly carries a production-secret term. A direct same-collection selection such as `keys[rand.Intn(len(keys))]` is treated as choosing an existing value rather than generating secret material; mismatched or transformed bounds and stored indexes remain in scope. `crypto/rand` is not flagged.
+Flags JWT code that uses a token without checking its signature. Two shapes report:
 
-Each finding's metadata carries the random API and context word.
+- An explicit no-verify mode: `jwt.WithVerify(false)` in `lestrrat-go/jwx`, or `jwt.UnsafeAllowNoneSignatureType` in `golang-jwt`.
+- A decode-only call whose claims the same function then uses: `ParseUnverified` (`golang-jwt`), `UnsafeClaimsWithoutVerification` (`go-jose`) or `ParseInsecure` (`jwx`).
 
-**Remediation.** Use `crypto/rand` for security-sensitive random values and keep `math/rand` for sampling, tests, and simulations.
+A decode-only call stays quiet when a verifying call in the same function uses the same token input or go-jose receiver. It also stays quiet when the decoded claims reach only logging calls: `log`, `slog`, `fmt.Print*`, `fmt.Fprint*`, `fmt.Errorf`, or a method whose name starts with a logger word such as `Info` or `Debugf` and that is a statement of its own. A logger-named method whose result the function uses, as in `user, err := users.Info(claims["sub"])`, counts as a use. Directly returned claims also stay quiet. The rule reads one function at a time, so it cannot see whether a caller verifies or trusts the returned claims. Files that import none of `golang-jwt/jwt`, `dgrijalva/jwt-go`, `form3tech-oss/jwt-go`, `lestrrat-go/jwx` or `go-jose` are not checked.
 
-**Known precision limit.** A math/rand call in sampling or simulation code can inherit a token-, key-, or nonce-like surrounding name. Use crypto/rand for security values, or rename and review non-security sampling code before disabling the rule. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+Each finding's metadata names the API (`api`), never a token or claim value.
+
+**Remediation.** Verify the token's signature with the library's verifying parser and an expected key and algorithm before using any claim; keep unverified decoding for logging only.
+
+**Known precision limit.** Claims decoded without verification and used only to route a token to the service that verifies it, such as reading an issuer or address claim, still report. Verify the token in the same function, keep unverified claims to logging, or review that the routing value cannot widen access before disabling the rule. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
 ### `security.open-redirect-candidate`
 
 - **Pillar:** security
 - **Default severity:** advisory
-- **Default-enabled:** no
+- **Default-enabled:** no (opt-in)
 - **Confidence:** medium
 - **Capability:** parser
 - **Tags:** `http`, `redirect`, `security`
-
-Opt-in after calibration: it reported four findings on the 0.6.0 precision corpus before its repair, too few to show it is right often enough to report by default, so it is off rather than deleted. Enable it with `rules.security.open-redirect-candidate.enabled: true`.
 
 Flags request-derived values passed to `http.Redirect` or a `Location` response header without an affirmative allowlist, validator, or relative-path check (possible open redirect). Uses bounded same-function evidence: the request value can be inline (`r.FormValue`, `r.URL.Query().Get`) or a local tainted from one. Safe evidence is a literal committed path segment such as `"/account/" + value`, an exiting `HasPrefix(value, "/account/")` guard, a loop that strips every leading protocol-relative `//`, an exact validator/allowlist/local/relative identifier token, or an explicit parsed HTTP scheme-and-host allowlist. A bare `HasPrefix(value, "/")`, `url.Parse`, or a helper whose name merely contains `parse`, `prefix`, `allow`, or `trusted` is not destination validation. Candidate wording.
 
@@ -897,13 +886,13 @@ Each finding's metadata carries the redirect sink and request source label, neve
 - **Capability:** parser
 - **Tags:** `filesystem`, `path-traversal`, `security`
 
-Flags request-derived values passed to filesystem sinks (`os.Open`, `os.ReadFile`, `os.OpenFile`, `os.Create`, `os.WriteFile`, `os.Remove`, `ioutil.ReadFile`, …) or `http.ServeFile` without nearby `filepath.Rel`, `filepath.IsLocal`, basename reduction, or a containment helper. `filepath.Clean` / `path.Clean` preserve request taint because normalising a path does not prove it stayed under the intended base directory. Taint propagates through `filepath.Join`/`path.Join`, `filepath.Clean`/`path.Clean`, and string concatenation but not through arbitrary helpers, so a sanitising wrapper breaks the chain. Candidate wording, bounded same-function evidence.
+Flags request-derived values passed to filesystem sinks (`os.Open`, `os.ReadFile`, `os.OpenFile`, `os.Create`, `os.WriteFile`, `os.Remove`, `ioutil.ReadFile`, …) or `http.ServeFile` unless `filepath.Base`, `filepath.IsLocal`, `filepath.Localize`, `filepath.Rel` or `path.Base` is applied to the same value inline or before the sink, or inside a same-package helper that checks the parameter receiving that value and uses the result. Checks on paths derived from that parameter, such as `filepath.Join(absRoot, name)`, also count. A helper's name proves nothing: a `safePath` or `validatePath` that checks nothing still reports, so does one that calls `filepath.IsLocal` and ignores the result, and a helper that delegates the check to a second helper is not followed. A helper declared only in a `_test.go` file is not read for production code. `filepath.Clean` / `path.Clean` preserve request taint because normalising a path does not prove it stayed under the intended base directory. Taint propagates through `filepath.Join`/`path.Join`, `filepath.Clean`/`path.Clean`, and string concatenation but not into a local assigned from another function's result, so such a local goes unchecked whatever the function does. Candidate wording.
 
 Each finding's metadata carries the filesystem sink and request source label.
 
 **Remediation.** Constrain request-derived paths with `filepath.Clean` plus a containment check (`filepath.Rel`/`IsLocal`) or reduce them to a basename before opening files.
 
-**Known precision limit.** A filesystem containment helper outside the current function, or with an unrecognised name, is not visible to the local proof. Keep the clean-and-containment check visible beside the filesystem sink, or review the helper before disabling the rule. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+**Known precision limit.** A containment helper in another package, a method, or a helper that delegates the check to a second helper is not inspected, so the sink still reports. Apply filepath.IsLocal or filepath.Rel beside the filesystem sink or in a same-package helper, or review the helper before disabling the rule. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
 ### `security.permissive-file-mode`
 
@@ -918,16 +907,33 @@ Flags literal file and directory modes in `os.OpenFile`, `os.Chmod`, `os.Mkdir`,
 
 **Remediation.** Use least-privilege modes such as `0600`, `0640`, `0644`, `0700`, or `0755` depending on whether the target is a file or directory.
 
+### `security.plaintext-transport-literal`
+
+- **Pillar:** security
+- **Default severity:** advisory
+- **Default-enabled:** no (opt-in)
+- **Confidence:** medium
+- **Capability:** parser
+- **Tags:** `http`, `security`, `transport`
+
+Flags an `http://` URL that names a remote host and is passed to a `net/http` client: `http.Get`, `http.Head`, `http.Post`, `http.PostForm`, `http.NewRequest`, `http.NewRequestWithContext`, or `Get`, `Head`, `Post` or `PostForm` on `http.DefaultClient` or on an `http.Client` the same function creates. The URL can be a string literal, a `+` concatenation or `fmt.Sprintf` format that starts with one, a local string known at the call, or a package-level constant or variable of the same package. For production code, constants and variables declared only in `_test.go` files are not read, because a production build never compiles them.
+
+The host must be written in the literal. `"http://" + host` and `"http://%s/status"` stay quiet because the rule cannot tell whether that host is local. Loopback hosts (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), the unspecified addresses `0.0.0.0` and `::`, link-local addresses (`169.254.0.0/16`, `fe80::/10`), their IPv4-mapped forms, and the cloud metadata names `metadata` and `metadata.google.internal` stay quiet too. A DNS name that only starts like an address, such as `127.api.example`, reports. URLs in comments, struct tags, log text and constants that are never passed to a client are not checked. A client reached through a struct field or a parameter is not recognised. A placeholder host used with a Unix-socket transport, such as `http://unix/`, reports like any other host.
+
+Each finding's metadata carries the host (`host`) and the client call (`sink`).
+
+**Remediation.** Use https:// for remote endpoints; keep http:// for loopback and metadata addresses, or for a network path you have confirmed is private and trusted.
+
+**Known precision limit.** An http:// address for a service on a private network, such as a sidecar or cluster-internal name, reports because the rule cannot see the network path. Use https:// where the service supports it, or confirm the path stays on a trusted private network before disabling the rule. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+
 ### `security.request-body-without-limit`
 
 - **Pillar:** security
 - **Default severity:** advisory
-- **Default-enabled:** no
+- **Default-enabled:** no (opt-in)
 - **Confidence:** medium
 - **Capability:** parser
 - **Tags:** `http`, `security`
-
-Opt-in after calibration: it reported seven findings on the 0.6.0 precision corpus before its repair, too few to show it is right often enough to report by default, so it is off rather than deleted. Enable it with `rules.security.request-body-without-limit.enabled: true`.
 
 Flags `io.ReadAll` or `ioutil.ReadAll` calls that read a handler's `*http.Request.Body` directly in production files without local evidence of `http.MaxBytesReader` or `io.LimitReader`. Reads of unrelated `io.Reader` values, test files, and already-limited wrapper expressions are ignored. A function that reads a request this program built is not reported either: an `http.RoundTripper` method with the exact `RoundTrip(*http.Request) (*http.Response, error)` signature, which receives the client's own outgoing request, and a helper taking a `testing.TB` or `*testing.T`, `*testing.B` or `*testing.F` parameter, which only runs under `go test`.
 
@@ -987,6 +993,30 @@ Each finding's metadata carries the reason (`text-template-response`, `raw-html-
 **Remediation.** Render HTML with `html/template` so output is auto-escaped, or escape request-derived values with `html.EscapeString` before writing them to the response.
 
 **Known precision limit.** A custom sanitizer or safe rendering abstraction outside the current function is not visible to the local taint proof. Use html/template or html.EscapeString visibly before the response sink, or review the abstraction before disabling the rule. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+
+### `security.timing-safe-comparison`
+
+- **Pillar:** security
+- **Default severity:** advisory
+- **Default-enabled:** no (opt-in)
+- **Confidence:** medium
+- **Capability:** parser
+- **Tags:** `crypto`, `security`, `timing`
+
+Flags a digest compared with `==`, `!=` or `bytes.Equal` against a value that is not a constant. Such a comparison stops at the first differing byte, so its timing can reveal how much of a forged value was right.
+
+The digest must be computed in the same function, or returned by a function of the same package whose body computes it. A variable that is only named `signature` never counts.
+
+- An HMAC (`hmac.New(...).Sum`) reports unless its key is a salt-named variable or field without an explicit secret name. The rule applies the plain-hash comparison check to that digest.
+- A plain hash reports only when a name in the comparison carries one of these words: `auth`, `credential`, `csrf`, `mac`, `nonce`, `otp`, `password`, `secret`, `session`, `sign`, `signature`. `key` and `token` are left out because they usually name cache keys and pagination tokens. The hash packages are `crypto/md5`, `crypto/sha1`, `crypto/sha256`, `crypto/sha512` and the `golang.org/x/crypto` packages `sha3`, `blake2b`, `blake2s`, `md4` and `ripemd160`.
+
+A hex, base64, base32 or `%x` encoding of a digest, or its `string` or `[]byte` conversion, counts as the digest. `hmac.Equal` and `subtle.ConstantTimeCompare` are the safe forms and never report. A comparison with a literal, `nil` or a constant of the same package stays quiet. Helpers are followed one level only, and methods and functions of other packages are not read. For production code, helpers and constants declared only in `_test.go` files are not read either, because a production build never compiles them.
+
+Each finding's metadata carries the comparison (`comparison`) and whether the digest is an `hmac` or a `hash` (`digest`).
+
+**Remediation.** Compare MACs, signatures and token digests with hmac.Equal or subtle.ConstantTimeCompare so the time taken does not reveal how many bytes matched.
+
+**Known precision limit.** A hash of public content compared beside a name that carries a secret word, such as a session cache entry's checksum, reports even though no secret can leak through its timing. Use hmac.Equal or subtle.ConstantTimeCompare for MACs and secrets, or review that the compared digest is public before disabling the rule. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
 ### `security.tls-insecure-config`
 

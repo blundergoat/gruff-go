@@ -5,6 +5,7 @@
 package rule
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -617,6 +618,78 @@ func assertNoRawSecret(t *testing.T, item finding.Finding, raw string) {
 	if preview, ok := item.Metadata["preview"].(string); ok {
 		if preview == raw || strings.Contains(preview, raw) {
 			t.Errorf("rule preview leaks raw secret: %q", preview)
+		}
+	}
+}
+
+// TestRequiredLiteralIsPartOfEveryMatch pins the text each secret pattern's file check looks for, and checks real matches hold it.
+//
+// A check text that a match can lack would make the rule skip a file with a secret in it, so every spelling a pattern allows is tried.
+// Returns no value.
+func TestRequiredLiteralIsPartOfEveryMatch(t *testing.T) {
+	body := strings.Repeat("0", 34) + "ZZ"
+	cases := []struct {
+		name    string
+		pattern *regexp.Regexp
+		want    string
+		matches []string
+	}{
+		{"private key", privateKeyPattern, "PRIVATE KEY-----", []string{rawPrivateKey, "-----BEGIN" + " PRIVATE KEY-----"}},
+		{"aws access key", awsAccessPattern, "A", []string{rawAWSKey, "ASIA" + "Q7R2M8N4P6T9V1X3"}},
+		{"jwt", jwtPattern, "eyJ", []string{rawJWT}},
+		{"connection string", connectionPattern, "", []string{rawConnectionURL, "REDIS://app:" + "pw@cache.internal/0"}},
+		{"github token", githubTokenPattern, "gh", []string{rawGitHubToken, "gho_" + body, "ghu_" + body, "ghs_" + body, "ghr_" + body}},
+		{"slack token", slackTokenPattern, "xox", []string{rawSlackToken, "xoxp" + rawSlackToken[4:], "xoxa" + rawSlackToken[4:], "xoxr" + rawSlackToken[4:]}},
+		{"stripe live key", stripeLiveKeyPattern, "_live_", []string{rawStripeKey, "pk" + rawStripeKey[2:], "rk" + rawStripeKey[2:]}},
+		{"google api key", googleAPIKeyPattern, "AIza", []string{rawGoogleAPIKey}},
+		{"anthropic api key", anthropicAPIKeyPattern, "sk-ant-", []string{rawAnthropicAPIKey}},
+		{"npm token", npmTokenPattern, "npm_", []string{rawNPMToken, rawNPMPatToken}},
+		{"gitlab token", gitLabTokenPattern, "gl", []string{rawGitLabToken, "glptt" + rawGitLabToken[5:], "glrt" + rawGitLabToken[5:], "gloas" + rawGitLabToken[5:]}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := requiredLiteral(tc.pattern)
+			if got != tc.want {
+				t.Errorf("requiredLiteral = %q, want %q", got, tc.want)
+			}
+			for _, match := range tc.matches {
+				if !tc.pattern.MatchString(match) {
+					t.Fatalf("fixture %q does not match the pattern", match)
+				}
+				if !strings.Contains(match, got) {
+					t.Errorf("match %q lacks the required text %q", match, got)
+				}
+			}
+		})
+	}
+}
+
+// TestRequiredLiteralGivesUpWhereAMatchCanLackTheText checks the pattern shapes that decide whether text is required.
+//
+// An alternative, an optional part and a case-insensitive literal allow a match without the text, so none of them may supply it.
+// Returns no value.
+func TestRequiredLiteralGivesUpWhereAMatchCanLackTheText(t *testing.T) {
+	cases := []struct {
+		pattern string
+		want    string
+	}{
+		{`abc`, "abc"},
+		{`ab|cd`, ""},
+		{`(?:ab|cd)xyz`, "xyz"},
+		{`a?bcd`, "bcd"},
+		{`(?:abc)*d`, "d"},
+		{`(?:xyz){0,3}q`, "q"},
+		{`(abc)+d`, "abc"},
+		{`(?:xyz){2,}q`, "xyz"},
+		{`[ab]cd`, "cd"},
+		{`ab.cde`, "cde"},
+		{`(?i)abc`, ""},
+		{`(?i)abc://`, ""},
+		{`\x{FFFD}abc`, ""},
+	}
+	for _, tc := range cases {
+		if got := requiredLiteral(regexp.MustCompile(tc.pattern)); got != tc.want {
+			t.Errorf("requiredLiteral(%q) = %q, want %q", tc.pattern, got, tc.want)
 		}
 	}
 }

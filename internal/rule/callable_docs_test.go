@@ -343,6 +343,9 @@ func Clear() {}
 // Value handles overflow.
 // +Inf is returned on positive overflow.
 func Value() float64 { return 0 }
+// Ratio divides the totals.
+// +Inf: positive infinity is returned when the denominator is zero.
+func Ratio() float64 { return 0 }
 `)
 	assertReturnDocMessages(t, findings, []string{
 		`doc comment on function "Reset" does not say that it returns no value`,

@@ -7,9 +7,11 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -311,7 +313,7 @@ func TestListRulesListsBuiltInCatalogueUnderAProjectConfig(t *testing.T) {
 }
 
 // TestListRulesAndDiagnostics checks the list-rules JSON catalogue and the exit 2 a user gets for a missing path or an unparsable file.
-// Every medium- or low-confidence rule must ship false-positive guidance, and the catalogue is pinned at 78 rules with 43 medium or low.
+// Every medium- or low-confidence rule must ship false-positive guidance, and the catalogue is pinned at 79 rules with 45 medium or low.
 // Returns no value.
 func TestListRulesAndDiagnostics(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -352,8 +354,8 @@ func TestListRulesAndDiagnostics(t *testing.T) {
 		}
 	}
 	// Update these pinned counts when the catalogue total changes or a rule moves into or out of medium or low confidence.
-	if len(catalogue.Rules) != 78 || precisionRuleCount != 43 {
-		t.Fatalf("list-rules counts = %d total, %d medium/low; want 78 and 43", len(catalogue.Rules), precisionRuleCount)
+	if len(catalogue.Rules) != 79 || precisionRuleCount != 45 {
+		t.Fatalf("list-rules counts = %d total, %d medium/low; want 79 and 45", len(catalogue.Rules), precisionRuleCount)
 	}
 
 	// A path that does not exist, such as a typo on the command line, makes analyse exit 2.
@@ -743,5 +745,93 @@ func writeFile(t *testing.T, root, rel, contents string) {
 	}
 	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// useGoCPUs makes Go run on count CPUs until the test ends, which fixes how many rule workers a scan starts.
+//
+// The setting covers the whole process, so a test that calls it must not run in parallel with other tests.
+// Returns no value.
+func useGoCPUs(t *testing.T, count int) {
+	t.Helper()
+	previous := runtime.GOMAXPROCS(count)
+	t.Cleanup(func() { runtime.GOMAXPROCS(previous) })
+}
+
+// TestAnalyseReportIsTheSameWithOneRuleWorkerAndFour compares one and four workers across JSON, text and SARIF reports.
+//
+// Ten files each put three findings from different rules on one line; one file does not parse and one holds a NUL byte.
+// The report, the error output and the exit code must be the same for both worker counts.
+//
+// A failure means a scan's result depends on how many CPUs it runs on.
+// Returns no value.
+func TestAnalyseReportIsTheSameWithOneRuleWorkerAndFour(t *testing.T) {
+	root := t.TempDir()
+	const sharedLine = 3
+	for index := range 10 {
+		// Line 3 has an exported function without a doc comment, nine parameters and the placeholder name tmp.
+		body := fmt.Sprintf("package pkg%02d\n\nfunc GetTotal%d(a, b, c, d, e, f, g, h, i int) int { tmp := a + b; return tmp + c + d + e + f + g + h + i }\n", index, index)
+		writeFile(t, root, fmt.Sprintf("pkg%02d/total.go", index), body)
+	}
+	writeFile(t, root, "broken/broken.go", "package broken\n\nfunc broken(\n")
+	writeFile(t, root, "nul/nul.go", "package nul\n\x00")
+	t.Chdir(root)
+
+	scan := func(t *testing.T, workers int, format string) (string, string, int) {
+		t.Helper()
+		useGoCPUs(t, workers)
+		return runGoldenCLI("analyse", "--no-config", "--no-interaction", "--no-baseline", "--format", format, "--fail-on", "none", ".")
+	}
+	for _, format := range []string{"json", "text", "sarif"} {
+		t.Run(format, func(t *testing.T) {
+			oneWorkerOut, oneWorkerErr, oneWorkerCode := scan(t, 1, format)
+			fourWorkerOut, fourWorkerErr, fourWorkerCode := scan(t, 4, format)
+			// The two files that cannot be parsed invalidate the run, so it exits 2 even under --fail-on none.
+			if oneWorkerCode != 2 || fourWorkerCode != 2 {
+				t.Errorf("exit codes = %d with one worker and %d with four, want 2 for both", oneWorkerCode, fourWorkerCode)
+			}
+			if fourWorkerOut != oneWorkerOut {
+				t.Errorf("stdout with four workers differs from one worker:\n--- one\n%s\n--- four\n%s", oneWorkerOut, fourWorkerOut)
+			}
+			if fourWorkerErr != oneWorkerErr {
+				t.Errorf("stderr with four workers = %q, want the one-worker stderr %q", fourWorkerErr, oneWorkerErr)
+			}
+		})
+	}
+
+	// The comparison above proves nothing on an empty report, so the four-worker report must hold what the fixture was built to produce.
+	out, _, _ := scan(t, 4, "json")
+	var report struct {
+		Diagnostics []struct {
+			File    string `json:"file"`
+			Message string `json:"message"`
+		} `json:"diagnostics"`
+		Findings []struct {
+			RuleID string `json:"ruleId"`
+			File   string `json:"file"`
+			Line   int    `json:"line"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("four-worker JSON report does not decode: %v", err)
+	}
+	if len(report.Diagnostics) != 2 || report.Diagnostics[0].File != "broken/broken.go" || report.Diagnostics[1].Message != "Go source contains a NUL byte." {
+		t.Errorf("diagnostics = %#v, want the parse failure of broken/broken.go and then the NUL byte of nul/nul.go", report.Diagnostics)
+	}
+	rulesOnSharedLine := map[string]map[string]bool{}
+	for _, item := range report.Findings {
+		if item.Line != sharedLine {
+			continue
+		}
+		if rulesOnSharedLine[item.File] == nil {
+			rulesOnSharedLine[item.File] = map[string]bool{}
+		}
+		rulesOnSharedLine[item.File][item.RuleID] = true
+	}
+	for index := range 10 {
+		file := fmt.Sprintf("pkg%02d/total.go", index)
+		if len(rulesOnSharedLine[file]) < 3 {
+			t.Errorf("%s line %d has findings from rules %v, want at least three rules", file, sharedLine, rulesOnSharedLine[file])
+		}
 	}
 }

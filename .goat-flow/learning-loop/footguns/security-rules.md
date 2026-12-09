@@ -1,6 +1,6 @@
 ---
 category: security-rules
-last_reviewed: 2026-10-03
+last_reviewed: 2026-12-09
 ---
 
 # Security-Rule Footguns
@@ -155,6 +155,22 @@ Evidence:
 
 How to avoid repeating: when one rule grows a second proof for a property it already decides elsewhere, diff the two against the same character set before shipping. Ask what the *sink* accepts, not what the guard inspects - a redirect target reaches a URL parser with its own equivalences, so `\`, percent-encoding, and case folding all belong in the comparison. A proof that admits fewer spellings than the sink is a false negative, not conservatism.
 
+In the 0.7.0 Go repair, Chi's literal route matched a parsed path or route context. The redirect used `http.Request.RequestURI`, which retains the raw client request target and can include an authority. Require the guard to constrain the expression sent to the sink before clearing the finding. `internal/rule/security_request_source.go` (search: `"RequestURI": true`) classifies this field as request-controlled, and `internal/rule/security_request_url.go` (search: `func destinationHasConstraint`) owns the destination proof.
+
+## Footgun: same-package context includes `_test.go` files that production builds never compile
+
+**Status:** active | **Created:** 2026-12-09 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** which sibling files a rule may read when it judges production code
+**Trigger phase:** ACT
+
+`Context.ProjectUnits` holds every parsed `.go` file in the scanned file's directory, test files included (`internal/analysis/package_context.go`, search: `func projectContextFiles`). A rule that looks up a same-package declaration by filtering `ProjectUnits` on directory and package clause can find one that exists only in a `_test.go` file. `go build` never compiles that declaration, so the rule judges production code by code that does not ship.
+
+In 0.7.0 review probes this cut both ways. A `const serviceURL = "http://…"` in `config_test.go` made `security.plaintext-transport-literal` report a production `http.Get(serviceURL)`, and a containment helper declared only in `helpers_test.go` kept `security.path-traversal-file-access` quiet. The rule tests missed both because every sibling fixture had a production file name.
+
+How to avoid:
+- Read same-package declarations through `samePackageSiblings` (`internal/rule/security_timing_compare.go`, search: `func samePackageSiblings`). It skips `_test.go` siblings when the scanned file is production code and keeps them for a test file.
+- Give a new sibling-reading rule one fixture whose sibling is a `_test.go` file. `internal/rule/security_path_traversal_test.go` (search: `helper declared only in a test file reports`) and `internal/rule/security_plaintext_transport_test.go` (search: `constant in a test file stays quiet`) pin the two directions.
+
 ## Resolved Entries
 
 ## Footgun: URL parsing hid request destinations through two independent routes
@@ -189,7 +205,7 @@ hallucination-risk: high (a PR review flagged "Clean is not containment" as if i
 
 `filepath.Clean` normalises a path but does **not** constrain it (`Clean("../../etc/passwd")` is unchanged), so unlike `filepath.Rel` / `IsLocal` / `Base` it is not genuine path-traversal containment. PR #4's review (Copilot) correctly flagged that the path-traversal rule treated `Clean` as evidence. Acting on it was bigger than it looked, because two separate code paths suppressed a Clean'd request value:
 
-- **The sanitizer word list.** `internal/rule/security_path_traversal.go` (search: `pathSanitizerWords`) contained `"clean"`. That governed the **inline** sink form `os.Open(filepath.Clean(r.FormValue("f")))`, where the inline-sanitizer check (search: `argHasInlineSanitizer`) matched the `Clean` call name.
+- **The sanitizer word list.** The former `pathSanitizerWords` list contained `"clean"`, so the inline check accepted `os.Open(filepath.Clean(r.FormValue("f")))`. The current rule checks containment in `internal/rule/security_path_traversal.go` (search: `func isPathContainmentAPI`).
 - **Taint propagation.** `internal/rule/security_request_source.go` (search: `func (s *requestTaintScope) directRequestExpr`) propagated taint only through string builders, conversions, and `+`; an arbitrary call such as `filepath.Clean(x)` broke the chain. So the **variable-stored** form `c := filepath.Clean(r.FormValue("f")); os.Open(c)` was silent regardless of the word list, because `c` was never marked tainted.
 
 Deleting `"clean"` from `pathSanitizerWords` alone would have made the inline form fire but left the var-stored form silent - an inconsistent half-fix where adding a local variable suppressed the finding. The fix made `path.Clean` / `filepath.Clean` taint-transparent in `directRequestExpr`, removed `"clean"` from containment/sanitizer word lists where Clean alone was not enough, and added regression tests for inline and stored Clean forms.

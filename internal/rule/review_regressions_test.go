@@ -374,7 +374,13 @@ func handle(r *http.Request) {
 		"    runs-on: ubuntu-latest\n" +
 		"    steps:\n" +
 		"    - if: github.event_name == 'push'\n" +
-		"      run: echo ${{ secrets.DEPLOY_TOKEN }}\n"
+		"      run: echo ${{ secrets.DEPLOY_TOKEN }}\n" +
+		"  build:\n" +
+		"    steps:\n" +
+		"    - uses: actions/checkout@v4\n" +
+		"      with:\n" +
+		"        ref: ${{ github.head_ref }}\n" +
+		"    - run: make build\n"
 	wfUnit := parserpkg.Unit{File: source.File{Path: ".github/workflows/ci.yml", Type: source.FileTypeText}, Source: workflow}
 	prFindings := (GitHubActionsPullRequestTargetRule{}).AnalyzeUnit(wfUnit, Context{})
 	if len(prFindings) != 1 || prFindings[0].Location.Line != 5 {
@@ -389,7 +395,7 @@ func handle(r *http.Request) {
 	}
 
 	// Flow mappings and flow sequences split over lines still name pull_request_target, while a nested filter value inside one does not.
-	steps := "jobs:\n  b:\n    steps:\n      - uses: actions/checkout@v4\n"
+	steps := "jobs:\n  b:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n      - run: make build\n"
 	flowCases := []struct {
 		name     string
 		on       string

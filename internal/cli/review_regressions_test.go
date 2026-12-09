@@ -161,18 +161,20 @@ func TestMigrateConfigHandlesSelectionRetiredRulesAndEmptyMinimumSeverity(t *tes
 	}
 }
 
-// TestAnalyseIgnoresRetiredDeferInLoop checks an old config still scans and explains the retirement.
-// A select list containing only the retired rule must not enable the defaults.
+// TestAnalyseIgnoresRetiredRules checks that an old config still scans and explains each retirement once.
+// A selection containing only retired rules runs zero rules.
 // Returns no value.
-func TestAnalyseIgnoresRetiredDeferInLoop(t *testing.T) {
+func TestAnalyseIgnoresRetiredRules(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
 	input := "package sample\n\nfunc work() {\n\tfor range 2 {\n\t\tdefer cleanup()\n\t}\n}\n"
 	if err := os.WriteFile("sample.go", []byte(input), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	yaml := "schemaVersion: gruff-go.config.v0.1\nselection:\n  rules: [maintainability.defer-in-loop]\n" +
-		"  excludeRules: [maintainability-defer-in-loop]\nrules:\n  maintainability.defer-in-loop:\n    enabled: false\n"
+	yaml := "schemaVersion: gruff-go.config.v0.1\nselection:\n" +
+		"  rules: [maintainability.defer-in-loop, dependency.go-mod-local-replace, security-insecure-random-secret]\n" +
+		"  excludeRules: [maintainability-defer-in-loop, dependency-go-mod-local-replace]\n" +
+		"rules:\n  security.insecure-random-secret:\n    enabled: true\n"
 	if err := os.WriteFile(".gruff-go.yaml", []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -181,9 +183,10 @@ func TestAnalyseIgnoresRetiredDeferInLoop(t *testing.T) {
 	if code != 0 || !json.Valid(stdout.Bytes()) {
 		t.Fatalf("analyse exit = %d; stderr = %s; stdout = %s", code, &stderr, &stdout)
 	}
-	// The config names the retired rule in three places, yet stderr must carry the notice exactly once.
-	if strings.Count(stderr.String(), "maintainability.defer-in-loop was retired") != 1 {
-		t.Fatalf("stderr = %q, want the retirement notice", stderr.String())
+	for _, id := range []string{"maintainability.defer-in-loop", "dependency.go-mod-local-replace", "security.insecure-random-secret"} {
+		if strings.Count(stderr.String(), id+" was retired") != 1 {
+			t.Fatalf("stderr = %q, want one retirement notice for %s", stderr.String(), id)
+		}
 	}
 	if strings.Contains(stdout.String(), "\"ruleId\":") {
 		t.Fatalf("retired-only selection emitted findings: %s", &stdout)

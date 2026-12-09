@@ -81,13 +81,15 @@ func defaultSecurityUnitRules() []UnitRule {
 		PermissiveFileModeRule{},
 		RequestBodyWithoutLimitRule{},
 		ArchivePathTraversalRule{},
-		InsecureRandomSecretRule{},
 		WeakCryptoRule{},
 		RequestControlledURLRule{},
 		PathTraversalFileAccessRule{},
 		OpenRedirectRule{},
 		UnsafeDeserializationRule{},
 		XXECandidateRule{},
+		TimingSafeComparisonRule{},
+		JWTVerifyBypassRule{},
+		PlaintextTransportLiteralRule{},
 		TemplateInjectionXSSRule{},
 		GitHubActionsUnpinnedActionRule{},
 		GitHubActionsRemoteShellRule{},
@@ -102,7 +104,6 @@ func defaultSecurityUnitRules() []UnitRule {
 // They emit the security pillar but carry dependency.* IDs to mirror the cross-port dependency rule family.
 func defaultDependencyUnitRules() []UnitRule {
 	return []UnitRule{
-		GoModLocalReplaceRule{},
 		GoModRemoteReplaceRule{},
 	}
 }

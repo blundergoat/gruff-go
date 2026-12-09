@@ -262,9 +262,10 @@ func (r FunctionLengthRule) Definition() Definition {
 //
 // In a test file, table-fixture lines are subtracted; in any file, a keyed literal passed directly to a call counts as one line.
 //
-// The unit is the scanned file; it returns one finding per function still over the limit after those discounts.
+// The unit is the scanned file, and runCtx supplies the file's code-bearing lines, which the contextual naming rule also reads.
+// It returns one finding per function still over the limit after those discounts.
 // A non-Go unit, or one with no function whose raw line span exceeds the limit, yields nil; otherwise the result is non-nil and may be empty.
-func (r FunctionLengthRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
+func (r FunctionLengthRule) AnalyzeUnit(unit parser.Unit, runCtx Context) []finding.Finding {
 	if unit.File.Type != source.FileTypeGo {
 		return nil
 	}
@@ -280,7 +281,7 @@ func (r FunctionLengthRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.F
 	if !hasCandidate {
 		return nil
 	}
-	codeLines := codeBearingLines(unit.Source)
+	codeLines := runCtx.sharedCodeBearingLines(unit)
 	funcDecls := funcDeclsByKey(unit.FileSet, unit.AST)
 	findings := []finding.Finding{}
 	for _, fn := range unit.Functions {

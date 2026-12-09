@@ -1,7 +1,7 @@
 // Package rule defines gruff-go's rule registry and analysers.
 //
-// This file implements parser-only HTTP security checks; security.http-client-no-timeout is on by default.
-// security.request-body-without-limit is off by default, and both check production files only.
+// This file implements the parser-only HTTP security checks security.http-client-no-timeout and security.request-body-without-limit.
+// Both rules check production files. The request-body rule runs when a project opts in.
 // Without type information, net/http and io are matched through the import names each file declares.
 package rule
 
@@ -19,7 +19,7 @@ import (
 type HTTPClientNoTimeoutRule struct{}
 
 // Definition declares the security.http-client-no-timeout rule for static client literals.
-// It returns the same metadata on every call: an advisory, high-confidence security rule enabled by default.
+// It returns the default-enabled advisory rule with medium confidence.
 func (HTTPClientNoTimeoutRule) Definition() Definition {
 	return Definition{
 		ID:                  "security.http-client-no-timeout",
@@ -73,7 +73,7 @@ func (HTTPClientNoTimeoutRule) AnalyzeUnit(unit parser.Unit, _ Context) []findin
 type RequestBodyWithoutLimitRule struct{}
 
 // Definition declares the security.request-body-without-limit rule for unbounded handler body reads.
-// It returns the same metadata on every call: an advisory, medium-confidence security rule that is disabled by default.
+// It returns the advisory, medium-confidence definition for this opt-in rule.
 func (RequestBodyWithoutLimitRule) Definition() Definition {
 	return Definition{
 		ID:             "security.request-body-without-limit",

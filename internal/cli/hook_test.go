@@ -549,3 +549,239 @@ func TestExportGitTreeIgnoresExportIgnoreAttributes(t *testing.T) {
 		t.Fatalf("export-ignored workflow missing from base export: %v", err)
 	}
 }
+
+// openRedirectHandler returns a handler file for package web whose one handler, called name, runs body.
+// body is spliced verbatim with w and r in scope, and isAllowedDestination is declared for the guarded journey.
+func openRedirectHandler(name string, body string) string {
+	return "// Package web serves the redirects a visitor asks for.\npackage web\n\nimport \"net/http\"\n\n" +
+		"// isAllowedDestination reports whether target is on the site's allowlist.\nfunc isAllowedDestination(target string) bool { return target == \"/home\" }\n\n" +
+		"// " + name + " redirects the visitor.\nfunc " + name + "(w http.ResponseWriter, r *http.Request) {\n\t" + body + "\n}\n"
+}
+
+// TestOpenRedirectReportsWhenEnabledInScanAndHook checks that a project's opt-in applies to both entry points.
+//
+// Both report the submitted destination. The advisory finding makes analyse exit 1.
+// The hook keeps gruff.hook.v2 and its exit rule: exit 0 by default, exit 1 with --fail-on advisory.
+// The HTTPS upgrade, safe relative prefix and allowlist guard the rule recognises stay quiet in both. Returns no value.
+func TestOpenRedirectReportsWhenEnabledInScanAndHook(t *testing.T) {
+	root := t.TempDir()
+	const ruleID = "security.open-redirect-candidate"
+	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\nrules:\n  "+ruleID+":\n    enabled: true\n")
+	writeFile(t, root, "next.go", openRedirectHandler("Next", `http.Redirect(w, r, r.FormValue("next"), http.StatusFound)`))
+	writeFile(t, root, "upgrade.go", openRedirectHandler("Upgrade", `http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)`))
+	writeFile(t, root, "relative.go", openRedirectHandler("Account", `http.Redirect(w, r, "/account/"+r.FormValue("page"), http.StatusFound)`))
+	writeFile(t, root, "guarded.go", openRedirectHandler("Guarded", "target := r.FormValue(\"next\")\n\tif !isAllowedDestination(target) {\n\t\treturn\n\t}\n\thttp.Redirect(w, r, target, http.StatusFound)"))
+	t.Chdir(root)
+	var stdout, stderr bytes.Buffer
+	if code := Main([]string{"analyse", "--format", "json", "."}, &stdout, &stderr); code != 1 {
+		t.Fatalf("analyse exit = %d, want 1 from the advisory gate; stderr = %s", code, stderr.String())
+	}
+	var analysed struct {
+		Findings []struct {
+			RuleID string `json:"ruleId"`
+			File   string `json:"file"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &analysed); err != nil {
+		t.Fatalf("decode analyse report: %v\n%s", err, stdout.String())
+	}
+	analyseFiles := []string{}
+	for _, item := range analysed.Findings {
+		if item.RuleID == ruleID {
+			analyseFiles = append(analyseFiles, item.File)
+		}
+	}
+	if len(analyseFiles) != 1 || analyseFiles[0] != "next.go" {
+		t.Fatalf("analyse %s files = %v, want only next.go", ruleID, analyseFiles)
+	}
+
+	payload, code := runHookReport(t, "hook", "--format", "json", "next.go", "upgrade.go", "relative.go", "guarded.go")
+	if code != 0 || payload.ContractVersion != "gruff.hook.v2" {
+		t.Fatalf("hook exit = %d contract = %q, want advisory exit 0 and gruff.hook.v2", code, payload.ContractVersion)
+	}
+	hookFiles := []string{}
+	for _, item := range payload.Findings {
+		if item.RuleID == ruleID {
+			hookFiles = append(hookFiles, item.File)
+		}
+	}
+	if len(hookFiles) != 1 || hookFiles[0] != "next.go" {
+		t.Fatalf("hook %s files = %v, want only next.go", ruleID, hookFiles)
+	}
+	if _, gated := runHookReport(t, "hook", "--format", "json", "--fail-on", "advisory", "next.go"); gated != 1 {
+		t.Fatalf("hook --fail-on advisory exit = %d, want 1", gated)
+	}
+}
+
+// optInSecurityFindingFiles returns four files of package shop, keyed by file name, that each hold one security finding:
+// an open redirect, an HMAC compared with ==, unverified JWT claims and a plaintext http:// request.
+// The plaintext URL carries secret as its password, so a caller can check that no output repeats it.
+func optInSecurityFindingFiles(secret string) map[string]string {
+	return map[string]string{
+		"redirect.go": `// Package shop serves a small storefront.
+package shop
+
+import "net/http"
+
+// Next redirects the visitor.
+func Next(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, r.FormValue("next"), http.StatusFound)
+}
+`,
+		"webhook.go": `package shop
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+)
+
+// validWebhook reports whether signature matches body.
+func validWebhook(body []byte, signature string, key []byte) bool {
+	mac := hmac.New(sha256.New, key)
+	mac.Write(body)
+	return hex.EncodeToString(mac.Sum(nil)) == signature
+}
+`,
+		"session.go": `package shop
+
+import "github.com/golang-jwt/jwt/v5"
+
+// subject returns the token's subject claim.
+func subject(tokenString string) (string, error) {
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(tokenString, claims); err != nil {
+		return "", err
+	}
+	return claims.GetSubject()
+}
+`,
+		"billing.go": "package shop\n\nimport \"net/http\"\n\n// charge asks the billing service.\nfunc charge() (*http.Response, error) {\n" +
+			"\treturn http.Get(\"http://svc:" + secret + "@billing.example.net:8443/charge\")\n}\n",
+	}
+}
+
+// securityScanReport holds the findings and suppression audit rows from analyse JSON reports.
+type securityScanReport struct {
+	Findings []struct {
+		RuleID string `json:"ruleId"`
+		File   string `json:"file"`
+	} `json:"findings"`
+	Suppressions []struct {
+		Rule       string   `json:"rule"`
+		Paths      []string `json:"paths"`
+		Suppressed int      `json:"suppressed"`
+		Source     string   `json:"source"`
+	} `json:"suppressions"`
+}
+
+// runSecretFreeScan runs Main with args and fails the test when stdout or stderr repeats secret.
+// When decode is true it decodes stdout as a JSON report; it returns that report, empty otherwise, and Main's exit code.
+func runSecretFreeScan(t *testing.T, secret string, decode bool, args ...string) (securityScanReport, int) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := Main(args, &stdout, &stderr)
+	if strings.Contains(stdout.String(), secret) || strings.Contains(stderr.String(), secret) {
+		t.Fatalf("%v repeats the URL password:\n%s\n%s", args, stdout.String(), stderr.String())
+	}
+	var report securityScanReport
+	if decode {
+		if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+			t.Fatalf("decode %v: %v\n%s", args, err, stdout.String())
+		}
+	}
+	return report, code
+}
+
+// TestOptInSecurityRulesFollowBaselineSkipAndRedaction checks that four security rules stay off until the project opts in.
+//
+// Each reports once and stays quiet under examples/, where the three rules with no path check of their own leave an audit row.
+// A #nosec comment hides one inline, a generated baseline holds all four and the next run reports none.
+// No report or baseline repeats the URL's password. Returns no value.
+func TestOptInSecurityRulesFollowBaselineSkipAndRedaction(t *testing.T) {
+	const secret = "sentinel-billing-password"
+	fileByRule := map[string]string{
+		"security.jwt-verify-bypass":           "session.go",
+		"security.open-redirect-candidate":     "redirect.go",
+		"security.plaintext-transport-literal": "billing.go",
+		"security.timing-safe-comparison":      "webhook.go",
+	}
+	root := t.TempDir()
+	writeFile(t, root, ".gruff-go.yaml", `schemaVersion: gruff-go.config.v0.1
+rules:
+  security.jwt-verify-bypass:
+    enabled: true
+  security.open-redirect-candidate:
+    enabled: true
+  security.plaintext-transport-literal:
+    enabled: true
+  security.timing-safe-comparison:
+    enabled: true
+`)
+	for name, source := range optInSecurityFindingFiles(secret) {
+		writeFile(t, root, name, source)
+		writeFile(t, root, "examples/"+name, source)
+	}
+	writeFile(t, root, "status.go", "package shop\n\nimport \"net/http\"\n\n// status asks the status page.\nfunc status() (*http.Response, error) {\n"+
+		"\treturn http.Get(\"http://status.example.net/health\") // #nosec\n}\n")
+	t.Chdir(root)
+
+	run := func(decode bool, args ...string) (securityScanReport, int) {
+		t.Helper()
+		return runSecretFreeScan(t, secret, decode, args...)
+	}
+
+	unconfigured, _ := run(true, "analyse", "--format", "json", "--no-config", ".")
+	for _, item := range unconfigured.Findings {
+		if _, optIn := fileByRule[item.RuleID]; optIn {
+			t.Errorf("%s reported in %s before opt-in", item.RuleID, item.File)
+		}
+	}
+	report, _ := run(true, "analyse", "--format", "json", ".")
+	reported := map[string][]string{}
+	for _, item := range report.Findings {
+		reported[item.RuleID] = append(reported[item.RuleID], item.File)
+	}
+	skipped := map[string]int{}
+	for _, row := range report.Suppressions {
+		if len(row.Paths) == 1 {
+			skipped[row.Source+" "+row.Rule+" "+row.Paths[0]] = row.Suppressed
+		}
+	}
+	for ruleID, file := range fileByRule {
+		if files := reported[ruleID]; len(files) != 1 || files[0] != file {
+			t.Errorf("%s reported in %v, want only %s", ruleID, files, file)
+		}
+		// The open-redirect rule leaves example paths out itself, as the older request rules do, so the skip never sees its finding.
+		if ruleID == "security.open-redirect-candidate" {
+			continue
+		}
+		if count := skipped["built-in "+ruleID+" examples/"+file]; count != 1 {
+			t.Errorf("%s built-in test-path row for examples/%s counts %d, want 1; rows = %+v", ruleID, file, count, report.Suppressions)
+		}
+	}
+	if count := skipped["inline security.plaintext-transport-literal status.go"]; count != 1 {
+		t.Errorf("#nosec row for status.go counts %d, want 1; rows = %+v", count, report.Suppressions)
+	}
+	run(false, "analyse", ".")
+
+	if _, code := run(false, "analyse", "--generate-baseline", "baseline.json", "."); code != 0 {
+		t.Fatalf("generate-baseline exit = %d, want 0", code)
+	}
+	baselineText, err := os.ReadFile(filepath.Join(root, "baseline.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(baselineText), secret) {
+		t.Fatalf("baseline repeats the URL password:\n%s", baselineText)
+	}
+	for ruleID := range fileByRule {
+		if !strings.Contains(string(baselineText), ruleID) {
+			t.Errorf("generated baseline has no %s entry", ruleID)
+		}
+	}
+	baselined, code := run(true, "analyse", "--format", "json", "--baseline", "baseline.json", ".")
+	if code != 0 || len(baselined.Findings) != 0 {
+		t.Fatalf("baselined analyse exit = %d with %d findings, want exit 0 and none", code, len(baselined.Findings))
+	}
+}

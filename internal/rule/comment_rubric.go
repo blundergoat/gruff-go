@@ -457,12 +457,15 @@ func declarationProse(group *ast.CommentGroup) string {
 		}
 		// A leading plus can introduce a generator marker or describe a signed value such as +Inf.
 		if marker, ok := strings.CutPrefix(trimmed, "+"); ok {
+			signedValue := false
 			// Generator options after a colon or equals sign belong to the marker.
 			if end := strings.IndexAny(marker, ":="); end >= 0 {
+				// Markers chain options without spaces, so a colon and a space start prose such as “+Inf: returned on overflow.”
+				signedValue = marker[end] == ':' && strings.HasPrefix(marker[end+1:], " ")
 				marker = marker[:end]
 			}
 			// Ignore a marker name on its own. Keep a sentence such as “+Inf is returned on positive overflow.”
-			if token.IsIdentifier(marker) {
+			if !signedValue && token.IsIdentifier(marker) {
 				continue
 			}
 		}

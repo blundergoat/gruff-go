@@ -1,7 +1,6 @@
 // Package rule defines gruff-go's rule registry and analysers.
 //
-// This file holds the parser-only go.mod checks: it reads replace directives as text and never runs go list or queries a module proxy.
-// They report through dependency.go-mod-local-replace, which is opt-in, and dependency.go-mod-remote-replace, which default scans run.
+// The go.mod rule reads replace directives as text and reports remote replacements.
 package rule
 
 import (
@@ -21,52 +20,6 @@ type goModReplace struct {
 	line        int
 	replacement string
 	local       bool
-}
-
-// GoModLocalReplaceRule is the opt-in dependency.go-mod-local-replace rule for go.mod replace directives that point at a local path.
-//
-// A local path may be missing in other clones or CI, though a relative path to a module committed in the same repository still resolves.
-// The rule flags the directive either way, because it reads only the go.mod text and never checks where the path leads.
-type GoModLocalReplaceRule struct{}
-
-// Definition declares the dependency.go-mod-local-replace rule for go.mod replace directives that point a module at a local filesystem path.
-// It returns the fixed definition: advisory severity, high confidence, the security pillar, and DefaultEnabled false, so the rule is opt-in.
-func (GoModLocalReplaceRule) Definition() Definition {
-	return Definition{
-		ID:             "dependency.go-mod-local-replace",
-		Title:          "Local go.mod replace directive",
-		Description:    "Flags go.mod replace directives that redirect a dependency to a local filesystem path (./…, ../…, or an absolute path). Local replacements do not reproduce for other clones or CI and usually indicate in-progress local development that should not ship.",
-		Pillar:         finding.PillarSecurity,
-		Severity:       finding.SeverityAdvisory,
-		Confidence:     finding.ConfidenceHigh,
-		DefaultEnabled: false,
-		Tags:           []string{"dependency", "security", "supply-chain"},
-		Remediation:    "Remove the local replace before shipping and depend on a published module version, or vendor the dependency explicitly.",
-	}
-}
-
-// AnalyzeUnit emits findings for local replace directives in go.mod.
-//
-// It returns nil unless the unit file is named go.mod; otherwise it returns one finding per directive whose target isLocalReplacePath accepts.
-// Each finding records the directive's 1-indexed line and its replacement target; the slice is empty when no target is classified local.
-func (GoModLocalReplaceRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
-	if !isGoModFile(unit.File.Path) {
-		return nil
-	}
-	findings := []finding.Finding{}
-	for _, directive := range goModReplaceDirectives(unit.Source) {
-		// Non-local targets belong to dependency.go-mod-remote-replace, so with both rules on each directive is reported exactly once.
-		if !directive.local {
-			continue
-		}
-		findings = append(findings, finding.Finding{
-			Message:  "go.mod replaces a module with a local filesystem path",
-			File:     unit.File.Path,
-			Location: &finding.Location{Line: directive.line},
-			Metadata: map[string]any{"replacement": directive.replacement},
-		})
-	}
-	return findings
 }
 
 // GoModRemoteReplaceRule is the default-on dependency.go-mod-remote-replace rule for targets isLocalReplacePath does not call local.
@@ -101,7 +54,7 @@ func (GoModRemoteReplaceRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding
 	}
 	findings := []finding.Finding{}
 	for _, directive := range goModReplaceDirectives(unit.Source) {
-		// Local targets belong to the opt-in dependency.go-mod-local-replace, so they stay silent here even when that rule is off.
+		// The remote replacement rule leaves filesystem targets alone.
 		if directive.local {
 			continue
 		}

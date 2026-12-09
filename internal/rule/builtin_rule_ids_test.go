@@ -87,7 +87,6 @@ func defaultRuleIDsThroughNaming() []string {
 		"dead-code.unused-private-function",
 		"dead-code.unused-private-type",
 		"dead-code.unused-private-var",
-		"dependency.go-mod-local-replace",
 		"dependency.go-mod-remote-replace",
 		"docs.comment-rubric",
 		"docs.config-field-comment",
@@ -125,14 +124,16 @@ func defaultRuleIDsSecurityOnward() []string {
 		"security.github-actions-unpinned-action",
 		"security.http-client-no-timeout",
 		"security.http-server-no-timeout",
-		"security.insecure-random-secret",
+		"security.jwt-verify-bypass",
 		"security.open-redirect-candidate",
 		"security.path-traversal-file-access",
 		"security.permissive-file-mode",
+		"security.plaintext-transport-literal",
 		"security.request-body-without-limit",
 		"security.request-controlled-url",
 		"security.shell-command",
 		"security.template-injection-xss",
+		"security.timing-safe-comparison",
 		"security.tls-insecure-config",
 		"security.unsafe-deserialization",
 		"security.weak-crypto",
@@ -171,18 +172,10 @@ func defaultRuleIDsSecurityOnward() []string {
 // They enforce house-style conventions or are candidate checks that still need calibration.
 // An ID absent from the map reads as false, which means the rule must be on by default.
 func defaultDisabledRuleIDs() map[string]bool {
-	// The precision review identified seven rules on 2026-10-04: each was right less than half the time
-	// on fewer than ten findings, so it is off by default rather than deleted (ADR-021).
+	// The 0.6.0 precision review moved five sensitive-data rules to opt-in based on small samples (ADR-021).
 	return map[string]bool{
 		// Calibration turned it off on 2026-10-09: after its repair its upper band was right on 23 of 40.
-		"complexity.cyclomatic":           true,
-		"dependency.go-mod-local-replace": true,
-		// Calibration keeps the parameter- and return-prose rules off by default until their own measurement passes.
-		"security.insecure-random-secret": true,
-		// Calibration turned it off on 2026-10-14: fewer than ten findings remain after its repair.
-		"security.open-redirect-candidate": true,
-		// Calibration turned it off on 2026-10-14: fewer than ten findings remain after its repair.
-		"security.request-body-without-limit":         true,
+		"complexity.cyclomatic":                       true,
 		"sensitive-data.aws-access-key":               true,
 		"sensitive-data.connection-string":            true,
 		"sensitive-data.gcp-service-account":          true,
@@ -197,6 +190,11 @@ func defaultDisabledRuleIDs() map[string]bool {
 		"naming.package-stutter":                      true,
 		"naming.package-underscore":                   true,
 		"naming.receiver-consistency":                 true,
+		"security.jwt-verify-bypass":                  true,
+		"security.open-redirect-candidate":            true,
+		"security.plaintext-transport-literal":        true,
+		"security.request-body-without-limit":         true,
+		"security.timing-safe-comparison":             true,
 		"sensitive-data.phi-pattern":                  true,
 		"sensitive-data.pii-pattern":                  true,
 		"test-quality.static-analysis-redundant-test": true,

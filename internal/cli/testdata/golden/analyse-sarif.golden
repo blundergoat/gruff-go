@@ -250,34 +250,6 @@
               }
             },
             {
-              "id": "dependency.go-mod-local-replace",
-              "name": "Local go.mod replace directive",
-              "shortDescription": {
-                "text": "Local go.mod replace directive"
-              },
-              "fullDescription": {
-                "text": "Flags go.mod replace directives that redirect a dependency to a local filesystem path (./…, ../…, or an absolute path). Local replacements do not reproduce for other clones or CI and usually indicate in-progress local development that should not ship."
-              },
-              "help": {
-                "text": "Remove the local replace before shipping and depend on a published module version, or vendor the dependency explicitly."
-              },
-              "properties": {
-                "pillar": "security",
-                "defaultSeverity": "advisory",
-                "confidence": "high",
-                "capability": "parser",
-                "defaultEnabled": false,
-                "tags": [
-                  "dependency",
-                  "security",
-                  "supply-chain"
-                ]
-              },
-              "defaultConfiguration": {
-                "level": "note"
-              }
-            },
-            {
               "id": "dependency.go-mod-remote-replace",
               "name": "Remote go.mod replace directive",
               "shortDescription": {
@@ -958,7 +930,7 @@
                 "text": "Archive path traversal"
               },
               "fullDescription": {
-                "text": "Flags archive extraction paths built from entry names without an obvious containment check."
+                "text": "Flags extraction paths joined from a tar header or zip entry name without a containment check that stops the entry escaping the destination through .., made beside the join or inside a same-package helper."
               },
               "help": {
                 "text": "Clean the joined path and verify it stays within the extraction root before creating files."
@@ -1013,7 +985,7 @@
                 "text": "Risky pull_request_target workflow"
               },
               "fullDescription": {
-                "text": "Flags workflows triggered by pull_request_target that also check out or run code. pull_request_target runs with repository secrets in the context of a fork's pull request, so executing PR-controlled code can leak secrets. Candidate wording."
+                "text": "Flags pull_request_target workflows with a job that checks out the pull request's head or merge ref and then runs a command or local action. pull_request_target runs with repository secrets and a write token, so executing PR-controlled code can leak them. Jobs and steps whose if condition excludes pull_request_target are skipped. Candidate wording."
               },
               "help": {
                 "text": "Use pull_request for untrusted contributions, or keep pull_request_target jobs free of fork-controlled checkout and execution."
@@ -1173,16 +1145,16 @@
               }
             },
             {
-              "id": "security.insecure-random-secret",
-              "name": "Insecure random secret",
+              "id": "security.jwt-verify-bypass",
+              "name": "JWT used without signature verification",
               "shortDescription": {
-                "text": "Insecure random secret"
+                "text": "JWT used without signature verification"
               },
               "fullDescription": {
-                "text": "Flags math/rand use when the result is assigned to or returned from token, nonce, session, password, key, or other secret-looking contexts."
+                "text": "Flags JWT parsing that disables signature verification, and claims decoded without verification that the same function uses beyond logging or returning them directly."
               },
               "help": {
-                "text": "Use crypto/rand for security-sensitive random values and keep math/rand for sampling, tests, and simulations."
+                "text": "Verify the token's signature with the library's verifying parser and an expected key and algorithm before using any claim; keep unverified decoding for logging only."
               },
               "properties": {
                 "pillar": "security",
@@ -1191,7 +1163,8 @@
                 "capability": "parser",
                 "defaultEnabled": false,
                 "tags": [
-                  "random",
+                  "auth",
+                  "jwt",
                   "security"
                 ]
               },
@@ -1234,7 +1207,7 @@
                 "text": "Path traversal in file access"
               },
               "fullDescription": {
-                "text": "Flags request-derived values passed to filesystem or file-serving sinks without nearby filepath.Rel, IsLocal, basename, or containment evidence (possible path traversal). Uses bounded same-function evidence and candidate wording."
+                "text": "Flags request-derived values passed to filesystem or file-serving sinks unless filepath.Base, IsLocal, Localize or Rel is applied to the value beside the sink or inside a same-package helper (possible path traversal). A helper's name alone is not evidence. Candidate wording."
               },
               "help": {
                 "text": "Constrain request-derived paths with filepath.Clean plus a containment check (filepath.Rel/IsLocal) or reduce them to a basename before opening files."
@@ -1276,6 +1249,34 @@
                 "tags": [
                   "filesystem",
                   "security"
+                ]
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              }
+            },
+            {
+              "id": "security.plaintext-transport-literal",
+              "name": "Plaintext HTTP endpoint",
+              "shortDescription": {
+                "text": "Plaintext HTTP endpoint"
+              },
+              "fullDescription": {
+                "text": "Flags an http:// URL literal naming a remote host that is passed to a net/http client call such as http.Get, a client's Post or http.NewRequest. Loopback, link-local and cloud metadata hosts stay quiet."
+              },
+              "help": {
+                "text": "Use https:// for remote endpoints; keep http:// for loopback and metadata addresses, or for a network path you have confirmed is private and trusted."
+              },
+              "properties": {
+                "pillar": "security",
+                "defaultSeverity": "advisory",
+                "confidence": "medium",
+                "capability": "parser",
+                "defaultEnabled": false,
+                "tags": [
+                  "http",
+                  "security",
+                  "transport"
                 ]
               },
               "defaultConfiguration": {
@@ -1388,6 +1389,34 @@
                   "http",
                   "security",
                   "xss"
+                ]
+              },
+              "defaultConfiguration": {
+                "level": "note"
+              }
+            },
+            {
+              "id": "security.timing-safe-comparison",
+              "name": "Digest compared without constant time",
+              "shortDescription": {
+                "text": "Digest compared without constant time"
+              },
+              "fullDescription": {
+                "text": "Flags ==, != and bytes.Equal comparisons of a computed HMAC, or of a computed hash beside a secret-looking name, against a value that is not a constant."
+              },
+              "help": {
+                "text": "Compare MACs, signatures and token digests with hmac.Equal or subtle.ConstantTimeCompare so the time taken does not reveal how many bytes matched."
+              },
+              "properties": {
+                "pillar": "security",
+                "defaultSeverity": "advisory",
+                "confidence": "medium",
+                "capability": "parser",
+                "defaultEnabled": false,
+                "tags": [
+                  "crypto",
+                  "security",
+                  "timing"
                 ]
               },
               "defaultConfiguration": {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -431,18 +432,18 @@ func (cfg Config) RuleOptions() rule.Config {
 	return options
 }
 
-// ReferencesRetiredDeferInLoop reports whether rules, select or excludeRules name maintainability.defer-in-loop in either spelling.
-//
-// The CLI prints one retirement notice from this answer, even when several sections name the rule.
-// It returns true when any of those lists names the rule, and false otherwise.
-func (cfg Config) ReferencesRetiredDeferInLoop() bool {
-	for id := range cfg.Rules {
-		if IsRetiredDeferInLoopRuleID(id) {
-			return true
+// RetiredRuleIDs returns sorted canonical retirement IDs referenced by the config's overrides, selection or exclusions.
+// Each ID appears once even when several sections or spellings name the same rule.
+func (cfg Config) RetiredRuleIDs() []string {
+	retired := map[string]struct{}{}
+	for _, ids := range [][]string{slices.Collect(maps.Keys(cfg.Rules)), cfg.Select, cfg.ExcludeRules} {
+		for _, id := range ids {
+			if canonical := RetiredRuleID(id); canonical != "" {
+				retired[canonical] = struct{}{}
+			}
 		}
 	}
-	return slices.ContainsFunc(cfg.Select, IsRetiredDeferInLoopRuleID) ||
-		slices.ContainsFunc(cfg.ExcludeRules, IsRetiredDeferInLoopRuleID)
+	return slices.Sorted(maps.Keys(retired))
 }
 
 // newRuleOptions seeds registry options with project-wide config knobs.

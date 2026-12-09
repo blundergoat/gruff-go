@@ -138,22 +138,6 @@
             "remediation": "Delete the variable if nothing reads it. If it is used only through indirect registration, reflection, or a file behind a build tag, keep it and accept this finding in the baseline."
           },
           {
-            "id": "dependency.go-mod-local-replace",
-            "title": "Local go.mod replace directive",
-            "description": "Flags go.mod replace directives that redirect a dependency to a local filesystem path (./…, ../…, or an absolute path). Local replacements do not reproduce for other clones or CI and usually indicate in-progress local development that should not ship.",
-            "pillar": "security",
-            "severity": "advisory",
-            "confidence": "high",
-            "capability": "parser",
-            "defaultEnabled": false,
-            "tags": [
-              "dependency",
-              "security",
-              "supply-chain"
-            ],
-            "remediation": "Remove the local replace before shipping and depend on a published module version, or vendor the dependency explicitly."
-          },
-          {
             "id": "dependency.go-mod-remote-replace",
             "title": "Remote go.mod replace directive",
             "description": "Flags go.mod replace directives that redirect a dependency to a different remote module path or version. Remote replacements silently swap a dependency's source and should be reviewed as a supply-chain decision.",
@@ -566,7 +550,7 @@
           {
             "id": "security.archive-path-traversal",
             "title": "Archive path traversal",
-            "description": "Flags archive extraction paths built from entry names without an obvious containment check.",
+            "description": "Flags extraction paths joined from a tar header or zip entry name without a containment check that stops the entry escaping the destination through .., made beside the join or inside a same-package helper.",
             "pillar": "security",
             "severity": "advisory",
             "confidence": "medium",
@@ -597,7 +581,7 @@
           {
             "id": "security.github-actions-pull-request-target",
             "title": "Risky pull_request_target workflow",
-            "description": "Flags workflows triggered by pull_request_target that also check out or run code. pull_request_target runs with repository secrets in the context of a fork's pull request, so executing PR-controlled code can leak secrets. Candidate wording.",
+            "description": "Flags pull_request_target workflows with a job that checks out the pull request's head or merge ref and then runs a command or local action. pull_request_target runs with repository secrets and a write token, so executing PR-controlled code can leak them. Jobs and steps whose if condition excludes pull_request_target are skipped. Candidate wording.",
             "pillar": "security",
             "severity": "advisory",
             "confidence": "medium",
@@ -689,19 +673,20 @@
             "remediation": "Configure ReadHeaderTimeout, ReadTimeout, or WriteTimeout on http.Server and call ListenAndServe on that server value."
           },
           {
-            "id": "security.insecure-random-secret",
-            "title": "Insecure random secret",
-            "description": "Flags math/rand use when the result is assigned to or returned from token, nonce, session, password, key, or other secret-looking contexts.",
+            "id": "security.jwt-verify-bypass",
+            "title": "JWT used without signature verification",
+            "description": "Flags JWT parsing that disables signature verification, and claims decoded without verification that the same function uses beyond logging or returning them directly.",
             "pillar": "security",
             "severity": "advisory",
             "confidence": "medium",
             "capability": "parser",
             "defaultEnabled": false,
             "tags": [
-              "random",
+              "auth",
+              "jwt",
               "security"
             ],
-            "remediation": "Use crypto/rand for security-sensitive random values and keep math/rand for sampling, tests, and simulations."
+            "remediation": "Verify the token's signature with the library's verifying parser and an expected key and algorithm before using any claim; keep unverified decoding for logging only."
           },
           {
             "id": "security.open-redirect-candidate",
@@ -722,7 +707,7 @@
           {
             "id": "security.path-traversal-file-access",
             "title": "Path traversal in file access",
-            "description": "Flags request-derived values passed to filesystem or file-serving sinks without nearby filepath.Rel, IsLocal, basename, or containment evidence (possible path traversal). Uses bounded same-function evidence and candidate wording.",
+            "description": "Flags request-derived values passed to filesystem or file-serving sinks unless filepath.Base, IsLocal, Localize or Rel is applied to the value beside the sink or inside a same-package helper (possible path traversal). A helper's name alone is not evidence. Candidate wording.",
             "pillar": "security",
             "severity": "advisory",
             "confidence": "medium",
@@ -749,6 +734,22 @@
               "security"
             ],
             "remediation": "Use the least permissive mode needed, such as 0600 for private files, 0644 for public files, or 0755 for directories."
+          },
+          {
+            "id": "security.plaintext-transport-literal",
+            "title": "Plaintext HTTP endpoint",
+            "description": "Flags an http:// URL literal naming a remote host that is passed to a net/http client call such as http.Get, a client's Post or http.NewRequest. Loopback, link-local and cloud metadata hosts stay quiet.",
+            "pillar": "security",
+            "severity": "advisory",
+            "confidence": "medium",
+            "capability": "parser",
+            "defaultEnabled": false,
+            "tags": [
+              "http",
+              "security",
+              "transport"
+            ],
+            "remediation": "Use https:// for remote endpoints; keep http:// for loopback and metadata addresses, or for a network path you have confirmed is private and trusted."
           },
           {
             "id": "security.request-body-without-limit",
@@ -813,6 +814,22 @@
               "xss"
             ],
             "remediation": "Render HTML with html/template so output is auto-escaped, or escape request-derived values with html.EscapeString before writing them to the response."
+          },
+          {
+            "id": "security.timing-safe-comparison",
+            "title": "Digest compared without constant time",
+            "description": "Flags ==, != and bytes.Equal comparisons of a computed HMAC, or of a computed hash beside a secret-looking name, against a value that is not a constant.",
+            "pillar": "security",
+            "severity": "advisory",
+            "confidence": "medium",
+            "capability": "parser",
+            "defaultEnabled": false,
+            "tags": [
+              "crypto",
+              "security",
+              "timing"
+            ],
+            "remediation": "Compare MACs, signatures and token digests with hmac.Equal or subtle.ConstantTimeCompare so the time taken does not reveal how many bytes matched."
           },
           {
             "id": "security.tls-insecure-config",

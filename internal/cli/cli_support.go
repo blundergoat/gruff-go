@@ -381,7 +381,7 @@ func configDiscoveryRoot(configPath string, noConfig bool, targets []string) (st
 // With no config file the returned Config is zero-valued, so a MinimumSeverity lookup yields an empty string, which callers read as no value set.
 //
 // configPath and noConfig are passed to the config loader as given, and targets decide the discovery root through configDiscoveryRoot.
-// stderr receives a notice when the config names the retired defer-in-loop rule.
+// stderr receives one notice per rule retired in 0.7.0 that the config still names.
 //
 // The string slice holds the config's IgnorePaths; it is nil when no config file is in use, and the registry is then rule.Defaults().
 // It fails, returning zero values, when the launch directory cannot be read, the config does not load, or its rule options are rejected.
@@ -403,8 +403,8 @@ func configuredRegistry(configPath string, noConfig bool, targets []string, stde
 	if err != nil {
 		return rule.Registry{}, nil, cfgpkg.Config{}, err
 	}
-	if cfg.ReferencesRetiredDeferInLoop() {
-		fmt.Fprintf(stderr, "config: %s was retired in 0.7.0 and will not run.\n", cfgpkg.RetiredDeferInLoopRuleID)
+	for _, id := range cfg.RetiredRuleIDs() {
+		fmt.Fprintf(stderr, "config: %s was retired in 0.7.0 and will not run.\n", id)
 	}
 	return registry, cfg.IgnorePaths, cfg, nil
 }

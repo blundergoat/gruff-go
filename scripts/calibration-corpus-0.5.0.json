@@ -39,15 +39,6 @@
       "anchor": "h := sha1.New()",
       "searchCommand": "rg -n 'sha1\\.(New|Sum)|common\\.Sha1' common controller service",
       "rationale": "A generic SHA-1 helper feeds payment reference identifiers, but the parser-only rule cannot connect the neutral helper body to downstream security-sensitive callers."
-    },
-    "security.insecure-random-secret": {
-      "repository": "new-api",
-      "module": ".",
-      "file": "controller/oauth.go",
-      "line": 25,
-      "anchor": "state := common.GetRandomString(12)",
-      "searchCommand": "rg -n 'GetRandomString|oauth_state' controller/oauth.go common/str.go",
-      "rationale": "OAuth CSRF state is produced through a cross-function random-string helper, outside the rule's direct math/rand call and same-function context model."
     }
   }
 }

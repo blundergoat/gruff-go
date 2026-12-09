@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/blundergoat/gruff-go/internal/parser"
+	"github.com/blundergoat/gruff-go/internal/source"
 )
 
 // TestHelperMissingTHelperRule covers helpers that fail tests without t.Helper.
@@ -283,5 +284,53 @@ func checkMarked(t *testing.T, m marker) {
 				t.Fatalf("findings = %#v, want one", got)
 			}
 		})
+	}
+}
+
+// TestNearestGoModVersionReadsEachGoModOncePerRun checks nested modules resolve as before and one run reads each go.mod once.
+//
+// A go.mod rewritten or added during a run does not change that run's answers, which shows the file was not read again.
+// A new run, and a Context with no shared facts, both read the changed files.
+// Returns no value.
+func TestNearestGoModVersionReadsEachGoModOncePerRun(t *testing.T) {
+	root := t.TempDir()
+	writeGoMod(t, filepath.Join(root, "go.mod"), "module example.test/outer\n\ngo 1.21\n")
+	writeGoMod(t, filepath.Join(root, "nested", "go.mod"), "module example.test/nested\n\ngo 1.22\n")
+	version := func(ctx Context, rel string) [2]int {
+		t.Helper()
+		unit := parser.Unit{File: source.File{Path: rel, AbsPath: filepath.Join(root, filepath.FromSlash(rel)), Type: source.FileTypeGo}}
+		major, minor, ok := nearestGoModVersion(unit, ctx)
+		if !ok {
+			t.Fatalf("no go.mod version found for %s", rel)
+		}
+		return [2]int{major, minor}
+	}
+	files := []string{"a/x.go", "nested/z.go", "nested/deep/y.go"}
+	before := map[string][2]int{"a/x.go": {1, 21}, "nested/z.go": {1, 22}, "nested/deep/y.go": {1, 22}}
+	run := Context{Root: root, runFacts: newRunFacts()}
+	unshared := Context{Root: root}
+	for _, rel := range files {
+		if got := version(run, rel); got != before[rel] {
+			t.Errorf("run: %s uses go %v, want %v", rel, got, before[rel])
+		}
+		if got := version(unshared, rel); got != before[rel] {
+			t.Errorf("no shared facts: %s uses go %v, want %v", rel, got, before[rel])
+		}
+	}
+
+	writeGoMod(t, filepath.Join(root, "nested", "go.mod"), "module example.test/nested\n\ngo 1.19\n")
+	writeGoMod(t, filepath.Join(root, "a", "go.mod"), "module example.test/a\n\ngo 1.18\n")
+	after := map[string][2]int{"a/x.go": {1, 18}, "nested/z.go": {1, 19}, "nested/deep/y.go": {1, 19}}
+	nextRun := Context{Root: root, runFacts: newRunFacts()}
+	for _, rel := range files {
+		if got := version(run, rel); got != before[rel] {
+			t.Errorf("same run after the files changed: %s uses go %v, want the remembered %v", rel, got, before[rel])
+		}
+		if got := version(nextRun, rel); got != after[rel] {
+			t.Errorf("next run: %s uses go %v, want %v", rel, got, after[rel])
+		}
+		if got := version(unshared, rel); got != after[rel] {
+			t.Errorf("no shared facts after the files changed: %s uses go %v, want %v", rel, got, after[rel])
+		}
 	}
 }

@@ -20,10 +20,8 @@ import tempfile
 from typing import Any
 
 
-TARGET_RULES = (
-    "security.weak-crypto",
-    "security.insecure-random-secret",
-)
+# The corpus spec needs a manual oracle for each rule whose findings this run samples.
+TARGET_RULES = ("security.weak-crypto",)
 CLASSIFICATION_HEADER = (
     "rule_id",
     "repository",
@@ -63,16 +61,6 @@ import "crypto/md5"
 
 func hashPassword(password string) [16]byte {
 	return md5.Sum([]byte(password))
-}
-''',
-    "security.insecure-random-secret": '''// Package oracle supplies an insecure-random positive.
-package oracle
-
-import "math/rand"
-
-func generateSessionToken() int {
-	token := rand.Intn(999999)
-	return token
 }
 ''',
 }

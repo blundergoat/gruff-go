@@ -304,26 +304,29 @@ func migrateRuleListSection(block []string) ([]string, []string) {
 // finishEmptyRuleList decides what is left of a rule list after migration removed every rule ID in it.
 // block is the original list, remaining holds its surviving comment and blank lines, and removed holds the "removed <id>" notes.
 //
-// A select or rules list that named the retired defer-in-loop rule keeps that ID, so the migrated config runs no rules instead of the defaults.
-// Returns block and nil notes when defer-in-loop was the only removal, or a one-entry flow list and the other notes when there were more.
+// A select or rules list that named a rule retired in 0.7.0 keeps one retired ID, so the selection stays explicit
+// and runs no rule instead of turning the default rules on.
+//
+// Returns the original block when that ID was the list's only entry, or a one-entry flow list of its canonical ID and the other removal notes.
 // Any other list returns remaining and removed as given, which drops its key line.
 func finishEmptyRuleList(block, remaining, removed []string) ([]string, []string) {
 	header := block[0]
 	if !keyIs(header, "select") && !keyIs(header, "rules") {
 		return remaining, removed
 	}
-	deferNote := slices.IndexFunc(removed, func(note string) bool {
-		return config.IsRetiredDeferInLoopRuleID(strings.TrimPrefix(note, "removed "))
+	retiredNote := slices.IndexFunc(removed, func(note string) bool {
+		return config.RetiredRuleID(strings.TrimPrefix(note, "removed ")) != ""
 	})
-	if deferNote < 0 {
+	if retiredNote < 0 {
 		return remaining, removed
 	}
-	// The list named only the defer-in-loop rule, so it stays as the user wrote it and no removal is reported.
+	// A one-item list already preserves the selection as written.
 	if len(removed) == 1 {
 		return block, nil
 	}
 	key, _, _ := strings.Cut(header, ":")
-	return append([]string{key + ": [" + config.RetiredDeferInLoopRuleID + "]"}, remaining...), slices.Delete(removed, deferNote, deferNote+1)
+	retainedID := config.RetiredRuleID(strings.TrimPrefix(removed[retiredNote], "removed "))
+	return append([]string{key + ": [" + retainedID + "]"}, remaining...), slices.Delete(removed, retiredNote, retiredNote+1)
 }
 
 // trimYAMLQuotes removes one matching pair of single or double quotes around raw after trimming whitespace and returns the unquoted string.
@@ -349,7 +352,7 @@ func isRetiredRuleID(raw string) bool {
 		"test-quality.skipped-test", "test-quality-skipped-test":
 		return true
 	}
-	return config.IsRetiredDeferInLoopRuleID(trimYAMLQuotes(raw))
+	return config.RetiredRuleID(trimYAMLQuotes(raw)) != ""
 }
 
 // migrateConfigBlock returns block with retired preview and rule entries removed while keeping supported settings.

@@ -28,7 +28,7 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 | Runtime | Go `1.25+` |
 | Module | `github.com/blundergoat/gruff-go` |
 | Binary | `gruff-go` |
-| Rule catalogue | 78 rules across 10 pillars; 56 enabled by default |
+| Rule catalogue | 79 rules across 10 pillars; 56 enabled by default |
 | Primary config | `.gruff-go.yaml` |
 | Analysis schema | `gruff.analysis.v3` |
 | Baseline schema | `gruff.baseline.v3` |
@@ -193,12 +193,12 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 
 ## Rules And Pillars
 
-`gruff-go` ships 78 rules across 10 pillars. The 56 default rules run automatically, and the 22 opt-in rules stay off until you enable them in `.gruff-go.yaml`. The opt-in set covers:
+`gruff-go` ships 79 rules across 10 pillars. The 56 default rules run automatically, and the 23 opt-in rules stay off until you enable them in `.gruff-go.yaml`. The opt-in set covers:
 
 - Convention-only naming and modernisation checks, parser-only dead-code candidates, PII/PHI sensitive-data detectors, and the static-analysis-redundant test candidate.
-- Seven rules turned off in 0.6.0 after scoring below 50% accuracy on small samples (fewer than ten findings each).
+- Five sensitive-data rules turned off in 0.6.0 after scoring below 50% accuracy on small samples (fewer than ten findings each).
 - `complexity.cyclomatic`, turned off in 0.6.0 after its upper-band findings measured below the accuracy floor.
-- `security.open-redirect-candidate` and `security.request-body-without-limit`, turned off in 0.6.0 because fewer than ten findings remained after their false-positive fixes (too few to verify precision).
+- Security checks for unverified JWTs, request-controlled redirects, plaintext HTTP destinations, unbounded request-body reads, and digest comparisons that can leak timing information.
 
 | Pillar | Rules |
 | --- | ---: |
@@ -208,7 +208,7 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 | `maintainability` | 4 |
 | `modernisation` | 2 |
 | `naming` | 7 |
-| `security` | 22 |
+| `security` | 23 |
 | `sensitive-data` | 15 |
 | `size` | 3 |
 | `test-quality` | 8 |

@@ -299,6 +299,8 @@ func TestBuiltInTestPathMatchesAsEveryPortDoes(t *testing.T) {
 	cases := map[string]bool{
 		"Tests/Fixtures/keys.json": true,
 		"src/keys_test.go":         true,
+		"web/login.spec.mts":       true,
+		"web/keys.test.cts":        true,
 		"a\\tests\\keys.json":      true,
 		"F\u0130XTURES/keys.json":  false,
 		"src/latest.json":          false,

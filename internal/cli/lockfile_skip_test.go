@@ -130,32 +130,31 @@ func TestTestPathSecurityFindingsAreSkippedAndCounted(t *testing.T) {
 
 // TestTestPathSkipFollowsTheSecurityPillarNotTheRulePrefix verifies a security-pillar rule whose ID has no security prefix is skipped too.
 //
-// dependency.go-mod-local-replace belongs to the security pillar, so a local replace in an example module is counted, not reported.
+// dependency.go-mod-remote-replace belongs to the security pillar, so a remote replace in an example module is counted, not reported.
 // Returns no value.
 func TestTestPathSkipFollowsTheSecurityPillarNotTheRulePrefix(t *testing.T) {
 	root := t.TempDir()
-	module := "module probe\n\ngo 1.22\n\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ../dep\n"
+	module := "module probe\n\ngo 1.22\n\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => example.com/fork v1.0.1\n"
 	writeFile(t, root, "go.mod", module)
 	writeFile(t, root, "examples/mod/go.mod", module)
-	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\nrules:\n  dependency.go-mod-local-replace:\n    enabled: true\n")
 	t.Chdir(root)
 
 	payload := analyseJSONReport(t, "--no-baseline", "--fail-on", "none", ".")
 	grouped := rulesByFile(payload)
-	if !strings.Contains(strings.Join(grouped["go.mod"], ","), "dependency.go-mod-local-replace") {
-		t.Fatalf("the root module must still report its local replace; got %v", grouped)
+	if !strings.Contains(strings.Join(grouped["go.mod"], ","), "dependency.go-mod-remote-replace") {
+		t.Fatalf("the root module must still report its remote replace; got %v", grouped)
 	}
 	if rules := grouped["examples/mod/go.mod"]; len(rules) != 0 {
 		t.Fatalf("examples/mod/go.mod still reports %v", rules)
 	}
 	for _, item := range payload["suppressions"].([]any) {
 		row := item.(map[string]any)
-		if row["rule"] == "dependency.go-mod-local-replace" {
+		if row["rule"] == "dependency.go-mod-remote-replace" {
 			if row["reason"] != "Test, fixture and example files exercise insecure calls on purpose, so security rules skip them by path." {
 				t.Fatalf("dependency row reason = %v, want the security reason", row["reason"])
 			}
 			return
 		}
 	}
-	t.Fatalf("no audit row counts the skipped local replace: %v", payload["suppressions"])
+	t.Fatalf("no audit row counts the skipped remote replace: %v", payload["suppressions"])
 }

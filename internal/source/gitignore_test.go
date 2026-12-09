@@ -466,3 +466,103 @@ func writeIgnoreTree(t *testing.T, files map[string]string) string {
 	}
 	return root
 }
+
+// TestMatcherNestedPathsAgreeWithGit compares verdicts for deep paths under nested .gitignore files with live git check-ignore.
+//
+// Each path is asked twice, in forward order on one Matcher and reverse order on another.
+// So an answer remembered for a directory must equal the one worked out fresh, whichever file asked first.
+//
+// It is skipped when git is not on PATH.
+// Returns no value.
+func TestMatcherNestedPathsAgreeWithGit(t *testing.T) {
+	git, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is required for the .gitignore comparison")
+	}
+	root := writeIgnoreTree(t, map[string]string{
+		".gitignore":     "*.log\nbuild/\n/dist\ndocs/*.tmp\n**/cache/**\nvendor\n!vendor/keep.go\ntmp*/\n!tmpkeep/\n",
+		"pkg/.gitignore": "!debug.log\nout/\ngen\n",
+	})
+	if out, err := exec.Command(git, "-C", root, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v\n%s", err, out)
+	}
+	paths := []string{
+		"a.log", "deep/er/a.log", "deep/a.log.txt",
+		"build/x.go", "src/build/x.go", "src/build/y.go", "src/build.go",
+		"dist/a.go", "src/dist/a.go",
+		"docs/a.tmp", "docs/sub/a.tmp", "other/docs/a.tmp",
+		"x/cache/y/z.go", "cache/z.go", "x/cache",
+		"vendor/keep.go", "vendor/lib/a.go", "a/vendor/b.go",
+		"tmp1/a.go", "tmpkeep/a.go", "tmpkeep/b.go",
+		"pkg/debug.log", "pkg/other.log", "pkg/sub/debug.log", "pkg/build/debug.log",
+		"pkg/out/a.go", "pkg/out/sub/b.go", "pkg/gen", "pkg/gen/a.go", "pkg/a/gen/b.go", "gen/a.go",
+	}
+	gitIgnores := map[string]bool{}
+	ignoredCount := 0
+	for _, file := range paths {
+		// Pointing core.excludesFile at the null device stops a developer's global excludes from changing git's verdict.
+		cmd := exec.Command(git, "-C", root, "-c", "core.excludesFile="+os.DevNull, "check-ignore", "-q", "--no-index", "--", file)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			// check-ignore exits 1 for a file it keeps; any other failure, such as a fatal git error, stops the test.
+			if status, ok := err.(*exec.ExitError); !ok || status.ExitCode() != 1 {
+				t.Fatalf("git check-ignore %q: %v\n%s", file, err, out)
+			}
+		}
+		gitIgnores[file] = cmd.ProcessState.ExitCode() == 0
+		if gitIgnores[file] {
+			ignoredCount++
+		}
+	}
+	// A list git ignores all of, or none of, would let a matcher that always gives one answer pass.
+	if ignoredCount == 0 || ignoredCount == len(paths) {
+		t.Fatalf("git ignores %d of %d paths, want some of each", ignoredCount, len(paths))
+	}
+
+	forward := NewMatcher(root)
+	backward := NewMatcher(root)
+	for i := range paths {
+		probes := []struct {
+			order   string
+			matcher *Matcher
+			path    string
+		}{
+			{"forward", forward, paths[i]},
+			{"backward", backward, paths[len(paths)-1-i]},
+		}
+		for _, probe := range probes {
+			for attempt := 1; attempt <= 2; attempt++ {
+				if got, _ := probe.matcher.Match(probe.path, false); got != gitIgnores[probe.path] {
+					t.Errorf("%s Match(%q) attempt %d = %v, git check-ignore says %v", probe.order, probe.path, attempt, got, gitIgnores[probe.path])
+				}
+			}
+		}
+	}
+}
+
+// TestMatcherReportsTheDeepestIgnoredAncestor verifies a file under two ignored directories names the deeper directory's .gitignore.
+// The answer must not depend on which directory was asked about first.
+// Returns no value.
+func TestMatcherReportsTheDeepestIgnoredAncestor(t *testing.T) {
+	root := writeIgnoreTree(t, map[string]string{
+		".gitignore":       "outer/\n",
+		"outer/.gitignore": "inner/\n",
+	})
+	wantSource := map[string]string{
+		"outer/inner/a.go": "outer/.gitignore",
+		"outer/inner/c.go": "outer/.gitignore",
+		"outer/b.go":       ".gitignore",
+	}
+	orders := [][]string{
+		{"outer/inner/a.go", "outer/b.go", "outer/inner/c.go"},
+		{"outer/b.go", "outer/inner/c.go", "outer/inner/a.go"},
+	}
+	for _, order := range orders {
+		m := NewMatcher(root)
+		for _, file := range order {
+			ignored, source := m.Match(file, false)
+			if !ignored || source != wantSource[file] {
+				t.Errorf("asked in order %v: Match(%q) = %v from %q, want ignored from %q", order, file, ignored, source, wantSource[file])
+			}
+		}
+	}
+}

@@ -28,6 +28,10 @@ delete on: `dependency.go-mod-local-replace`, `security.insecure-random-secret`,
 The family specification records the retirement as a catalogue transition with no successor, and keeps the rule's review
 record as `retired` (workspace ADR-010).
 
+## 0.7.0 follow-up
+
+The 0.7.0 release retires `dependency.go-mod-local-replace` and `security.insecure-random-secret`. The [0.7.0 changelog](../../../CHANGELOG.md) records the retirement rationale and how existing configs are handled.
+
 ## Reversibility
 
 The rule can return as a new, measured rule; the rules-to-rebuild list in the workspace's 0.9.0 roadmap plan keeps

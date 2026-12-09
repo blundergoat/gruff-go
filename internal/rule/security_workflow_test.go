@@ -165,17 +165,40 @@ func TestGitHubActionsBroadPermissionsRule(t *testing.T) {
 	}
 }
 
-// TestGitHubActionsPullRequestTargetRule checks that a pull_request_target workflow which checks out or runs code is reported.
-// Plain pull_request triggers, and a target workflow with no steps or only a commented-out checkout, stay quiet.
+// TestGitHubActionsPullRequestTargetRule checks that a pull_request_target job which checks out the pull request's code and then runs it is reported.
+//
+// The checkout may be an actions/checkout step with a pull request ref, or a run: script's gh pr checkout or git switch to that code.
+// A base-branch checkout, a run step with no pull request checkout, a git fetch alone, execution before the checkout,
+// and checkout and execution split across jobs stay quiet.
+//
+// A job or step whose if condition excludes pull_request_target is skipped; plain pull_request triggers and a commented-out checkout stay quiet.
 // Returns no value.
 func TestGitHubActionsPullRequestTargetRule(t *testing.T) {
+	headCheckout := "      - uses: actions/checkout@v4\n        with:\n          ref: ${{ github.event.pull_request.head.sha }}\n"
 	tests := []struct {
 		name string
 		src  string
 		want int
 	}{
-		{name: "target with checkout", src: "on:\n  pull_request_target:\njobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4\n", want: 1},
-		{name: "target with run", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - run: make build\n", want: 1},
+		{name: "target with base-branch checkout only", src: "on:\n  pull_request_target:\njobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4\n", want: 0},
+		{name: "target with run but no pull request checkout", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - run: make build\n", want: 0},
+		{name: "head checkout then run", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n" + headCheckout + "      - run: make build\n", want: 1},
+		{name: "merge ref checkout then local action", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4\n        with:\n          ref: refs/pull/${{ github.event.number }}/merge\n      - uses: ./.github/actions/build\n", want: 1},
+		{name: "head checkout without later execution", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n" + headCheckout + "      - uses: actions/upload-artifact@v4\n", want: 0},
+		{name: "base checkout whose if names the head ref stays quiet", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4\n        if: github.head_ref != ''\n      - run: make build\n", want: 0},
+		{name: "head ref in a flow-mapping with then run", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4\n        with: { ref: \"${{ github.head_ref }}\" }\n      - run: make build\n", want: 1},
+		{name: "run before head checkout", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - run: make lint\n" + headCheckout, want: 0},
+		{name: "gh pr checkout step then run", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4\n      - run: gh pr checkout ${{ github.event.pull_request.number }}\n        env:\n          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n      - run: make test\n", want: 1},
+		{name: "gh pr checkout and build on one line", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - run: gh pr checkout 7 && make build\n", want: 1},
+		{name: "quoted shell separator does not start a command", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - run: gh pr checkout 'ref; make build'\n", want: 0},
+		{name: "gh pr checkout and build in one script", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4\n      - run: |\n          gh pr checkout ${{ github.event.number }}\n          make build\n", want: 1},
+		{name: "git switch to the head ref then run", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4\n      - run: git switch ${{ github.head_ref }}\n      - run: make build\n", want: 1},
+		{name: "git fetch of a pull ref leaves the base branch checked out", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - uses: actions/checkout@v4\n      - run: git fetch origin pull/${{ github.event.number }}/head:pr\n      - run: make build\n", want: 0},
+		{name: "gh pr checkout without later execution", src: "on: pull_request_target\njobs:\n  x:\n    steps:\n      - run: gh pr checkout 7\n      - uses: actions/upload-artifact@v4\n", want: 0},
+		{name: "checkout and execution in different jobs", src: "on: pull_request_target\njobs:\n  fetch:\n    steps:\n" + headCheckout + "  build:\n    steps:\n      - uses: actions/checkout@v4\n      - run: make build\n", want: 0},
+		{name: "label job beside a push-only build job", src: "on:\n  pull_request_target:\n  push:\njobs:\n  label:\n    steps:\n      - uses: actions/labeler@v5\n  build:\n    if: github.event_name != 'pull_request_target'\n    steps:\n" + headCheckout + "      - run: make build\n", want: 0},
+		{name: "run step guarded away from pull_request_target", src: "on:\n  pull_request_target:\n  push:\njobs:\n  x:\n    steps:\n" + headCheckout + "      - if: github.event_name == 'push'\n        run: make build\n", want: 0},
+		{name: "ambiguous structure falls back to whole-text evidence", src: "on: pull_request_target\njobs:\n  x:\n    env: &shared\n      CI: true\n    steps:\n" + headCheckout + "      - run: make build\n", want: 1},
 		{name: "plain pull_request", src: "on:\n  pull_request:\njobs:\n  x:\n    steps:\n      - run: make build\n", want: 0},
 		{name: "target without execution", src: "on: pull_request_target\njobs:\n  x:\n    runs-on: ubuntu-latest\n", want: 0},
 		{name: "checkout only in a comment is not execution", src: "on: pull_request_target\njobs:\n  x:\n    runs-on: ubuntu-latest\n    # uses: actions/checkout@v4 (documented elsewhere, not run here)\n", want: 0},
