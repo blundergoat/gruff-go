@@ -347,7 +347,7 @@ func NewReport(input ReportInput) Report {
 		SchemaVersion: SchemaVersion,
 		Tool: Tool{
 			Name:    "gruff-go",
-			Version: "0.6.0",
+			Version: "0.7.0",
 		},
 		Run: RunMetadata{
 			WorkingDirectory: input.Root,

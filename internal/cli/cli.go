@@ -19,7 +19,7 @@ import (
 // toolVersion is the released gruff-go semantic version printed by --version.
 //
 // gruff-go -V or gruff-go --version, given in place of a command, prints gruff-go followed by this value and exits 0.
-const toolVersion = "0.6.0"
+const toolVersion = "0.7.0"
 
 // Main is the CLI entrypoint that parses args and dispatches subcommands.
 //

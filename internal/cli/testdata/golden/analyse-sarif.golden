@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "gruff-go",
-          "semanticVersion": "0.6.0",
+          "semanticVersion": "0.7.0",
           "rules": [
             {
               "id": "complexity.cognitive",
