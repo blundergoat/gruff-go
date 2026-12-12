@@ -3,6 +3,10 @@
 How to move a project between `gruff-go` lines, what each move breaks, and how to go back.
 Every break below is the one this port's own `CHANGELOG.md` records; nothing here is a plan.
 
+## Refresh your config after upgrading
+
+After upgrading `gruff-go`, save a copy of `.gruff-go.yaml` and run `gruff-go init --force` from the project root. This refreshes the generated rule list and keeps supported rule overrides and ignored paths. Review the config diff before committing it. If the new version rejects your config, follow the migration steps below first.
+
 ## What is stable across `0.5.x`
 
 - Rule identifiers. A released `ruleId` keeps its meaning; it is not renamed or repurposed inside a line.
