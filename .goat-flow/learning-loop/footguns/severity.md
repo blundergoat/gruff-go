@@ -14,7 +14,7 @@ hallucination-risk: high (an agent sweeping for "stale severity names" after ADR
 Evidence:
 - `internal/finding/types.go` (search: `Confidence`) — `Confidence` is a separate 3-bucket enum (`ConfidenceLow`, `ConfidenceMedium`, `ConfidenceHigh`). `ConfidenceInfo` no longer exists, and `Valid()` accepts exactly those three current values.
 - `internal/cli/testdata/golden/analyse-sarif.golden` (search: `"confidence":`) — JSON entries throughout this file legitimately carry `"confidence": "high"`, `"confidence": "medium"`, `"confidence": "low"` under the new severity model. These are correct, not stale.
-- `internal/rule/calibration_test.go` (search: `ConfidenceHigh`, `ConfidenceMedium`) — calibration assertions deliberately combine the new severity vocabulary with the unchanged confidence vocabulary, e.g. `findings[0].Severity != finding.SeverityError || findings[0].Confidence != finding.ConfidenceHigh`.
+- `internal/rule/calibration_test.go` (search: `ConfidenceHigh`) — calibration assertions deliberately combine the new severity vocabulary with the unchanged confidence vocabulary, e.g. `findings[0].Severity != finding.SeverityError || findings[0].Confidence != finding.ConfidenceHigh`.
 - `internal/finding/finding_test.go` — the type's own tests pin both vocabularies side by side.
 
 What this means in practice:

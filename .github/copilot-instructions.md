@@ -1,5 +1,7 @@
 # gruff-go - Go code-quality scanner (v0.7.0)
 
+<!-- goat-flow version: 1.20.0 -->
+
 `gruff-go` is a parser-only Go static analysis CLI. Its mission is to govern AI-generated code: used as a coding-agent hook, it forces output a human who didn't write it can verify, trust, and sign off on — legible, secure where review misses, and honestly tested (no low-signal test bloat). Judge every default, threshold, and rule against that goal; full framing in [`.goat-flow/architecture.md`](../.goat-flow/architecture.md) → Mission, recorded in [ADR-011](../.goat-flow/learning-loop/decisions/ADR-011-mission-ai-generated-code-verifiability.md). The Go application lives under `cmd/gruff-go` (entrypoint) and `internal/` (analysis pipeline, rule registry, scoring, report rendering, dashboard). GOAT Flow lives alongside for agent guardrails and project memory under `.goat-flow/` and `.github/`.
 
 ## Truth Order
@@ -55,6 +57,8 @@ Declare mode, files allowed to change, non-goals, and max blast radius before wr
 
 ### ACT
 MUST declare `State: [MODE] | Goal: [one line] | Exit: [condition]` before substantive work. Make the smallest project-specific change that satisfies the request. Prefer editing existing files; do not copy GOAT Flow setup templates verbatim into project docs.
+
+For milestone work, run `node_modules/.bin/goat-flow plans time start <milestone-file> --category <product|proof|other>` before editing. Tick each completed task `- [x]` immediately. Run `node_modules/.bin/goat-flow plans time stop <milestone-file>` while waiting for approval and start again when work resumes. Add `--finalize` to the final stop.
 
 ### VERIFY
 Run the narrowest real checks available and report literal pass/fail lines from this session. For Go edits, `make check` is the floor. For `.sh` edits, `shellcheck` when available plus `bash -n` at minimum. For rule or scoring changes, also run `go run ./cmd/gruff-go analyse .` and confirm the dogfood grade is unchanged.
