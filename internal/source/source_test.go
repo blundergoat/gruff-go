@@ -360,6 +360,27 @@ func TestDiscoverExplicitInputOutsideRootIgnoresRepoGitignore(t *testing.T) {
 	}
 }
 
+// TestDiscoverKeepsTwoDotNamesInsideRoot confirms a name that only begins with two dots is not mistaken for a path outside the root.
+//
+// The explicit file under ..cache must be skipped by its paths.ignore pattern, and the one under ..data must keep its root-relative path.
+// Returns no value.
+func TestDiscoverKeepsTwoDotNamesInsideRoot(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "..cache/skip.go", "package cache\n")
+	writeFile(t, root, "..data/keep.go", "package data\n")
+	pattern := "..cache/**"
+
+	result, err := Discover(Options{Root: root, Paths: []string{"..cache/skip.go", "..data/keep.go"}, IgnorePatterns: []string{pattern}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertConfigSkip(t, result, "..cache/skip.go", pattern)
+	if got := paths(result.Files); !equal(got, []string{"..data/keep.go"}) {
+		t.Fatalf("files = %#v, want [..data/keep.go]", got)
+	}
+}
+
 // TestDiscoverMalformedGitignore verifies malformed .gitignore files are surfaced as diagnostics.
 // Returns no value.
 func TestDiscoverMalformedGitignore(t *testing.T) {

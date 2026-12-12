@@ -548,10 +548,11 @@ func classify(path string) (FileType, bool) {
 // displayPath converts an absolute filesystem path into the repo-relative form shown in File.Path and SkippedPath.Path.
 //
 // rootAbs is the absolute discovery root; the result is path made relative to it, in slash form.
-// When that relative form starts with .. or cannot be computed, the result is path itself in slash form, so out-of-root inputs stay absolute.
+// When that relative form climbs out of the root through a .. segment, or cannot be computed, the result is path itself in slash form, so out-of-root inputs stay absolute.
+// A name that only begins with two dots, such as ..cache, is inside the root and stays relative.
 func displayPath(rootAbs, path string) string {
 	rel, err := filepath.Rel(rootAbs, path)
-	if err != nil || strings.HasPrefix(rel, "..") {
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return filepath.ToSlash(path)
 	}
 	return filepath.ToSlash(rel)

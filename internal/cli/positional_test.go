@@ -514,12 +514,16 @@ func TestJSONReportSurvivesATargetAndABaselineOutsideTheLaunchDirectory(t *testi
 }
 
 // TestLaunchIgnoresApplyBeforeChangingProject checks excluded lexical operands and an allowed independent project.
+//
+// An excluded link into another project must not stop the scan of a launch-project file named beside it.
+// A file of another project named beside the excluded link must still exit 2, as must the link under --no-config, which reads no exclusion.
 // Returns no value.
 func TestLaunchIgnoresApplyBeforeChangingProject(t *testing.T) {
 	root := t.TempDir()
 	launch := filepath.Join(root, "launch")
 	target := filepath.Join(root, "external")
 	writeFile(t, launch, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore: [hidden/**, alias/**]\n")
+	writeFile(t, launch, "own.go", "package launch\n")
 	// Give the ignored, allowed and external targets their own module markers so each could otherwise become the scan root.
 	for _, project := range []string{target, filepath.Join(launch, "hidden"), filepath.Join(launch, "allowed")} {
 		writeFile(t, project, "go.mod", "module example.test/nested\n")
@@ -548,6 +552,48 @@ func TestLaunchIgnoresApplyBeforeChangingProject(t *testing.T) {
 	// The allowed nested module still produces findings under its own relative path.
 	if code != 0 || !strings.Contains(string(stdout), `"file": "app.go"`) {
 		t.Fatalf("allowed nested project: exit %d, stdout=%s, stderr=%s", code, stdout, stderr)
+	}
+	assertLaunchFileScannedBesideExcludedLink(t)
+	// A file of another project beside the excluded link, or --no-config leaving the link unexcluded, keeps the targets in two projects.
+	for _, args := range [][]string{
+		{"hook", "--format", "json", "own.go", "alias/app.go", "../external/app.go"},
+		{"hook", "--format", "json", "alias/app.go", "../external/app.go"},
+		{"hook", "--format", "json", "--no-config", "own.go", "alias/app.go"},
+	} {
+		code, stdout, stderr = captureCLIResult(args)
+		// No single root can report files from two projects.
+		if code != 2 || !strings.Contains(string(stdout), "scan targets do not share a project root") {
+			t.Fatalf("%v: exit %d, stdout=%s, stderr=%s", args, code, stdout, stderr)
+		}
+	}
+}
+
+// assertLaunchFileScannedBesideExcludedLink runs the hook on own.go and the excluded alias/app.go in the fixture of TestLaunchIgnoresApplyBeforeChangingProject.
+//
+// Every finding must belong to own.go, and alias/app.go must be the only skipped path, matched by the alias/** config pattern.
+// The check runs with the config discovered and again with it passed as --config.
+// Returns no value.
+func assertLaunchFileScannedBesideExcludedLink(t *testing.T) {
+	t.Helper()
+	// The launch project owns the exclusion whether the CLI discovers its config or the user supplies it.
+	for _, config := range [][]string{nil, {"--config", ".gruff-go.yaml"}} {
+		args := append([]string{"hook", "--format", "json", "own.go", "alias/app.go"}, config...)
+		report, code := runHookReport(t, args...)
+		ignored := report.Ignored.Paths
+		// The excluded link is the only skipped path, and the launch config is what skipped it.
+		if code != 0 || len(ignored) != 1 || ignored[0] != (hookIgnoredPath{Path: "alias/app.go", Source: "config", Pattern: "alias/**"}) {
+			t.Fatalf("%v: exit %d, ignored=%#v", args, code, ignored)
+		}
+		// The launch-project file beside the link still gets its findings.
+		if len(report.Findings) == 0 {
+			t.Fatalf("%v: no findings for own.go", args)
+		}
+		for _, finding := range report.Findings {
+			// A finding in any other file means the module behind the excluded link was scanned.
+			if finding.File != "own.go" {
+				t.Fatalf("%v: finding in %q, want only own.go", args, finding.File)
+			}
+		}
 	}
 }
 
