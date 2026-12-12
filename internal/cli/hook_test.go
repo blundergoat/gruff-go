@@ -558,15 +558,14 @@ func openRedirectHandler(name string, body string) string {
 		"// " + name + " redirects the visitor.\nfunc " + name + "(w http.ResponseWriter, r *http.Request) {\n\t" + body + "\n}\n"
 }
 
-// TestOpenRedirectReportsWhenEnabledInScanAndHook checks that a project's opt-in applies to both entry points.
+// TestOpenRedirectReportsByDefaultInScanAndHook checks that both entry points use the default rule pack.
 //
 // Both report the submitted destination. The advisory finding makes analyse exit 1.
 // The hook keeps gruff.hook.v2 and its exit rule: exit 0 by default, exit 1 with --fail-on advisory.
 // The HTTPS upgrade, safe relative prefix and allowlist guard the rule recognises stay quiet in both. Returns no value.
-func TestOpenRedirectReportsWhenEnabledInScanAndHook(t *testing.T) {
+func TestOpenRedirectReportsByDefaultInScanAndHook(t *testing.T) {
 	root := t.TempDir()
 	const ruleID = "security.open-redirect-candidate"
-	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\nrules:\n  "+ruleID+":\n    enabled: true\n")
 	writeFile(t, root, "next.go", openRedirectHandler("Next", `http.Redirect(w, r, r.FormValue("next"), http.StatusFound)`))
 	writeFile(t, root, "upgrade.go", openRedirectHandler("Upgrade", `http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)`))
 	writeFile(t, root, "relative.go", openRedirectHandler("Account", `http.Redirect(w, r, "/account/"+r.FormValue("page"), http.StatusFound)`))
@@ -613,10 +612,10 @@ func TestOpenRedirectReportsWhenEnabledInScanAndHook(t *testing.T) {
 	}
 }
 
-// optInSecurityFindingFiles returns four files of package shop, keyed by file name, that each hold one security finding:
+// securityFindingFiles returns four files of package shop, keyed by file name, that each hold one security finding:
 // an open redirect, an HMAC compared with ==, unverified JWT claims and a plaintext http:// request.
 // The plaintext URL carries secret as its password, so a caller can check that no output repeats it.
-func optInSecurityFindingFiles(secret string) map[string]string {
+func securityFindingFiles(secret string) map[string]string {
 	return map[string]string{
 		"redirect.go": `// Package shop serves a small storefront.
 package shop
@@ -693,12 +692,12 @@ func runSecretFreeScan(t *testing.T, secret string, decode bool, args ...string)
 	return report, code
 }
 
-// TestOptInSecurityRulesFollowBaselineSkipAndRedaction checks that four security rules stay off until the project opts in.
+// TestDefaultSecurityRulesFollowBaselineSkipAndRedaction checks the defaults and explicit project opt-outs.
 //
 // Each reports once and stays quiet under examples/, where the three rules with no path check of their own leave an audit row.
 // A #nosec comment hides one inline, a generated baseline holds all four and the next run reports none.
 // No report or baseline repeats the URL's password. Returns no value.
-func TestOptInSecurityRulesFollowBaselineSkipAndRedaction(t *testing.T) {
+func TestDefaultSecurityRulesFollowBaselineSkipAndRedaction(t *testing.T) {
 	const secret = "sentinel-billing-password"
 	fileByRule := map[string]string{
 		"security.jwt-verify-bypass":           "session.go",
@@ -707,18 +706,7 @@ func TestOptInSecurityRulesFollowBaselineSkipAndRedaction(t *testing.T) {
 		"security.timing-safe-comparison":      "webhook.go",
 	}
 	root := t.TempDir()
-	writeFile(t, root, ".gruff-go.yaml", `schemaVersion: gruff-go.config.v0.1
-rules:
-  security.jwt-verify-bypass:
-    enabled: true
-  security.open-redirect-candidate:
-    enabled: true
-  security.plaintext-transport-literal:
-    enabled: true
-  security.timing-safe-comparison:
-    enabled: true
-`)
-	for name, source := range optInSecurityFindingFiles(secret) {
+	for name, source := range securityFindingFiles(secret) {
 		writeFile(t, root, name, source)
 		writeFile(t, root, "examples/"+name, source)
 	}
@@ -731,12 +719,6 @@ rules:
 		return runSecretFreeScan(t, secret, decode, args...)
 	}
 
-	unconfigured, _ := run(true, "analyse", "--format", "json", "--no-config", ".")
-	for _, item := range unconfigured.Findings {
-		if _, optIn := fileByRule[item.RuleID]; optIn {
-			t.Errorf("%s reported in %s before opt-in", item.RuleID, item.File)
-		}
-	}
 	report, _ := run(true, "analyse", "--format", "json", ".")
 	reported := map[string][]string{}
 	for _, item := range report.Findings {
@@ -783,5 +765,26 @@ rules:
 	baselined, code := run(true, "analyse", "--format", "json", "--baseline", "baseline.json", ".")
 	if code != 0 || len(baselined.Findings) != 0 {
 		t.Fatalf("baselined analyse exit = %d with %d findings, want exit 0 and none", code, len(baselined.Findings))
+	}
+
+	writeFile(t, root, ".gruff-go.yaml", `schemaVersion: gruff-go.config.v0.1
+rules:
+  security.jwt-verify-bypass:
+    enabled: false
+  security.open-redirect-candidate:
+    enabled: false
+  security.plaintext-transport-literal:
+    enabled: false
+  security.timing-safe-comparison:
+    enabled: false
+`)
+	disabled, code := run(true, "analyse", "--format", "json", "--fail-on", "none", ".")
+	if code != 0 {
+		t.Fatalf("opt-out analyse exit = %d, want 0", code)
+	}
+	for _, item := range disabled.Findings {
+		if _, optedOut := fileByRule[item.RuleID]; optedOut {
+			t.Errorf("%s reported in %s despite explicit opt-out", item.RuleID, item.File)
+		}
 	}
 }

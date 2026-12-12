@@ -73,7 +73,7 @@ var importVersionSuffix = regexp.MustCompile(`^v[0-9]+$`)
 type JWTVerifyBypassRule struct{}
 
 // Definition declares security.jwt-verify-bypass for tokens trusted without a signature check.
-// It returns the advisory, medium-confidence definition for this opt-in rule.
+// It returns the default-enabled advisory rule with medium confidence.
 func (JWTVerifyBypassRule) Definition() Definition {
 	return Definition{
 		ID:             "security.jwt-verify-bypass",
@@ -82,7 +82,7 @@ func (JWTVerifyBypassRule) Definition() Definition {
 		Pillar:         finding.PillarSecurity,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
-		DefaultEnabled: false,
+		DefaultEnabled: true,
 		Tags:           []string{"auth", "jwt", "security"},
 		Remediation:    "Verify the token's signature with the library's verifying parser and an expected key and algorithm before using any claim; keep unverified decoding for logging only.",
 	}

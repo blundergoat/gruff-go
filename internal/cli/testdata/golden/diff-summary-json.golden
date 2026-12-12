@@ -560,7 +560,7 @@
           {
             "id": "security.archive-path-traversal",
             "title": "Archive path traversal",
-            "description": "Flags extraction paths joined from a tar header or zip entry name without a containment check that stops the entry escaping the destination through .., made beside the join or inside a same-package helper.",
+            "description": "Flags extraction paths joined from a tar header or zip entry name without a containment check that rejects absolute and parent-escaping entries, made beside the join or inside a same-package helper.",
             "pillar": "security",
             "severity": "advisory",
             "confidence": "medium",
@@ -690,7 +690,7 @@
             "severity": "advisory",
             "confidence": "medium",
             "capability": "parser",
-            "defaultEnabled": false,
+            "defaultEnabled": true,
             "tags": [
               "auth",
               "jwt",
@@ -706,7 +706,7 @@
             "severity": "advisory",
             "confidence": "medium",
             "capability": "parser",
-            "defaultEnabled": false,
+            "defaultEnabled": true,
             "tags": [
               "http",
               "redirect",
@@ -753,7 +753,7 @@
             "severity": "advisory",
             "confidence": "medium",
             "capability": "parser",
-            "defaultEnabled": false,
+            "defaultEnabled": true,
             "tags": [
               "http",
               "security",
@@ -769,7 +769,7 @@
             "severity": "advisory",
             "confidence": "medium",
             "capability": "parser",
-            "defaultEnabled": false,
+            "defaultEnabled": true,
             "tags": [
               "http",
               "security"
@@ -833,7 +833,7 @@
             "severity": "advisory",
             "confidence": "medium",
             "capability": "parser",
-            "defaultEnabled": false,
+            "defaultEnabled": true,
             "tags": [
               "crypto",
               "security",

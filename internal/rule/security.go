@@ -147,7 +147,7 @@ func (ArchivePathTraversalRule) Definition() Definition {
 	return Definition{
 		ID:             "security.archive-path-traversal",
 		Title:          "Archive path traversal",
-		Description:    "Flags extraction paths joined from a tar header or zip entry name without a containment check that stops the entry escaping the destination through .., made beside the join or inside a same-package helper.",
+		Description:    "Flags extraction paths joined from a tar header or zip entry name without a containment check that rejects absolute and parent-escaping entries, made beside the join or inside a same-package helper.",
 		Pillar:         finding.PillarSecurity,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,

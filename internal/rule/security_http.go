@@ -1,7 +1,7 @@
 // Package rule defines gruff-go's rule registry and analysers.
 //
 // This file implements the parser-only HTTP security checks security.http-client-no-timeout and security.request-body-without-limit.
-// Both rules check production files. The request-body rule runs when a project opts in.
+// Both rules check production files by default.
 // Without type information, net/http and io are matched through the import names each file declares.
 package rule
 
@@ -69,11 +69,11 @@ func (HTTPClientNoTimeoutRule) AnalyzeUnit(unit parser.Unit, _ Context) []findin
 // RequestBodyWithoutLimitRule flags unbounded reads of http.Request.Body in handlers.
 //
 // A client can send a body of any size, so reading it whole with no http.MaxBytesReader or io.LimitReader can let one request exhaust memory.
-// The rule is off by default; once enabled, each finding names the request parameter and the ReadAll call.
+// Each finding names the request parameter and the ReadAll call.
 type RequestBodyWithoutLimitRule struct{}
 
 // Definition declares the security.request-body-without-limit rule for unbounded handler body reads.
-// It returns the advisory, medium-confidence definition for this opt-in rule.
+// It returns the default-enabled advisory rule with medium confidence.
 func (RequestBodyWithoutLimitRule) Definition() Definition {
 	return Definition{
 		ID:             "security.request-body-without-limit",
@@ -82,7 +82,7 @@ func (RequestBodyWithoutLimitRule) Definition() Definition {
 		Pillar:         finding.PillarSecurity,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
-		DefaultEnabled: false,
+		DefaultEnabled: true,
 		Tags:           []string{"http", "security"},
 		Remediation:    "Wrap request bodies with http.MaxBytesReader or io.LimitReader before reading them fully.",
 	}

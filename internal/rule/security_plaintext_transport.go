@@ -36,7 +36,7 @@ var plaintextRequestConstructors = map[string]int{
 type PlaintextTransportLiteralRule struct{}
 
 // Definition declares security.plaintext-transport-literal for plaintext HTTP requests to remote hosts.
-// It returns the advisory, medium-confidence definition for this opt-in rule.
+// It returns the default-enabled advisory rule with medium confidence.
 func (PlaintextTransportLiteralRule) Definition() Definition {
 	return Definition{
 		ID:             "security.plaintext-transport-literal",
@@ -45,7 +45,7 @@ func (PlaintextTransportLiteralRule) Definition() Definition {
 		Pillar:         finding.PillarSecurity,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
-		DefaultEnabled: false,
+		DefaultEnabled: true,
 		Tags:           []string{"http", "security", "transport"},
 		Remediation:    "Use https:// for remote endpoints; keep http:// for loopback and metadata addresses, or for a network path you have confirmed is private and trusted.",
 	}

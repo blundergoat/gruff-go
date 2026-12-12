@@ -28,7 +28,7 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 | Runtime | Go `1.25+` |
 | Module | `github.com/blundergoat/gruff-go` |
 | Binary | `gruff-go` |
-| Rule catalogue | 79 rules across 10 pillars; 56 enabled by default |
+| Rule catalogue | 79 rules across 10 pillars; 61 enabled by default |
 | Primary config | `.gruff-go.yaml` |
 | Analysis schema | `gruff.analysis.v3` |
 | Baseline schema | `gruff.baseline.v3` |
@@ -193,12 +193,11 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 
 ## Rules And Pillars
 
-`gruff-go` ships 79 rules across 10 pillars. The 56 default rules run automatically, and the 23 opt-in rules stay off until you enable them in `.gruff-go.yaml`. The opt-in set covers:
+`gruff-go` ships 79 rules across 10 pillars. The 61 rules enabled by default include all 23 security rules. You can enable the other 18 rules in `.gruff-go.yaml`. The opt-in set covers the following checks.
 
 - Convention-only naming and modernisation checks, parser-only dead-code candidates, PII/PHI sensitive-data detectors, and the static-analysis-redundant test candidate.
 - Five sensitive-data rules turned off in 0.6.0 after scoring below 50% accuracy on small samples (fewer than ten findings each).
 - `complexity.cyclomatic`, turned off in 0.6.0 after its upper-band findings measured below the accuracy floor.
-- Security checks for unverified JWTs, request-controlled redirects, plaintext HTTP destinations, unbounded request-body reads, and digest comparisons that can leak timing information.
 
 | Pillar | Rules |
 | --- | ---: |

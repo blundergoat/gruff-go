@@ -251,7 +251,7 @@ rules:
     enabled: false
     severity: advisory
 
-  # Flags extraction paths joined from a tar header or zip entry name without a containment check that stops the entry escaping the destination through .., made beside the join or inside a same-package helper.
+  # Flags extraction paths joined from a tar header or zip entry name without a containment check that rejects absolute and parent-escaping entries, made beside the join or inside a same-package helper.
   security.archive-path-traversal:
     enabled: true
     severity: advisory
@@ -293,12 +293,12 @@ rules:
 
   # Flags JWT parsing that disables signature verification, and claims decoded without verification that the same function uses beyond logging or returning them directly.
   security.jwt-verify-bypass:
-    enabled: false
+    enabled: true
     severity: advisory
 
   # Flags request-derived values passed to http.Redirect or a Location header without a nearby allowlist or validation check (possible open redirect). Uses bounded same-function evidence and candidate wording.
   security.open-redirect-candidate:
-    enabled: false
+    enabled: true
     severity: advisory
 
   # Flags request-derived values passed to filesystem or file-serving sinks unless filepath.Base, IsLocal, Localize or Rel is applied to the value beside the sink or inside a same-package helper (possible path traversal). A helper's name alone is not evidence. Candidate wording.
@@ -313,12 +313,12 @@ rules:
 
   # Flags an http:// URL literal naming a remote host that is passed to a net/http client call such as http.Get, a client's Post or http.NewRequest. Loopback, link-local and cloud metadata hosts stay quiet.
   security.plaintext-transport-literal:
-    enabled: false
+    enabled: true
     severity: advisory
 
   # Flags io.ReadAll-style reads of http.Request.Body in production handlers without nearby MaxBytesReader or LimitReader evidence.
   security.request-body-without-limit:
-    enabled: false
+    enabled: true
     severity: advisory
 
   # Flags request-derived values passed as the URL of an outbound net/http request without an affirmative destination allowlist or validation check (possible SSRF). Uses bounded same-function evidence and candidate wording.
@@ -338,7 +338,7 @@ rules:
 
   # Flags ==, != and bytes.Equal comparisons of a computed HMAC, or of a computed hash beside a secret-looking name, against a value that is not a constant.
   security.timing-safe-comparison:
-    enabled: false
+    enabled: true
     severity: advisory
 
   # Flags tls.Config literals that disable certificate verification or allow obsolete TLS protocol versions.

@@ -930,7 +930,7 @@
                 "text": "Archive path traversal"
               },
               "fullDescription": {
-                "text": "Flags extraction paths joined from a tar header or zip entry name without a containment check that stops the entry escaping the destination through .., made beside the join or inside a same-package helper."
+                "text": "Flags extraction paths joined from a tar header or zip entry name without a containment check that rejects absolute and parent-escaping entries, made beside the join or inside a same-package helper."
               },
               "help": {
                 "text": "Clean the joined path and verify it stays within the extraction root before creating files."
@@ -1161,7 +1161,7 @@
                 "defaultSeverity": "advisory",
                 "confidence": "medium",
                 "capability": "parser",
-                "defaultEnabled": false,
+                "defaultEnabled": true,
                 "tags": [
                   "auth",
                   "jwt",
@@ -1189,7 +1189,7 @@
                 "defaultSeverity": "advisory",
                 "confidence": "medium",
                 "capability": "parser",
-                "defaultEnabled": false,
+                "defaultEnabled": true,
                 "tags": [
                   "http",
                   "redirect",
@@ -1272,7 +1272,7 @@
                 "defaultSeverity": "advisory",
                 "confidence": "medium",
                 "capability": "parser",
-                "defaultEnabled": false,
+                "defaultEnabled": true,
                 "tags": [
                   "http",
                   "security",
@@ -1300,7 +1300,7 @@
                 "defaultSeverity": "advisory",
                 "confidence": "medium",
                 "capability": "parser",
-                "defaultEnabled": false,
+                "defaultEnabled": true,
                 "tags": [
                   "http",
                   "security"
@@ -1412,7 +1412,7 @@
                 "defaultSeverity": "advisory",
                 "confidence": "medium",
                 "capability": "parser",
-                "defaultEnabled": false,
+                "defaultEnabled": true,
                 "tags": [
                   "crypto",
                   "security",

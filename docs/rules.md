@@ -1,8 +1,8 @@
 # Rule Catalog
 
-`gruff-go` ships **79 rules** across **10 pillars**. **56 rules are enabled by default** and 23 rules are opt-in. Projects can disable default rules via `selection.excludeRules` or `rules.<id>.enabled: false`, and can enable opt-in rules with `rules.<id>.enabled: true`.
+`gruff-go` ships **79 rules** across **10 pillars**. **61 rules are enabled by default** and 18 rules are opt-in. Projects can disable default rules via `selection.excludeRules` or `rules.<id>.enabled: false`, and can enable opt-in rules with `rules.<id>.enabled: true`.
 
-Opt-in rules: `complexity.cyclomatic`, `dead-code.unused-private-const`, `dead-code.unused-private-type`, `dead-code.unused-private-var`, `modernisation.ioutil-deprecated`, `naming.acronym-case`, `naming.get-prefix`, `naming.package-stutter`, `naming.package-underscore`, `naming.receiver-consistency`, `security.jwt-verify-bypass`, `security.open-redirect-candidate`, `security.plaintext-transport-literal`, `security.request-body-without-limit`, `security.timing-safe-comparison`, `sensitive-data.aws-access-key`, `sensitive-data.connection-string`, `sensitive-data.gcp-service-account`, `sensitive-data.github-token`, `sensitive-data.google-api-key`, `sensitive-data.phi-pattern`, `sensitive-data.pii-pattern`, `test-quality.static-analysis-redundant-test`.
+Opt-in rules: `complexity.cyclomatic`, `dead-code.unused-private-const`, `dead-code.unused-private-type`, `dead-code.unused-private-var`, `modernisation.ioutil-deprecated`, `naming.acronym-case`, `naming.get-prefix`, `naming.package-stutter`, `naming.package-underscore`, `naming.receiver-consistency`, `sensitive-data.aws-access-key`, `sensitive-data.connection-string`, `sensitive-data.gcp-service-account`, `sensitive-data.github-token`, `sensitive-data.google-api-key`, `sensitive-data.phi-pattern`, `sensitive-data.pii-pattern`, `test-quality.static-analysis-redundant-test`.
 
 Print the live registry any time with `gruff-go list-rules` (text) or `gruff-go list-rules --format json` (full metadata including thresholds, severities, capability labels, and any documented `falsePositiveShapes`). The listing is always the built-in release defaults; a project `.gruff-go.yaml` is validated but its overrides are not shown.
 
@@ -840,7 +840,7 @@ Flags production `http.Server` composite literals that omit all explicit timeout
 
 - **Pillar:** security
 - **Default severity:** advisory
-- **Default-enabled:** no (opt-in)
+- **Default-enabled:** yes
 - **Confidence:** medium
 - **Capability:** parser
 - **Tags:** `auth`, `jwt`, `security`
@@ -862,7 +862,7 @@ Each finding's metadata names the API (`api`), never a token or claim value.
 
 - **Pillar:** security
 - **Default severity:** advisory
-- **Default-enabled:** no (opt-in)
+- **Default-enabled:** yes
 - **Confidence:** medium
 - **Capability:** parser
 - **Tags:** `http`, `redirect`, `security`
@@ -911,7 +911,7 @@ Flags literal file and directory modes in `os.OpenFile`, `os.Chmod`, `os.Mkdir`,
 
 - **Pillar:** security
 - **Default severity:** advisory
-- **Default-enabled:** no (opt-in)
+- **Default-enabled:** yes
 - **Confidence:** medium
 - **Capability:** parser
 - **Tags:** `http`, `security`, `transport`
@@ -930,7 +930,7 @@ Each finding's metadata carries the host (`host`) and the client call (`sink`).
 
 - **Pillar:** security
 - **Default severity:** advisory
-- **Default-enabled:** no (opt-in)
+- **Default-enabled:** yes
 - **Confidence:** medium
 - **Capability:** parser
 - **Tags:** `http`, `security`
@@ -998,7 +998,7 @@ Each finding's metadata carries the reason (`text-template-response`, `raw-html-
 
 - **Pillar:** security
 - **Default severity:** advisory
-- **Default-enabled:** no (opt-in)
+- **Default-enabled:** yes
 - **Confidence:** medium
 - **Capability:** parser
 - **Tags:** `crypto`, `security`, `timing`
@@ -1530,10 +1530,15 @@ A rule's confidence follows its measured precision: high at an error-adjusted sc
 | `security.github-actions-remote-shell` | high | unmeasured |
 | `security.github-actions-secrets-in-pr` | medium | too-few |
 | `security.github-actions-unpinned-action` | high | too-few |
+| `security.jwt-verify-bypass` | medium | too-few |
+| `security.open-redirect-candidate` | medium | too-few |
 | `security.path-traversal-file-access` | medium | unmeasured |
+| `security.plaintext-transport-literal` | medium | insufficient |
+| `security.request-body-without-limit` | medium | too-few |
 | `security.request-controlled-url` | medium | unmeasured |
 | `security.shell-command` | medium | too-few |
 | `security.template-injection-xss` | medium | unmeasured |
+| `security.timing-safe-comparison` | medium | too-few |
 | `security.unsafe-deserialization` | medium | unmeasured |
 | `security.xxe-candidate` | medium | unmeasured |
 | `sensitive-data.anthropic-api-key` | high | unmeasured |

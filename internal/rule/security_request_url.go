@@ -115,12 +115,12 @@ func (RequestControlledURLRule) AnalyzeUnit(unit parser.Unit, _ Context) []findi
 
 // OpenRedirectRule flags request-derived values used as a redirect destination without validation that the target is safe.
 //
-// A finding marks a submitted value that can steer a visitor's browser. Projects opt in with security.open-redirect-candidate.
+// A finding marks a submitted value that can steer a visitor's browser.
 // Recognised guard syntax suppresses a candidate, but validator behaviour is not inspected, so a quiet scan is not proof of a safe redirect.
 type OpenRedirectRule struct{}
 
 // Definition provides the open-redirect metadata shown in scan output, explaining when a submitted destination can steer the browser.
-// It returns the advisory, medium-confidence definition for this opt-in rule.
+// It returns the default-enabled advisory rule with medium confidence.
 func (OpenRedirectRule) Definition() Definition {
 	return Definition{
 		ID:             "security.open-redirect-candidate",
@@ -129,7 +129,7 @@ func (OpenRedirectRule) Definition() Definition {
 		Pillar:         finding.PillarSecurity,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
-		DefaultEnabled: false,
+		DefaultEnabled: true,
 		Tags:           []string{"http", "redirect", "security"},
 		Remediation:    "Validate redirect targets against an allowlist or require a relative path before redirecting request-derived destinations.",
 	}

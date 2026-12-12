@@ -91,7 +91,7 @@
 - `internal/source/` = Source discovery, text/config classification, generated-file detection, default ignored-path handling, gitignore-respecting filter (ADR-004/ADR-005), and configured ignore patterns.
 - `internal/parser/` = Parser-only unit construction using the standard library Go parser plus parse diagnostics.
 - `internal/config/` = Strict `.gruff-go.yaml` discovery/parsing, including rule selection, thresholds, severities, path ignores, accepted abbreviations, and `sensitiveExclusions`; it refuses the pre-0.6.0 `allowlists.secretPreviews` and per-command `minimumSeverity` keys that `migrate-config` rewrites.
-- `internal/rule/` = Rule metadata validation, deterministic registry, configured thresholds/enablement, per-unit dispatch, project-level dispatch, composite-finding dispatch, finding ordering, and the 79-rule catalogue (56 default-enabled, 23 opt-in).
+- `internal/rule/` = Rule metadata validation, deterministic registry, configured thresholds/enablement, per-unit dispatch, project-level dispatch, composite-finding dispatch, finding ordering, and the 79-rule catalogue (61 default-enabled, 18 opt-in).
 - `internal/finding/` = Severity, confidence, pillar, location, finding payload, and stable fingerprint logic.
 - `internal/baseline/` = JSON baseline serialization plus shared one-to-one classification: exact rule/file/fingerprint pairs first, then remaining contract-stable identities, with legacy exact-only fallback and resolved-entry reporting for analyse and hook consumers.
 - `internal/diff/` = Git diff changed-line parsing and finding filtering.

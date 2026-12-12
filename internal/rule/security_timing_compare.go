@@ -66,7 +66,7 @@ var timingSecretWords = map[string]bool{
 type TimingSafeComparisonRule struct{}
 
 // Definition declares security.timing-safe-comparison, which asks for hmac.Equal or subtle.ConstantTimeCompare on secret digests.
-// It returns the advisory, medium-confidence definition for this opt-in rule.
+// It returns the default-enabled advisory rule with medium confidence.
 func (TimingSafeComparisonRule) Definition() Definition {
 	return Definition{
 		ID:             "security.timing-safe-comparison",
@@ -75,7 +75,7 @@ func (TimingSafeComparisonRule) Definition() Definition {
 		Pillar:         finding.PillarSecurity,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
-		DefaultEnabled: false,
+		DefaultEnabled: true,
 		Tags:           []string{"crypto", "security", "timing"},
 		Remediation:    "Compare MACs, signatures and token digests with hmac.Equal or subtle.ConstantTimeCompare so the time taken does not reveal how many bytes matched.",
 	}
