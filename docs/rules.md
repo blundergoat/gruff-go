@@ -852,9 +852,13 @@ Flags JWT code that uses a token without checking its signature. Two shapes repo
 - An explicit no-verify mode: `jwt.WithVerify(false)` in `lestrrat-go/jwx`, or `jwt.UnsafeAllowNoneSignatureType` in `golang-jwt`.
 - A decode-only call whose claims the same function then uses: `ParseUnverified` (`golang-jwt`), `UnsafeClaimsWithoutVerification` (`go-jose`) or `ParseInsecure` (`jwx`).
 
-A decode-only call stays quiet when a verifying call in the same function uses the same token input or go-jose receiver. It also stays quiet when the decoded claims reach only logging calls: `log`, `slog`, `fmt.Print*`, `fmt.Fprint*`, `fmt.Errorf`, or a method whose name starts with a logger word such as `Info` or `Debugf` and that is a statement of its own. A logger-named method whose result the function uses, as in `user, err := users.Info(claims["sub"])`, counts as a use. Directly returned claims also stay quiet. The rule reads one function at a time, so it cannot see whether a caller verifies or trusts the returned claims. Files that import none of `golang-jwt/jwt`, `dgrijalva/jwt-go`, `form3tech-oss/jwt-go`, `lestrrat-go/jwx` or `go-jose` are not checked.
+A decode-only call stays quiet when a verifying call in the same function uses the same token input or go-jose receiver. The rule cannot establish that verification succeeded before the function relied on a claim. Check the order of those calls and how the function handles errors.
 
-The rule cannot establish that verification succeeded before the function relied on a claim. Check that ordering and the error handling during review.
+The rule also skips claims used only for logging. It recognises `log`, `slog`, `fmt.Print*`, `fmt.Fprint*`, `fmt.Errorf` and standalone calls to methods whose names start with a logger word such as `Info` or `Debugf`. Using a method's result, as in `user, err := users.Info(claims["sub"])`, counts as a use.
+
+When reviewing a log statement, check what its arguments do. Go evaluates them before calling the logger. A function that takes a claim can act on it before the logger sees its result.
+
+Directly returned claims also stay quiet. The rule reads one function at a time, so it cannot see whether a caller verifies or trusts the returned claims. Files that import none of `golang-jwt/jwt`, `dgrijalva/jwt-go`, `form3tech-oss/jwt-go`, `lestrrat-go/jwx` or `go-jose` are not checked.
 
 Each finding's metadata names the API (`api`), never a token or claim value.
 

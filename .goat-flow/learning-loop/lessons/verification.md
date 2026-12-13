@@ -47,7 +47,7 @@ The first final dogfood scan stayed at grade A but returned one `size.function-l
 
 How to avoid:
 - Reproduce the finding before editing. Distinguish a fix already in HEAD from documented behaviour, an invalid report or an inconclusive probe.
-- Trust the reproduction over inspection. Both false alarms read as plausibly correct; only running them exposed the truth. "I agree with it" after reading a diff is not evidence.
+- Separate what the sample program does from what the scanner reports. A Go example can prove which call runs first (see `docs/rules.md`, search: `When reviewing a log statement`). Only a scanner run on the reported input can confirm the finding count. Until then, attribute the count to the reviewer.
 - When a focused test stays red after a plausible fix, trace the semantic fact through every producer and consumer. A binding-safe lookup is still unsafe if an earlier registry collapsed bindings by name.
 - Before patching repeated syntax in a test file, inspect the enclosing numbered context so an embedded fixture is not mistaken for host code.
 - When Go syntax mixes declaration and assignment, use the resolved declaration object instead of inferring binding status from the statement token alone.
