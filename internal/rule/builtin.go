@@ -520,9 +520,15 @@ func isDocumentedPackage(hasDoc, hasNonTest, hasTestDoc bool) bool {
 	return hasDoc || (!hasNonTest && hasTestDoc)
 }
 
+// packageParagraphBreak recognises empty comment lines, including a decorative block-comment star.
+var packageParagraphBreak = regexp.MustCompile(`\n[ \t*]*\n`)
+
+// licenseParagraph identifies headers and common continuations of Apache, MIT and BSD notices.
+var licenseParagraph = regexp.MustCompile(`(?i)\b(?:copyright|SPDX-License-Identifier|licen[cs]e|permission is hereby granted|all rights reserved|redistribution|use of this source code|without limitation|unless required by applicable law|warrant(?:y|ies)|provided as is|liable|liability|disclaimer)\b`)
+
 // isPackageComment reports whether doc provides a package comment.
 //
-// It returns true when a paragraph opens with "Package ", even below a licence header in the same comment.
+// It returns true for ordinary prose in its own paragraph, including a description following a licence header.
 // A missing comment, a directive or marker alone, and a licence header alone leave the package undocumented.
 func isPackageComment(doc *ast.CommentGroup) bool {
 	if doc == nil {
@@ -532,27 +538,19 @@ func isPackageComment(doc *ast.CommentGroup) bool {
 	if text == "" {
 		return false
 	}
-	paragraphStart := true
-	for line := range strings.SplitSeq(text, "\n") {
-		line = strings.TrimLeft(line, "* \t")
-		// A blank line in a block comment can contain a decorative asterisk between the license and the package summary.
-		if paragraphStart && strings.HasPrefix(line, "Package ") {
+	opening := strings.TrimLeft(text, "* \t\n")
+	header := strings.HasPrefix(opening, "Copyright") || strings.HasPrefix(opening, "Licensed under ") ||
+		strings.Contains(text, "SPDX-License-Identifier:")
+	if !header {
+		return true
+	}
+	for _, paragraph := range packageParagraphBreak.Split(text, -1)[1:] {
+		prose := strings.Trim(paragraph, "* \t\n")
+		if strings.HasPrefix(prose, "Package ") || (prose != "" && !licenseParagraph.MatchString(prose)) {
 			return true
 		}
-		paragraphStart = line == ""
 	}
-	opening := strings.TrimLeft(text, "* \t\n")
-	// Legal boilerplate alone leaves the package undocumented, including a standard Apache licence header.
-	if strings.HasPrefix(opening, "Copyright") || strings.HasPrefix(opening, "Licensed under ") {
-		return false
-	}
-	for line := range strings.SplitSeq(text, "\n") {
-		if strings.HasPrefix(strings.TrimLeft(line, "* \t"), "SPDX-License-Identifier:") {
-			return false
-		}
-	}
-	// Any other comment text counts, so a package comment worded without the Package prefix still clears the rule.
-	return true
+	return strings.HasPrefix(opening, "Package ")
 }
 
 // SensitiveDataRule is sensitive-data.secret-pattern: it flags secret-like key/value assignments in Go and text/config files.

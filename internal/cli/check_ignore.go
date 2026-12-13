@@ -87,7 +87,14 @@ func runCheckIgnore(args []string, stdout, stderr io.Writer) int {
 	// Report paths relative to the selected project but honor a trailing slash in the caller’s original operand.
 	for i, target := range targetsForRoot(rootAbs, paths) {
 		rel := checkIgnoreRel(rootAbs, target)
-		decision := source.CheckIgnore(rootAbs, rel, strings.HasSuffix(paths[i], "/") || isDirArg(rootAbs, target), options)
+		isDir := strings.HasSuffix(paths[i], "/") || isDirArg(rootAbs, target)
+		decision := source.CheckIgnore(rootAbs, rel, isDir, options)
+		if !decision.Ignored {
+			real := checkIgnoreRel(rootAbs, source.ResolveTarget(rootAbs, target))
+			if real != rel {
+				decision = source.CheckIgnore(rootAbs, real, isDir, options)
+			}
+		}
 		results = append(results, checkIgnoreResult{
 			Path:    rel,
 			Ignored: decision.Ignored,

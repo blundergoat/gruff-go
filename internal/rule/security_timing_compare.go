@@ -138,8 +138,8 @@ type timingScan struct {
 // Tracking ignores order, so a name assigned a digest anywhere in the body counts.
 type timingBody struct {
 	imports timingImports
-	defs    map[string][]ast.Expr
-	kinds   map[string]digestKind
+	defs    map[*ast.Object][]ast.Expr
+	kinds   map[*ast.Object]digestKind
 	// scan judges same-package helper calls; it is nil while a helper's own body is read, so helpers never chain.
 	scan *timingScan
 }
@@ -368,7 +368,7 @@ func (s *timingScan) isSiblingConstant(expr ast.Expr) bool {
 // imports are the import names of the file that holds body, and scan judges helper calls or is nil to count none.
 // It returns the record that digestOf reads.
 func newTimingBody(imports timingImports, body *ast.BlockStmt, scan *timingScan) *timingBody {
-	state := &timingBody{imports: imports, defs: map[string][]ast.Expr{}, kinds: map[string]digestKind{}, scan: scan}
+	state := &timingBody{imports: imports, defs: map[*ast.Object][]ast.Expr{}, kinds: map[*ast.Object]digestKind{}, scan: scan}
 	ast.Inspect(body, func(node ast.Node) bool {
 		switch typed := node.(type) {
 		case *ast.AssignStmt:
@@ -389,8 +389,8 @@ func newTimingBody(imports timingImports, body *ast.BlockStmt, scan *timingScan)
 // A single call assigned to several names, such as blake2b.New256's hash and error, is recorded for the first name only.
 func (b *timingBody) define(lhs []ast.Expr, rhs []ast.Expr) {
 	record := func(target ast.Expr, value ast.Expr) {
-		if identifier, ok := target.(*ast.Ident); ok && identifier.Name != "_" {
-			b.defs[identifier.Name] = append(b.defs[identifier.Name], value)
+		if identifier, ok := target.(*ast.Ident); ok && identifier.Obj != nil && identifier.Name != "_" {
+			b.defs[identifier.Obj] = append(b.defs[identifier.Obj], value)
 		}
 	}
 	switch {
@@ -405,7 +405,7 @@ func (b *timingBody) define(lhs []ast.Expr, rhs []ast.Expr) {
 
 // nameKind returns the strongest digest kind among the values the body assigns to name, and digestNone for an unassigned name.
 // A name that is assigned in terms of itself counts only its other assignments.
-func (b *timingBody) nameKind(name string) digestKind {
+func (b *timingBody) nameKind(name *ast.Object) digestKind {
 	if kind, seen := b.kinds[name]; seen {
 		return kind
 	}
@@ -421,7 +421,7 @@ func (b *timingBody) nameKind(name string) digestKind {
 }
 
 // hashValueKind returns digestMAC or digestHash when the body assigns name an hmac.New or hash New constructor's value.
-func (b *timingBody) hashValueKind(name string) digestKind {
+func (b *timingBody) hashValueKind(name *ast.Object) digestKind {
 	kind := digestNone
 	for _, value := range b.defs[name] {
 		if valueKind := b.imports.hashConstructor(value); valueKind > kind {
@@ -437,7 +437,7 @@ func (b *timingBody) digestOf(expr ast.Expr) digestKind {
 	case *ast.ParenExpr:
 		return b.digestOf(typed.X)
 	case *ast.Ident:
-		return b.nameKind(typed.Name)
+		return b.nameKind(typed.Obj)
 	case *ast.SliceExpr:
 		return b.digestOf(typed.X)
 	case *ast.CallExpr:
@@ -454,7 +454,7 @@ func (b *timingBody) digestCall(call *ast.CallExpr) digestKind {
 		if fun.Name == "string" && len(call.Args) == 1 {
 			return b.digestOf(call.Args[0])
 		}
-		if _, local := b.defs[fun.Name]; b.scan != nil && !local {
+		if _, local := b.defs[fun.Obj]; b.scan != nil && !local {
 			return b.scan.helperKind(fun.Name)
 		}
 	case *ast.ArrayType:
@@ -467,7 +467,7 @@ func (b *timingBody) digestCall(call *ast.CallExpr) digestKind {
 			case b.imports.hashNames[receiver.Name] && strings.HasPrefix(fun.Sel.Name, "Sum"):
 				return digestHash
 			case fun.Sel.Name == "Sum":
-				return b.hashValueKind(receiver.Name)
+				return b.hashValueKind(receiver.Obj)
 			case fun.Sel.Name == "EncodeToString" && b.imports.hexNames[receiver.Name] && len(call.Args) == 1:
 				return b.digestOf(call.Args[0])
 			case fun.Sel.Name == "Sprintf" && b.imports.fmtNames[receiver.Name]:

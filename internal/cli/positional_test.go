@@ -597,7 +597,100 @@ func assertLaunchFileScannedBesideExcludedLink(t *testing.T) {
 	}
 }
 
-// TestHookBaseRetainsIgnoredAlias verifies that a broken tracked base behind an excluded link stays out of Git analysis.
+// TestNestedLaunchPolicy checks both the launch exclusions and the nested module configuration.
+// Returns no value.
+func TestNestedLaunchPolicy(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore: [hidden/**, 'mod*/generated/**']\n")
+	for _, dir := range []string{"hidden", "module"} {
+		writeFile(t, root, dir+"/go.mod", "module example.test/member\n")
+		writeFile(t, root, dir+"/app.go", "package member\n")
+	}
+	writeFile(t, root, "module/generated/bad.go", "package (\n")
+	writeFile(t, root, "module/.gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore: [other.go]\n")
+	writeFile(t, root, "module/other.go", "package (\n")
+	code, out, stderr := captureCLIResult([]string{"hook", "--format", "json", "module"})
+	if code != 0 || !strings.Contains(string(out), `"file": "app.go"`) {
+		t.Errorf("nested scan: %d %s %s", code, out, stderr)
+	}
+	if err := os.Symlink("hidden", "link"); err != nil {
+		t.Skip(err)
+	}
+	for _, args := range [][]string{{"hook", "--format", "json", "link"}, {"check-ignore", "--format", "json", "link"}} {
+		code, out, stderr = captureCLIResult(args)
+		if code != 0 || !strings.Contains(string(out), `"source": "config"`) || strings.Contains(string(out), `"ruleId"`) {
+			t.Errorf("%v: %d %s %s", args, code, out, stderr)
+		}
+	}
+}
+
+// TestExplicitLaunchConfigExclusions keeps each project's globs anchored to its own root.
+// Returns no value.
+func TestExplicitLaunchConfigExclusions(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore: [module/generated/**]\n")
+	writeFile(t, root, "module/go.mod", "module example.test/member\n")
+	writeFile(t, root, "module/.gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore: [other.go]\n")
+	writeFile(t, root, "module/generated/bad.go", "package (\n")
+	writeFile(t, root, "module/other.go", "package (\n")
+	const live = "module/module/generated/live.go"
+	writeFile(t, root, live, "package member\nfunc Visible() int { return 1 }\n")
+	files := []string{"module/generated/bad.go", "module/other.go", live}
+	for _, flags := range [][]string{nil, {"--config", ".gruff-go.yaml"}, {"--config", filepath.Join(root, ".gruff-go.yaml")}} {
+		for _, command := range []string{"analyse", "hook"} {
+			// Naming an outer-excluded file must not drop the module's own exclusions.
+			for _, targets := range [][]string{{"module"}, files} {
+				args := append([]string{command, "--format", "json", "--fail-on", "none"}, targets...)
+				args = append(args, flags...)
+				code, out, stderr := captureCLIResult(args)
+				if code != 0 || !strings.Contains(string(out), "\"file\": \"module/generated/live.go\"") {
+					t.Errorf("%v: wanted only the live source, exit %d, stderr=%s", args, code, stderr)
+				}
+			}
+		}
+		for _, targets := range [][]string{files[1:], files} {
+			args := append([]string{"check-ignore", "--format", "json"}, targets...)
+			args = append(args, flags...)
+			code, out, stderr := captureCLIResult(args)
+			var results []checkIgnoreResult
+			if code != 0 || json.Unmarshal(out, &results) != nil || len(results) != len(targets) {
+				t.Fatalf("%v: exit %d, stdout=%s stderr=%s", args, code, out, stderr)
+			}
+			for i, result := range results {
+				if wantIgnored := targets[i] != live; result.Ignored != wantIgnored {
+					t.Errorf("%v: unexpected verdict for %s: %+v", args, targets[i], result)
+				}
+			}
+		}
+	}
+}
+
+// TestLinkedModuleExclusions compares explanations with both scan commands when only a descendant of the link is ignored.
+// Returns no value.
+func TestLinkedModuleExclusions(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore: [alias/generated/**]\n")
+	writeFile(t, root, "module/go.mod", "module example.test/member\n")
+	writeFile(t, root, "module/app.go", "package member\n")
+	writeFile(t, root, "module/generated/bad.go", "package (\n")
+	if err := os.Symlink("module", "alias"); err != nil {
+		t.Skip(err)
+	}
+	for _, flags := range [][]string{nil, {"--config", ".gruff-go.yaml"}} {
+		for _, args := range [][]string{{"hook", "alias"}, {"analyse", "alias", "--fail-on", "none"}, {"check-ignore", "alias/generated/bad.go"}} {
+			args = append(append(args, "--format", "json"), flags...)
+			code, out, stderr := captureCLIResult(args)
+			if code != 0 || !strings.Contains(string(out), `"source": "config"`) {
+				t.Errorf("%v: exit %d, stdout=%s stderr=%s", args, code, out, stderr)
+			}
+		}
+	}
+}
+
+// TestHookBaseRetainsIgnoredAlias keeps an excluded link and an implicit ignored target out of Git analysis.
 // Returns no value.
 func TestHookBaseRetainsIgnoredAlias(t *testing.T) {
 	root := t.TempDir()
@@ -611,9 +704,24 @@ func TestHookBaseRetainsIgnoredAlias(t *testing.T) {
 	if err := os.Symlink("target.go", filepath.Join(root, "alias.go")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	code, stdout, stderr := captureCLIResult([]string{"hook", "--format", "json", "--diff", "HEAD", "alias.go"})
+	writeFile(t, root, "pkg/own.go", "package own\n")
+	if code, _, stderr := captureCLIResult([]string{"baseline", "--out", "base.json", "pkg/own.go"}); code != 0 {
+		t.Fatal(string(stderr))
+	}
+	code, stdout, stderr := captureCLIResult([]string{"hook", "--format", "json", "--diff", "missing-ref", "--baseline", "base.json", "alias.go"})
+	if code != 2 || !strings.Contains(string(stdout), "changed-region") {
+		t.Errorf("missing revision: exit %d stdout=%s stderr=%s", code, stdout, stderr)
+	}
+	code, stdout, stderr = captureCLIResult([]string{"hook", "--format", "json", "--diff", "HEAD", "alias.go"})
 	// The broken file behind the alias must remain excluded even when the hook also checks HEAD.
 	if code != 0 || !strings.Contains(string(stdout), `"source": "config"`) {
 		t.Fatalf("ignored alias: exit %d stdout=%s stderr=%s", code, stdout, stderr)
+	}
+	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore: [sub/**]\n")
+	writeFile(t, root, "sub/ignored.go", "package (\n")
+	t.Chdir(filepath.Join(root, "sub"))
+	code, stdout, stderr = captureCLIResult([]string{"hook", "--format", "json", "--diff", "HEAD"})
+	if code != 0 || !strings.Contains(string(stdout), `"source": "config"`) {
+		t.Fatalf("implicit directory: exit %d stdout=%s stderr=%s", code, stdout, stderr)
 	}
 }

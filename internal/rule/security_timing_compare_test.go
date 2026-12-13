@@ -21,6 +21,18 @@ func TestTimingSafeComparisonRule(t *testing.T) {
 		want int
 	}{
 		{
+			name: "an inner binding does not inherit a digest from its namesake",
+			code: `package sample
+import "crypto/sha256"
+func matches(data []byte, secret string) bool {
+	value := sha256.Sum256(data)
+	_ = value
+	return func(value string) bool { return value == secret }("ready")
+}
+`,
+			want: 0,
+		},
+		{
 			name: "hex hmac compared with a request header reports",
 			code: `package sample
 

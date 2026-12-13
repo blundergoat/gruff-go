@@ -114,8 +114,12 @@ func resolveHookChanged(scanContext context.Context, projectRoot string, scanned
 		changedLines, err := diff.ParseStdin(hookFlags.diffPatch)
 		return changedLines, err == nil, err
 	case hookFlags.diffMode != "" && hookFlags.allPathsExcluded:
-		// With no eligible operands, the base check below still validates the requested revision.
-		return diff.ChangedLines{}, true, nil
+		// Validate the comparison independently of an explicit findings baseline.
+		base, _, err := hookBaseTreeish(scanContext, projectRoot, hookFlags.diffMode)
+		if err == nil {
+			_, err = gitTreeHasPath(scanContext, projectRoot, base, ".")
+		}
+		return diff.ChangedLines{}, err == nil, err
 	case hookFlags.diffMode != "":
 		changedLines, err := diff.FromMode(scanContext, projectRoot, hookFlags.diffMode, hookFlags.paths)
 		return changedLines, err == nil, err
@@ -149,6 +153,9 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 	if hookFlags.baselinePath != "" {
 		return hookFindingBaselineFromFile(projectRoot, hookFlags.baselinePath)
 	}
+	if hookFlags.allPathsExcluded && hookFlags.diffMode != "" && hookFlags.diffMode != "-" {
+		return hookFindingBaselineFromFindings(nil)
+	}
 	baseRevision, hasBaseRevision, err := hookBaseTreeish(scanContext, projectRoot, hookFlags.diffMode)
 	// Only --diff unstaged fails here, when git cannot write the index tree; the hook then emits a fatal baseline diagnostic and exits 2.
 	if err != nil {
@@ -157,14 +164,6 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 	// An empty diff mode or a stdin patch supplies no git base, so baseline classification stays disabled.
 	if !hasBaseRevision {
 		return hookFindingBaseline{}, nil
-	}
-	// When every requested path is excluded, the hook needs only to verify that the Git revision exists.
-	if hookFlags.allPathsExcluded {
-		// An unknown revision still produces a diagnostic even when there is nothing to compare.
-		if _, err := gitTreeHasPath(scanContext, projectRoot, baseRevision, "."); err != nil {
-			return hookFindingBaseline{}, err
-		}
-		return hookFindingBaselineFromFindings(nil)
 	}
 	baseProjectRoot, cleanupBaseProject, err := exportGitTree(scanContext, projectRoot, baseRevision, hookFlags.paths)
 	// An unavailable base tree cannot provide reliable prior findings.
@@ -215,7 +214,7 @@ func pathsRelativeToProject(root string, paths []string, skipped []analysis.Skip
 	}
 	var relative []string
 	// Translate each requested path for use in the exported revision.
-	for _, path := range targetsForRoot(root, paths) {
+	for _, path := range paths {
 		// An ignored alias must stay excluded even when the file it points to would be eligible.
 		if excluded[checkIgnoreRel(root, path)] {
 			continue

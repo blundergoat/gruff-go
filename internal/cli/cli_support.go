@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/blundergoat/gruff-go/internal/analysis"
@@ -73,7 +74,7 @@ func projectRootFromTargets(paths []string) (string, error) {
 //
 // paths are the requested targets. A relative configPath starts in the launch directory and noConfig skips the policy lookup.
 // The project an excluded operand resolves into never decides the root, so a launch-project file named beside an ignored link into another project is still scanned.
-// Returns the target project unless a launch-project exclusion applies, or an error if the root or policy cannot be read.
+// Returns the target project when it can honour the launch exclusions, or an error if the root or policy cannot be read.
 func projectRootForScan(paths []string, configPath string, noConfig bool) (string, error) {
 	projectRoot, rootErr := projectRootFromTargets(paths)
 	spansRoots := errors.Is(rootErr, errTargetsSpanProjects) || errors.Is(rootErr, errTargetsSpanFilesystems)
@@ -114,12 +115,21 @@ func projectRootForScan(paths []string, configPath string, noConfig bool) (strin
 	if !found {
 		return projectRoot, rootErr
 	}
-	eligible := operandsOutsideExclusions(paths, launchRelative, patterns)
+	eligible := operandsOutsideExclusions(launchRoot, paths, launchRelative, patterns)
 	// With no operand excluded, the targets keep their own root, or their failure to share one.
 	if len(eligible) == len(paths) {
 		return projectRoot, rootErr
 	}
-	// One excluded operand keeps the scan rooted where that exclusion was set, so the operands left must all sit in that project.
+	// A mixed file list in one module needs its local exclusions too. Keep that root only if
+	// translating the launch patterns preserves exactly which operands they exclude.
+	if len(eligible) > 0 && rootErr == nil && isSameOrDescendant(projectRoot, launchRoot) {
+		inherited := inheritedIgnorePatterns(launchRoot, projectRoot, paths, patterns)
+		relative, _ := launchRelativeOperands(projectRoot, paths)
+		if slices.Equal(eligible, operandsOutsideExclusions(projectRoot, paths, relative, inherited)) {
+			return projectRoot, nil
+		}
+	}
+	// Otherwise keep the exclusion anchored to the launch project, including links into another project.
 	return rootBesideExclusions(eligible, launchRoot, rootErr)
 }
 
@@ -165,6 +175,83 @@ func launchRelativeOperands(launchRoot string, paths []string) ([]string, bool) 
 	return relative, inside
 }
 
+// nestedIgnorePatterns carries launch exclusions into a nested module's own policy.
+// root is the config root. An explicit absolute configPath requires resolving targets separately.
+// Returns launch patterns relative to the module followed by local exclusions, or a config or root error.
+func nestedIgnorePatterns(root, configPath string, targets, local []string) ([]string, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	cwd = source.ResolveLinks(cwd)
+	launch := nearestProjectMarkerRoot(cwd)
+	if configPath != "" {
+		root, err = projectRootForScan(targets, configPath, false)
+		if err != nil {
+			return nil, err
+		}
+		if launch == "" {
+			launch = cwd
+		}
+	}
+	if launch == "" || root == launch || !isSameOrDescendant(root, launch) {
+		return local, nil
+	}
+	patterns := local
+	if configPath == "" {
+		patterns, _, err = launchIgnorePatterns(launch, cwd, "")
+	} else {
+		// Naming the discovered launch config selects its rules, but its globs still belong to the launch root.
+		var discovered string
+		discovered, _, err = cfgpkg.ResolvePath(launch, "")
+		if err == nil && discovered != "" && source.ResolveLinks(discovered) == source.ResolveLinks(configPath) {
+			local, _, err = launchIgnorePatterns(root, cwd, "")
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	return append(inheritedIgnorePatterns(launch, root, targets, patterns), local...), nil
+}
+
+// inheritedIgnorePatterns translates launch exclusions to the nested root for physical and linked targets.
+// Returns the patterns that can match inside the selected module.
+func inheritedIgnorePatterns(launch, root string, targets, patterns []string) []string {
+	inherited := ignorePatternsBelow(patterns, checkIgnoreRel(launch, root), ".")
+	// A walk follows a named link. Carry exclusions under its typed name to the directory the walker visits.
+	for _, target := range targetsForRoot(launch, targets) {
+		real := source.ResolveTarget(launch, target)
+		if real == target {
+			continue
+		}
+		typed := checkIgnoreRel(launch, target)
+		destination := checkIgnoreRel(root, real)
+		if filepath.IsLocal(typed) && filepath.IsLocal(destination) {
+			inherited = append(inherited, ignorePatternsBelow(patterns, typed, destination)...)
+		}
+	}
+	return inherited
+}
+
+// ignorePatternsBelow translates launch patterns below prefix to paths below destination in the selected module.
+// Returns only patterns with an unmatched suffix, retaining their directory semantics.
+func ignorePatternsBelow(patterns []string, prefix, destination string) []string {
+	depth := strings.Count(prefix, "/") + 1
+	var inherited []string
+	for _, pattern := range patterns {
+		parts := strings.Split(filepath.ToSlash(filepath.Clean(pattern)), "/")
+		if len(parts) <= depth || !pathfilter.Matches(strings.Join(parts[:depth], "/"), prefix) {
+			continue
+		}
+		suffix := filepath.ToSlash(filepath.Join(destination, strings.Join(parts[depth:], "/")))
+		if strings.HasSuffix(pattern, "/") {
+			suffix += "/"
+		}
+		inherited = append(inherited, suffix)
+	}
+	return inherited
+}
+
 // launchIgnorePatterns reads the paths.ignore patterns of the project the command was launched from.
 //
 // launchRoot is that project's root and cwd the launch directory, which a relative configPath starts from; an empty configPath means discovery.
@@ -190,9 +277,9 @@ func launchIgnorePatterns(launchRoot, cwd, configPath string) ([]string, bool, e
 
 // operandsOutsideExclusions drops the scan targets that the launch project's paths.ignore patterns exclude.
 //
-// paths are the operands as typed, launchRelative their launch-project paths from launchRelativeOperands, and patterns the paths.ignore globs.
+// launchRoot anchors physical paths. paths are the operands as typed, launchRelative their launch-project paths from launchRelativeOperands, and patterns the paths.ignore globs.
 // It returns the remaining operands in order; a target outside the launch project is always kept.
-func operandsOutsideExclusions(paths, launchRelative, patterns []string) []string {
+func operandsOutsideExclusions(launchRoot string, paths, launchRelative, patterns []string) []string {
 	var eligible []string
 	for index, rel := range launchRelative {
 		// A target outside the launch project cannot match its exclusions.
@@ -201,7 +288,8 @@ func operandsOutsideExclusions(paths, launchRelative, patterns []string) []strin
 			continue
 		}
 		// For example, naming an ignored nested module directly still reports it as skipped.
-		if excluded, _ := pathfilter.FirstMatch(patterns, rel); !excluded {
+		real := checkIgnoreRel(launchRoot, source.ResolveTarget(launchRoot, rel))
+		if !pathfilter.MatchesAny(patterns, rel) && (!filepath.IsLocal(real) || !pathfilter.MatchesAny(patterns, real)) {
 			eligible = append(eligible, paths[index])
 		}
 	}
@@ -466,7 +554,7 @@ func configDiscoveryRoot(configPath string, noConfig bool, targets []string) (st
 // configPath and noConfig are passed to the config loader as given, and targets decide the discovery root through configDiscoveryRoot.
 // stderr receives one notice per rule retired in 0.7.0 that the config still names.
 //
-// The string slice holds the config's IgnorePaths; it is nil when no config file is in use, and the registry is then rule.Defaults().
+// The string slice holds launch exclusions relative to the selected project followed by its own IgnorePaths.
 // It fails, returning zero values, when the launch directory cannot be read, the config does not load, or its rule options are rejected.
 func configuredRegistry(configPath string, noConfig bool, targets []string, stderr io.Writer) (rule.Registry, []string, cfgpkg.Config, error) {
 	defaults := rule.Defaults()
@@ -478,8 +566,18 @@ func configuredRegistry(configPath string, noConfig bool, targets []string, stde
 	if err != nil {
 		return rule.Registry{}, nil, cfgpkg.Config{}, err
 	}
+	patterns := loaded.Config.IgnorePaths
+	if !noConfig && len(targets) > 0 {
+		if configPath != "" {
+			configPath = filepath.FromSlash(loaded.Path)
+		}
+		patterns, err = nestedIgnorePatterns(root, configPath, targets, patterns)
+		if err != nil {
+			return rule.Registry{}, nil, cfgpkg.Config{}, err
+		}
+	}
 	if loaded.Path == "" {
-		return defaults, nil, cfgpkg.Config{}, nil
+		return defaults, patterns, cfgpkg.Config{}, nil
 	}
 	cfg := loaded.Config
 	registry, err := rule.DefaultsConfigured(cfg.RuleOptions())
@@ -489,7 +587,7 @@ func configuredRegistry(configPath string, noConfig bool, targets []string, stde
 	for _, id := range cfg.RetiredRuleIDs() {
 		fmt.Fprintf(stderr, "config: %s was retired in 0.7.0 and will not run.\n", id)
 	}
-	return registry, cfg.IgnorePaths, cfg, nil
+	return registry, patterns, cfg, nil
 }
 
 // sensitiveExclusionsFor converts the loaded config's validated section 13a entries into the analysis-side scopes.
