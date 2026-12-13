@@ -28,7 +28,7 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 | Runtime | Go `1.25+` |
 | Module | `github.com/blundergoat/gruff-go` |
 | Binary | `gruff-go` |
-| Rule catalogue | 78 rules across 10 pillars; 56 enabled by default |
+| Rule catalogue | 79 rules across 10 pillars; 61 enabled by default |
 | Primary config | `.gruff-go.yaml` |
 | Analysis schema | `gruff.analysis.v3` |
 | Baseline schema | `gruff.baseline.v3` |
@@ -51,7 +51,6 @@ Install as a project-pinned dev tool:
 
 ```bash
 go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.6.0
-go tool gruff-go init
 go tool gruff-go summary .
 ```
 
@@ -68,11 +67,9 @@ Linux, macOS, and Windows archives are attached to each [GitHub Release](https:/
 
 ## Quick Start
 
-```bash
-# Create the project config.
-go tool gruff-go init
+Run the first scan from your project root. Gruff uses its built-in defaults when the project has no configuration.
 
-# Review the current finding mix.
+```bash
 go tool gruff-go summary .
 
 # Inspect the current module.
@@ -160,6 +157,13 @@ For incremental rollout, generate a baseline first and commit it after review; `
 
 ## Configuration
 
+To share thresholds or ignore generated files, optionally create `.gruff-go.yaml` in the project root.
+
+```bash
+go tool gruff-go init
+go tool gruff-go summary .
+```
+
 `gruff-go` auto-loads `.gruff-go.yaml` from the project root unless `--config <path>` or `--no-config` is supplied. Config validation fails closed on unknown keys, unknown rule IDs, unknown pillars, and invalid thresholds.
 
 ```yaml
@@ -189,22 +193,21 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 
 ## Rules And Pillars
 
-`gruff-go` ships 78 rules across 10 pillars: 56 rules are enabled by default and 22 opt-in rules stay off until you enable them in `.gruff-go.yaml`. The opt-in set covers:
+`gruff-go` ships 79 rules across 10 pillars. The 61 rules enabled by default include all 23 security rules. You can enable the other 18 rules in `.gruff-go.yaml`. The opt-in set covers the following checks.
 
 - Convention-only naming and modernisation checks, parser-only dead-code candidates, PII/PHI sensitive-data detectors, and the static-analysis-redundant test candidate.
-- Seven rules turned off in 0.6.0 after scoring below 50% accuracy on small samples (fewer than ten findings each).
+- Five sensitive-data rules turned off in 0.6.0 after scoring below 50% accuracy on small samples (fewer than ten findings each).
 - `complexity.cyclomatic`, turned off in 0.6.0 after its upper-band findings measured below the accuracy floor.
-- `security.open-redirect-candidate` and `security.request-body-without-limit`, turned off in 0.6.0 because fewer than ten findings remained after their false-positive fixes (too few to verify precision).
 
 | Pillar | Rules |
 | --- | ---: |
 | `complexity` | 3 |
 | `dead-code` | 6 |
-| `documentation` | 7 |
-| `maintainability` | 5 |
+| `documentation` | 8 |
+| `maintainability` | 4 |
 | `modernisation` | 2 |
 | `naming` | 7 |
-| `security` | 22 |
+| `security` | 23 |
 | `sensitive-data` | 15 |
 | `size` | 3 |
 | `test-quality` | 8 |

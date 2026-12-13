@@ -4,7 +4,7 @@
 **Date:** 2026-05-18
 **Updated:** 2026-05-31 - The all-default-enabled stance is narrowed by [ADR-016](ADR-016-default-pack-retune-to-verifiability-mission.md).
 **Author(s):** Codex
-**Ticket/Context:** `.goat-flow/tasks/0.1`
+**Ticket/Context:** the local 0.1 task set
 **Supersedes:** [ADR-002](ADR-002-low-noise-default-rule-pack.md).
 
 ## Context

@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // Matcher decides whether a slash-separated path inside the discovery root is ignored by the working tree's .gitignore files.
@@ -23,6 +24,14 @@ type Matcher struct {
 	rootAbs        string
 	cache          map[string]*ignoreFile
 	ruleChainCache map[string]bool
+	// ignoredDirs holds the answer for each directory already checked as an ancestor, so the files under it do not test it again.
+	ignoredDirs map[string]ignoredDir
+}
+
+// ignoredDir records whether a directory or one of its ancestors is ignored, and which .gitignore decided it.
+type ignoredDir struct {
+	ignored bool
+	source  string
 }
 
 // NewMatcher builds a Matcher rooted at rootAbs, the discovery root that each directory's .gitignore path is joined onto.
@@ -34,6 +43,7 @@ func NewMatcher(rootAbs string) *Matcher {
 		rootAbs:        rootAbs,
 		cache:          map[string]*ignoreFile{},
 		ruleChainCache: map[string]bool{},
+		ignoredDirs:    map[string]ignoredDir{},
 	}
 }
 
@@ -58,14 +68,30 @@ func (m *Matcher) Match(rel string, isDir bool) (matched bool, source string) {
 		return matched, source
 	}
 	// An ignored ancestor directory beats a negation for rel, as in Git: !build/keep.go cannot re-include a file under an ignored build/.
-	parts := strings.Split(rel, "/")
-	for i := len(parts) - 1; i >= 1; i-- {
-		ancestor := strings.Join(parts[:i], "/")
-		if ok, src := m.matchPath(ancestor, true); ok {
-			return true, src
-		}
+	if ancestor := m.ignoredAncestor(parentDir(rel)); ancestor.ignored {
+		return true, ancestor.source
 	}
 	return false, source
+}
+
+// ignoredAncestor returns the verdict of the deepest ignored directory at or above the slash-separated, root-relative dir.
+// The verdict includes the deciding .gitignore path. The zero value means no directory is ignored, including for the empty root.
+// The matcher caches the verdict so files beneath the same directory share its decision.
+func (m *Matcher) ignoredAncestor(dir string) ignoredDir {
+	if dir == "" {
+		return ignoredDir{}
+	}
+	if known, ok := m.ignoredDirs[dir]; ok {
+		return known
+	}
+	var verdict ignoredDir
+	if matched, source := m.matchPath(dir, true); matched {
+		verdict = ignoredDir{ignored: true, source: source}
+	} else {
+		verdict = m.ignoredAncestor(parentDir(dir))
+	}
+	m.ignoredDirs[dir] = verdict
+	return verdict
 }
 
 // hasRulesInChain reports whether any .gitignore from root through dir exists with usable rules.
@@ -134,13 +160,18 @@ func (m *Matcher) matchPath(rel string, isDir bool) (bool, string) {
 		if file == nil {
 			continue
 		}
-		relFromDir := relPathFrom(dir, rel)
+		relFromDir := matchBytes(relPathFrom(dir, rel))
+		// A path ending in a slash leaves nothing after its own directory, and no rule matches nothing.
+		if relFromDir == "" || len(file.rules) == 0 {
+			continue
+		}
+		segments := strings.Split(relFromDir, "/")
 		for _, rule := range file.rules {
 			// A trailing-slash pattern such as build/ skips files here; Match still ignores files under build through its ancestor check.
 			if rule.dirOnly && !isDir {
 				continue
 			}
-			if rule.match(relFromDir) {
+			if rule.match(segments) {
 				matched = !rule.negation
 				source = joinIgnorePath(dir, ".gitignore")
 			}
@@ -183,6 +214,8 @@ type ignoreRule struct {
 	dirOnly  bool
 	anchored bool
 	parts    []string
+	// spansDirectories is true when a part is **, the only part that can cover a varying number of path segments.
+	spansDirectories bool
 }
 
 // parseIgnoreFile parses .gitignore text into rules attached to the given directory.
@@ -216,6 +249,7 @@ func parseIgnoreFile(dir, text string) *ignoreFile {
 //
 // raw is one trimmed, non-comment line from parseIgnoreFile; a leading backslash escapes ! or #, and an unescaped leading ! sets negation.
 // A leading slash or any inner slash sets anchored, and a trailing slash sets dirOnly; the remaining pattern is split into parts on slashes.
+// Each part other than ** is rewritten for path.Match, so Git's bracket syntax works and matching compares bytes rather than runes.
 //
 // It returns the parsed rule, with raw kept verbatim, and a nil error on success.
 // It fails with a zero ignoreRule when the pattern is empty after stripping or a segment other than ** is a malformed path.Match pattern.
@@ -248,11 +282,13 @@ func parseIgnoreRule(raw string) (ignoreRule, error) {
 		rule.anchored = true
 	}
 	parts := strings.Split(line, "/")
-	for _, segment := range parts {
+	for i, segment := range parts {
 		if segment == "**" {
+			rule.spansDirectories = true
 			continue
 		}
-		if _, err := path.Match(segment, ""); err != nil {
+		parts[i] = withPathMatchClassNegation(matchBytes(segment))
+		if _, err := path.Match(parts[i], ""); err != nil {
 			return ignoreRule{}, fmt.Errorf("invalid pattern %q: %w", raw, err)
 		}
 	}
@@ -260,17 +296,87 @@ func parseIgnoreRule(raw string) (ignoreRule, error) {
 	return rule, nil
 }
 
+// withPathMatchClassNegation rewrites one segment already encoded by matchBytes into the syntax path.Match accepts.
+// It returns segment with [!...] written as [^...], a literal leading ] or - and trailing - escaped, and ? limited to one encoded byte.
+func withPathMatchClassNegation(segment string) string {
+	if !strings.ContainsAny(segment, "[?") {
+		return segment
+	}
+	var b strings.Builder
+	inClass := false
+	for i := 0; i < len(segment); i++ {
+		c := segment[i]
+		switch {
+		case c == '\\' && i+1 < len(segment):
+			b.WriteByte(c)
+			i++
+			b.WriteByte(segment[i])
+		case !inClass && c == '[':
+			inClass = true
+			b.WriteByte(c)
+			if i+1 < len(segment) && (segment[i+1] == '!' || segment[i+1] == '^') {
+				b.WriteByte('^')
+				// While expanding *, path.Match can try this class at a UTF-8 continuation byte, which it decodes as RuneError.
+				// Excluding RuneError keeps a negated class such as [!a] from matching a fragment of a non-ASCII character.
+				b.WriteRune(utf8.RuneError)
+				i++
+			}
+			// Git permits a leading ] or -, which path.Match accepts only escaped.
+			if i+1 < len(segment) && (segment[i+1] == ']' || segment[i+1] == '-') {
+				i++
+				b.WriteByte('\\')
+				b.WriteByte(segment[i])
+			}
+		// Git reads a - just before ] as a literal, which path.Match rejects unless escaped.
+		case inClass && c == '-' && i+1 < len(segment) && segment[i+1] == ']':
+			b.WriteString(`\-`)
+		case inClass && c == ']':
+			inClass = false
+			b.WriteByte(c)
+		case !inClass && c == '?':
+			// The range holds non-NUL ASCII and every rune matchBytes makes, but not RuneError, so ? matches one whole original byte.
+			b.WriteString("[\x01-ſ]")
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
+}
+
+// matchBytes encodes each non-ASCII byte as one rune, so ? and bracket ranges in path.Match match single bytes as Git does.
+// input is a pattern or path. It returns ASCII-only input unchanged and otherwise maps bytes 128 to 255 to runes 256 to 383, in order.
+func matchBytes(input string) string {
+	for i := 0; i < len(input); i++ {
+		if input[i] < 128 {
+			continue
+		}
+		var encoded strings.Builder
+		encoded.Grow(len(input) * 2)
+		encoded.WriteString(input[:i])
+		for ; i < len(input); i++ {
+			if input[i] < 128 {
+				encoded.WriteByte(input[i])
+			} else {
+				encoded.WriteRune(rune(input[i]) + 128)
+			}
+		}
+		return encoded.String()
+	}
+	return input
+}
+
 // match reports whether the rule applies to the given relative path.
 //
-// rel is slash-separated and relative to the rule's .gitignore directory; an empty rel reports false.
+// segments is the path relative to the rule's .gitignore directory, split on slashes; the caller passes at least one segment.
 // Anchored rules must match from the first segment and unanchored ones from any segment, in both cases through the last segment.
-func (r ignoreRule) match(rel string) bool {
-	if rel == "" {
-		return false
-	}
-	segments := strings.Split(rel, "/")
+func (r ignoreRule) match(segments []string) bool {
 	if r.anchored {
 		return matchSegmentsAt(r.parts, 0, segments, 0)
+	}
+	// Without ** a rule covers exactly as many segments as it has parts, so it can only start that many segments before the end.
+	if !r.spansDirectories {
+		start := len(segments) - len(r.parts)
+		return start >= 0 && matchSegmentsAt(r.parts, 0, segments, start)
 	}
 	for i := 0; i < len(segments); i++ {
 		if matchSegmentsAt(r.parts, 0, segments, i) {

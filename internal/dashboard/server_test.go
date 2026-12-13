@@ -15,6 +15,7 @@ import (
 
 // TestIsLoopbackHost verifies loopback detection for common host strings.
 // A failure means the --allow-public gate in Serve would misjudge one of these hosts as local or public.
+// Returns no value.
 func TestIsLoopbackHost(t *testing.T) {
 	loopback := []string{"127.0.0.1", "::1", "localhost", "LocalHost"}
 	for _, host := range loopback {
@@ -32,6 +33,7 @@ func TestIsLoopbackHost(t *testing.T) {
 
 // TestServeRefusesPublicHostWithoutAllowPublic ensures non-loopback binds require opt-in.
 // A failure means --host 0.0.0.0 served without --allow-public, or the error no longer names the host and the flag to add.
+// Returns no value.
 func TestServeRefusesPublicHostWithoutAllowPublic(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	err := Serve(context.Background(), &stdout, &stderr, Options{Host: "0.0.0.0", Port: 0})
@@ -45,6 +47,7 @@ func TestServeRefusesPublicHostWithoutAllowPublic(t *testing.T) {
 
 // TestServeShutsDownOnContextCancel verifies the server stops cleanly on context cancel.
 // A failure means no ready signal or no stop within 2s, a shutdown error other than context.Canceled, or a missing start-up line on stdout.
+// Returns no value.
 func TestServeShutsDownOnContextCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var stdout, stderr bytes.Buffer
@@ -85,6 +88,7 @@ func TestServeShutsDownOnContextCancel(t *testing.T) {
 
 // TestInitialURLEncodesDefaultState checks initialURL builds an http URL with form state.
 // A failure means the URL lost its http://host:port/? prefix or dropped the project query key.
+// Returns no value.
 func TestInitialURLEncodesDefaultState(t *testing.T) {
 	got := initialURL("127.0.0.1", 8765, Options{ProjectRoot: "/repo", FailOn: "medium"})
 	if !strings.HasPrefix(got, "http://127.0.0.1:8765/?") {

@@ -32,6 +32,7 @@ func privateKeyTestSource(template string) string {
 
 // TestPrivateKeyRuleRecognizesObservedRegexpMarkers checks that marker-only RSA, DSA and EC regexp fixtures yield no private-key findings.
 // Only DSA and EC are adjudicated false-positive cases; RSA is checked because the same predicate reaches it.
+// Returns no value.
 func TestPrivateKeyRuleRecognizesObservedRegexpMarkers(t *testing.T) {
 	unit := parseOne(t, "patterns.go", privateKeyTestSource(`package patterns
 import "regexp"
@@ -49,6 +50,7 @@ var secretsPatterns = []any{
 
 // TestPrivateKeyRuleAcceptsResolvedNativeMarkerUses covers both regexp spellings and the supported string delimiter calls.
 // The fixtures exercise marker-only calls through regexp and strings import aliases.
+// Returns no value.
 func TestPrivateKeyRuleAcceptsResolvedNativeMarkerUses(t *testing.T) {
 	unit := parseOne(t, "parser.go", privateKeyTestSource(`package parser
 import (
@@ -71,6 +73,7 @@ func clean(value string) string {
 
 // TestPrivateKeyRuleKeepsUnprovenGoHeadersVisible covers source contexts that do not prove a matched marker is only a parser delimiter.
 // A developer reviewing any of these forms needs the private-key warning.
+// Returns no value.
 func TestPrivateKeyRuleKeepsUnprovenGoHeadersVisible(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -129,6 +132,7 @@ func TestPrivateKeyRuleKeepsUnprovenGoHeadersVisible(t *testing.T) {
 
 // TestPrivateKeyRuleKeepsEmbeddedBodyVisible makes full, escaped and truncated authored key text report even near native calls.
 // The body is assembled in the test so the test file itself never carries a reusable PEM block.
+// Returns no value.
 func TestPrivateKeyRuleKeepsEmbeddedBodyVisible(t *testing.T) {
 	body := strings.Repeat("A", 64)
 	cases := []struct {
@@ -168,6 +172,7 @@ func TestPrivateKeyRuleKeepsEmbeddedBodyVisible(t *testing.T) {
 
 // TestPrivateKeyRuleAcceptsNormalizedCallerRewrap confirms stripping matching BEGIN/END markers and line breaks
 // before re-wrapping a caller parameter yields no warning, while non-empty substitution still reports.
+// Returns no value.
 func TestPrivateKeyRuleAcceptsNormalizedCallerRewrap(t *testing.T) {
 	safe := parseOne(t, "service_account.go", privateKeyTestSource(`package vertex
 import "strings"
@@ -199,6 +204,7 @@ func rewrap(privateKeyPEM string) []byte {
 
 // TestPrivateKeyRuleKeepsWarningWithoutGoSyntax models an over-budget Go scan with source text but no AST.
 // A developer still gets the warning because the scanner cannot establish what the regexp-like text means.
+// Returns no value.
 func TestPrivateKeyRuleKeepsWarningWithoutGoSyntax(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "patterns.go", Type: source.FileTypeGo},

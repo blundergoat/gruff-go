@@ -8,6 +8,7 @@ import "testing"
 // TestHTTPServerNoTimeoutRule checks the finding a user sees when an http.Server literal or http.ListenAndServe call has no timeout.
 //
 // A server with ReadHeaderTimeout set stays quiet, and _test.go and generated files are skipped.
+// Returns no value.
 func TestHTTPServerNoTimeoutRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -103,6 +104,7 @@ func server() http.Server {
 //
 // World-writable modes, os.ModePerm and 0755 on a created file fire; 0600 files, 0755 directories and 0644 chmods stay quiet.
 // OpenFile is judged only when its flags include O_CREATE or cannot be read, and _test.go files are skipped.
+// Returns no value.
 func TestPermissiveFileModeRule(t *testing.T) {
 	tests := []struct {
 		name string

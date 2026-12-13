@@ -8,6 +8,7 @@ import "testing"
 
 // TestUnsafeDeserializationRule covers gob and YAML decoding of request data.
 // A trusted local gob file and JSON decoding of the request body must stay quiet.
+// Returns no value.
 func TestUnsafeDeserializationRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -119,6 +120,7 @@ func handle(w http.ResponseWriter, r *http.Request) {
 }
 
 // TestXXECandidateRule covers entity-resolving XML decoders and the safe stdlib default that must not fire.
+// Returns no value.
 func TestXXECandidateRule(t *testing.T) {
 	tests := []struct {
 		name string

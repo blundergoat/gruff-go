@@ -375,7 +375,7 @@ func pluralise(count int, singular, plural string) string {
 
 // findingPenalty computes the ratified weight a single finding contributes to its pillar's density.
 //
-// Weights follow the specification's scoring-parameters.v1.json, ratified 2026-09-03 under M06, replacing ADR-009's 1/8/30 scale.
+// Weights follow the specification's scoring-parameters.v1.json, ratified 2026-09-03, replacing ADR-009's 1/8/30 scale.
 // The error weight is 2.5x lower than that scale, so scores with findings can differ from earlier releases; a clean scored pillar stays at 100.
 //
 // item supplies the severity and confidence; an unknown severity weighs zero, and any confidence other than low or medium takes the high weight.
@@ -633,6 +633,7 @@ func topOffenders(filePenalty map[string]float64, fileFindings, fileMaxCyclomati
 
 // incrementSeverity bumps the severity counter on a PillarDetail.
 // detail is the pillar row updated in place, and severity picks its Error, Warning or Advisory counter; any other severity changes nothing.
+// Returns no value.
 func incrementSeverity(detail *PillarDetail, severity finding.Severity) {
 	switch severity {
 	case finding.SeverityError:

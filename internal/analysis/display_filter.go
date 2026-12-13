@@ -41,6 +41,7 @@ func (filter DisplayFilter) Empty() bool {
 //
 // filter selects visible rules, pillars, and severities in the findings, baseline details, and SARIF results.
 // An empty filter keeps every finding and publishes empty selection lists. An active filter records sorted selections and a hidden count.
+// Returns no value.
 func ApplyDisplayFilter(report *Report, filter DisplayFilter) {
 	// With no display preferences, the user sees the complete findings list and an unapplied filter summary.
 	if filter.Empty() {

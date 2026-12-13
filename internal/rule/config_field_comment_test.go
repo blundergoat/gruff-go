@@ -17,6 +17,7 @@ func configFieldRuleScoped() ConfigFieldCommentRule {
 }
 
 // TestConfigFieldCommentRuleDocumentedFieldPasses confirms a field with a useful doc comment produces no finding under the rule.
+// Returns no value.
 func TestConfigFieldCommentRuleDocumentedFieldPasses(t *testing.T) {
 	unit := parseOne(t, "internal/config/config.go", `package config
 
@@ -32,6 +33,7 @@ type Config struct {
 
 // TestConfigFieldCommentRuleUndocumentedFieldFails confirms an undocumented exported field in scope
 // produces a finding with symbol Type.Field and the expected metadata.
+// Returns no value.
 func TestConfigFieldCommentRuleUndocumentedFieldFails(t *testing.T) {
 	unit := parseOne(t, "internal/config/config.go", `package config
 
@@ -55,6 +57,7 @@ type Config struct {
 //
 // Go's AST attaches a trailing comment to field.Comment rather than field.Doc.
 // Checking both keeps a field documented with a trailing comment from producing a false finding.
+// Returns no value.
 func TestConfigFieldCommentRuleInlineCommentPasses(t *testing.T) {
 	unit := parseOne(t, "internal/config/config.go", `package config
 
@@ -69,6 +72,7 @@ type Config struct {
 }
 
 // TestConfigFieldCommentRuleUnexportedFieldExempt confirms unexported fields are never flagged.
+// Returns no value.
 func TestConfigFieldCommentRuleUnexportedFieldExempt(t *testing.T) {
 	unit := parseOne(t, "internal/config/config.go", `package config
 
@@ -83,6 +87,7 @@ type Config struct {
 
 // TestConfigFieldCommentRuleEmbeddedFieldExempt confirms embedded fields (no Names) are exempt
 // across the common embedding shapes (bare type, pointer, selector).
+// Returns no value.
 func TestConfigFieldCommentRuleEmbeddedFieldExempt(t *testing.T) {
 	unit := parseOne(t, "internal/config/config.go", `package config
 
@@ -104,6 +109,7 @@ type Inner struct{}
 
 // TestConfigFieldCommentRuleIncludePathsGates confirms files outside the configured includePaths
 // produce no findings even when they contain undocumented exported fields.
+// Returns no value.
 func TestConfigFieldCommentRuleIncludePathsGates(t *testing.T) {
 	unit := parseOne(t, "internal/other/other.go", `package other
 
@@ -117,6 +123,7 @@ type External struct {
 }
 
 // TestConfigFieldCommentRuleExcludePathsRemovesPath confirms a path listed in excludePaths is not enforced even when it sits inside includePaths.
+// Returns no value.
 func TestConfigFieldCommentRuleExcludePathsRemovesPath(t *testing.T) {
 	unit := parseOne(t, "internal/config/legacy.go", `package config
 
@@ -134,6 +141,7 @@ type Legacy struct {
 }
 
 // TestConfigFieldCommentRuleNoExportedFields confirms structs with only unexported fields produce no findings.
+// Returns no value.
 func TestConfigFieldCommentRuleNoExportedFields(t *testing.T) {
 	unit := parseOne(t, "internal/config/config.go", `package config
 
@@ -152,6 +160,7 @@ type Holder struct {
 
 // TestConfigFieldCommentRuleNameRestatementFails confirms a comment that just repeats the field
 // name fails the same "normalises differently from the symbol" check as docs.comment-rubric.
+// Returns no value.
 func TestConfigFieldCommentRuleNameRestatementFails(t *testing.T) {
 	unit := parseOne(t, "internal/config/config.go", `package config
 
@@ -168,6 +177,7 @@ type Config struct {
 
 // TestConfigFieldCommentRuleNoIncludePathsIsNoop confirms an unconfigured rule stays quiet.
 // Projects must set includePaths to opt specific configuration-schema files into field enforcement.
+// Returns no value.
 func TestConfigFieldCommentRuleNoIncludePathsIsNoop(t *testing.T) {
 	unit := parseOne(t, "anywhere.go", `package anywhere
 
@@ -184,6 +194,7 @@ type Open struct {
 
 // TestConfigFieldCommentRuleDefaultsConfigured verifies the rule registers default-enabled but stays
 // quiet without includePaths, and that the strict-config path correctly threads includePaths.
+// Returns no value.
 func TestConfigFieldCommentRuleDefaultsConfigured(t *testing.T) {
 	unit := parseOne(t, "internal/config/config.go", `package config
 

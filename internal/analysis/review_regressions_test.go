@@ -18,6 +18,7 @@ import (
 )
 
 // TestMachinePathWrapsOutsideRootAndUsesLowercaseError ensures Windows drive paths fail with errOutsideProjectRoot and lowercase ST1005 text.
+// Returns no value.
 func TestMachinePathWrapsOutsideRootAndUsesLowercaseError(t *testing.T) {
 	_, err := machinePath("/work/repo", `C:\other\baseline.json`)
 	if err == nil {
@@ -32,6 +33,7 @@ func TestMachinePathWrapsOutsideRootAndUsesLowercaseError(t *testing.T) {
 }
 
 // TestInlineSuppressionsRejectProseWildcardsAndLeadingBlockComments blocks prose mentions, malformed #nosec lists, and leading block comments.
+// Returns no value.
 func TestInlineSuppressionsRejectProseWildcardsAndLeadingBlockComments(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -108,6 +110,7 @@ func TestInlineSuppressionsRejectProseWildcardsAndLeadingBlockComments(t *testin
 }
 
 // TestExplicitFileScanSkipsGitignoredBrokenSibling ensures single-file scans respect .gitignore for package context siblings.
+// Returns no value.
 func TestExplicitFileScanSkipsGitignoredBrokenSibling(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "scratch.go\n")
@@ -132,13 +135,14 @@ func TestExplicitFileScanSkipsGitignoredBrokenSibling(t *testing.T) {
 }
 
 // TestNonFunctionSymbolOrdinalsPreserveBaselinedSibling ensures clean earlier variable declarations reserve ordinal slots under baseline matching.
+// Returns no value.
 func TestNonFunctionSymbolOrdinalsPreserveBaselinedSibling(t *testing.T) {
 	root := t.TempDir()
 	shortBody := "\t\t_ = item\n"
 	longBody := strings.Repeat("\t\t_ = item\n", 18)
 	v1 := "// Package p tests non-function ordinals.\npackage p\n\n" +
-		"// A runs a short loop over xs.\nfunc A(xs []int) {\n\tfor _, item := range xs {\n" + shortBody + "\t}\n}\n\n" +
-		"// B runs a long loop over xs.\nfunc B(xs []int) {\n\tfor _, item := range xs {\n" + longBody + "\t}\n}\n"
+		"// A runs a short loop over xs and returns no value.\nfunc A(xs []int) {\n\tfor _, item := range xs {\n" + shortBody + "\t}\n}\n\n" +
+		"// B runs a long loop over xs and returns no value.\nfunc B(xs []int) {\n\tfor _, item := range xs {\n" + longBody + "\t}\n}\n"
 	writeFile(t, root, "p.go", v1)
 
 	cfg := rule.Config{Enabled: map[string]bool{"naming.contextual-generic": true}}
@@ -161,8 +165,8 @@ func TestNonFunctionSymbolOrdinalsPreserveBaselinedSibling(t *testing.T) {
 
 	// Grow A's loop so A's item now fires too; B's baselined item must remain suppressed as #2 while A's item reports as new #1.
 	v2 := "// Package p tests non-function ordinals.\npackage p\n\n" +
-		"// A runs a long loop over xs.\nfunc A(xs []int) {\n\tfor _, item := range xs {\n" + longBody + "\t}\n}\n\n" +
-		"// B runs a long loop over xs.\nfunc B(xs []int) {\n\tfor _, item := range xs {\n" + longBody + "\t}\n}\n"
+		"// A runs a long loop over xs and returns no value.\nfunc A(xs []int) {\n\tfor _, item := range xs {\n" + longBody + "\t}\n}\n\n" +
+		"// B runs a long loop over xs and returns no value.\nfunc B(xs []int) {\n\tfor _, item := range xs {\n" + longBody + "\t}\n}\n"
 	if err := os.WriteFile(filepath.Join(root, "p.go"), []byte(v2), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -181,8 +185,9 @@ func TestNonFunctionSymbolOrdinalsPreserveBaselinedSibling(t *testing.T) {
 
 // TestMethodNamesakeCannotTakeAnotherReceiversReview ensures a reviewed method's baseline entry never covers a same-named method on another type.
 //
-// The shape is one change that renames the reviewed A.GetName away and turns B's method into a GetName accessor. A bare method symbol gave both
-// the identity GetName#1, so the new debt passed as reviewed and the scan exited 0.
+// The shape is one change that renames the reviewed A.GetName away and turns B's method into a GetName accessor.
+// A bare method symbol would give both the identity GetName#1, so the new debt would pass as reviewed and the scan would exit 0.
+// Returns no value.
 func TestMethodNamesakeCannotTakeAnotherReceiversReview(t *testing.T) {
 	root := t.TempDir()
 	types := "// Package p tests method baseline identities.\npackage p\n\n// A is a type.\ntype A struct{ name string }\n\n// B is a type.\ntype B struct{ name string }\n\n"
@@ -216,6 +221,7 @@ func TestMethodNamesakeCannotTakeAnotherReceiversReview(t *testing.T) {
 }
 
 // TestSymbolScopeDiffKeepsCallableDocFindingsOnDocCommentEdit ensures doc-only edits remain inside the function's symbol scope.
+// Returns no value.
 func TestSymbolScopeDiffKeepsCallableDocFindingsOnDocCommentEdit(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "p.go", "// Package p checks doc-only symbol scope.\npackage p\n\n// Compute scales input.\nfunc Compute(amount int, rate int) int {\n\treturn amount * rate\n}\n")

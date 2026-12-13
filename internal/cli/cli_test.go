@@ -7,9 +7,11 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -71,9 +73,10 @@ type machineAnalysisReport struct {
 
 // TestAnalyseTextAndJSON checks that text and JSON formats both produce valid output for a clean one-file project, exiting 0.
 // A failure means the text header, the JSON schemaVersion, the analysed-file count or a rule's parser capability changed.
+// Returns no value.
 func TestAnalyseTextAndJSON(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
+	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\n// main is the empty fixture entry point and returns no value.\nfunc main() {}\n")
 	t.Chdir(root)
 
 	var textOut, textErr bytes.Buffer
@@ -107,6 +110,7 @@ func TestAnalyseTextAndJSON(t *testing.T) {
 
 // TestDeepScanBudgetCLIOverridesConfig checks that --deep-scan-budget takes precedence over the deepScanBudget block in .gruff-go.yaml.
 // The config's tiny budget gives one override=config diagnostic; a paired value such as 100:10000, or off to disable it, gives none.
+// Returns no value.
 func TestDeepScanBudgetCLIOverridesConfig(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "// Package main is a budget fixture.\npackage main\n\nfunc main() {}\n")
@@ -141,6 +145,7 @@ func TestDeepScanBudgetCLIOverridesConfig(t *testing.T) {
 
 // TestAnalyseChangedRangesFailOnNoneExitsZero checks that a changed-ranges scan with --fail-on none exits 0.
 // The JSON must still include summary.suppressedFindings; a missing key fails the test.
+// Returns no value.
 func TestAnalyseChangedRangesFailOnNoneExitsZero(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -161,6 +166,7 @@ func TestAnalyseChangedRangesFailOnNoneExitsZero(t *testing.T) {
 
 // TestAnalyseHelpDocumentsChangedRegionFlags checks that the listed analyse help routes show --changed-ranges, --changed-scope and --no-baseline.
 // The routes are help analyse, analyse --help and analyse --diff --help; downstream hooks string-match GNU-style long flags to detect support.
+// Returns no value.
 func TestAnalyseHelpDocumentsChangedRegionFlags(t *testing.T) {
 	for _, args := range [][]string{
 		{"help", "analyse"},
@@ -183,6 +189,7 @@ func TestAnalyseHelpDocumentsChangedRegionFlags(t *testing.T) {
 
 // TestAnalyseTreatsHelpAfterTerminatorAsPath checks that in analyse main.go -- --help, the --help after -- is a path, not a help request.
 // The run must exit 0 without printing the analyse usage text, so a user can still name a file that looks like a flag.
+// Returns no value.
 func TestAnalyseTreatsHelpAfterTerminatorAsPath(t *testing.T) {
 	projectRoot := t.TempDir()
 	writeFile(t, projectRoot, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -199,6 +206,7 @@ func TestAnalyseTreatsHelpAfterTerminatorAsPath(t *testing.T) {
 }
 
 // TestAnalyseRecognisesHelpAfterPath verifies a trailing help flag does not become another scan path.
+// Returns no value.
 func TestAnalyseRecognisesHelpAfterPath(t *testing.T) {
 	var out, errOut bytes.Buffer
 	if code := Main([]string{"analyse", "main.go", "--help"}, &out, &errOut); code != 0 {
@@ -211,6 +219,7 @@ func TestAnalyseRecognisesHelpAfterPath(t *testing.T) {
 
 // TestAnalyseFailOnRejectsLegacySeverity checks that --fail-on critical exits 2 with unknown threshold "critical" on standard error.
 // The 5-bucket alias parser is gone (ADR-009 + ADR-010), so ParseFailThreshold rejects the old severity name.
+// Returns no value.
 func TestAnalyseFailOnRejectsLegacySeverity(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -227,6 +236,7 @@ func TestAnalyseFailOnRejectsLegacySeverity(t *testing.T) {
 
 // TestAnalyseJSONDeterministicShape verifies that repeated scans yield identical JSON.
 // Scanned paths must also come out sorted, a.go before b.go, even though b.go is written first.
+// Returns no value.
 func TestAnalyseJSONDeterministicShape(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "b.go", "// Package main is a test fixture.\npackage main\n")
@@ -266,6 +276,7 @@ func TestAnalyseJSONDeterministicShape(t *testing.T) {
 //
 // A .gruff-go.yaml overriding severity, enablement or threshold leaves both formats on the release defaults, pinning the family listing.
 // list-rules still loads the project config and refuses an invalid one with exit 2.
+// Returns no value.
 func TestListRulesListsBuiltInCatalogueUnderAProjectConfig(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -302,7 +313,8 @@ func TestListRulesListsBuiltInCatalogueUnderAProjectConfig(t *testing.T) {
 }
 
 // TestListRulesAndDiagnostics checks the list-rules JSON catalogue and the exit 2 a user gets for a missing path or an unparsable file.
-// Every medium- or low-confidence rule must ship false-positive guidance, and the catalogue is pinned at 78 rules with 43 medium or low.
+// Every medium- or low-confidence rule must ship false-positive guidance, and the catalogue is pinned at 79 rules with 45 medium or low.
+// Returns no value.
 func TestListRulesAndDiagnostics(t *testing.T) {
 	t.Chdir(t.TempDir())
 
@@ -342,8 +354,8 @@ func TestListRulesAndDiagnostics(t *testing.T) {
 		}
 	}
 	// Update these pinned counts when the catalogue total changes or a rule moves into or out of medium or low confidence.
-	if len(catalogue.Rules) != 78 || precisionRuleCount != 43 {
-		t.Fatalf("list-rules counts = %d total, %d medium/low; want 78 and 43", len(catalogue.Rules), precisionRuleCount)
+	if len(catalogue.Rules) != 79 || precisionRuleCount != 45 {
+		t.Fatalf("list-rules counts = %d total, %d medium/low; want 79 and 45", len(catalogue.Rules), precisionRuleCount)
 	}
 
 	// A path that does not exist, such as a typo on the command line, makes analyse exit 2.
@@ -362,6 +374,7 @@ func TestListRulesAndDiagnostics(t *testing.T) {
 
 // TestAnalyseJSONIncludesFindingsAndScore checks that analyse on complexFixture exits 1 with one complexity.cognitive finding in JSON.
 // The finding needs a fingerprint and remediation, and the score must fall below 100 with a grade and exactly one finding-bearing pillar.
+// Returns no value.
 func TestAnalyseJSONIncludesFindingsAndScore(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -401,6 +414,7 @@ func TestAnalyseJSONIncludesFindingsAndScore(t *testing.T) {
 
 // TestAnalyseHonorsConfigThresholdAndBaseline checks that --config raising maxComplexity to 100 clears the complexity finding, exiting 0.
 // A baseline written by gruff-go baseline then hides that finding on the next analyse: one suppressed, zero reported, exit 0.
+// Returns no value.
 func TestAnalyseHonorsConfigThresholdAndBaseline(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -440,6 +454,7 @@ rules:
 //
 // This onboarding run must exit 0 and confirm the write; the steady-state run then hides the one finding.
 // Its baseline section must carry all nine family keys, with generated false and an explicit source.
+// Returns no value.
 func TestAnalyseGenerateBaselineWritesUsableBaseline(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -486,6 +501,7 @@ func TestAnalyseGenerateBaselineWritesUsableBaseline(t *testing.T) {
 
 // TestAnalyseGenerateBaselineRejectsPartialScopeFlags checks that --generate-baseline exits 2 beside a baseline, diff or display filter.
 // This keeps a baseline from being generated after baseline suppression, diff filtering or display filters hid part of the findings.
+// Returns no value.
 func TestAnalyseGenerateBaselineRejectsPartialScopeFlags(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -520,6 +536,7 @@ func TestAnalyseGenerateBaselineRejectsPartialScopeFlags(t *testing.T) {
 
 // TestAnalyseAutoLoadsGruffGoYAMLAndNoConfigSkipsIt checks that analyse picks up .gruff-go.yaml from the working directory without --config.
 // That config's threshold of 100 clears the complexity finding (exit 0); --no-config ignores it, so the finding returns and the run exits 1.
+// Returns no value.
 func TestAnalyseAutoLoadsGruffGoYAMLAndNoConfigSkipsIt(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -545,6 +562,7 @@ rules:
 
 // TestAnalyseSummarySARIFAndGitHubFormats checks that --format summary-json, sarif and github each print non-empty output.
 // Each run must also exit 1, since the fixture's complexity finding fails the run whatever format renders it.
+// Returns no value.
 func TestAnalyseSummarySARIFAndGitHubFormats(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -565,6 +583,7 @@ func TestAnalyseSummarySARIFAndGitHubFormats(t *testing.T) {
 
 // TestAnalyseDisplayFiltersDoNotChangeExitOrScoreInputs checks finding visibility, the exit code and the summary count under a display filter.
 // With --exclude-rules complexity.cognitive the finding leaves the findings list, yet the run still exits 1 and the summary still counts it.
+// Returns no value.
 func TestAnalyseDisplayFiltersDoNotChangeExitOrScoreInputs(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex.go", complexFixture())
@@ -587,6 +606,7 @@ func TestAnalyseDisplayFiltersDoNotChangeExitOrScoreInputs(t *testing.T) {
 //
 // Without the flag, report --format json scans main.go and records ignored.go as skipped with reason gitignored.
 // With it, ignored.go is scanned and no gitignored skip reason appears.
+// Returns no value.
 func TestReportIncludeIgnoredOverridesGitignore(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "ignored.go\n")
@@ -628,7 +648,7 @@ func complexFixture() string {
 package sample
 
 // Risky is intentionally over the cognitive threshold for fixture use: twenty-six independent
-// branches, since complexity.cyclomatic is off by default and a switch counts once.
+// branches, since complexity.cyclomatic is off by default and a switch counts once. Returns no value.
 func Risky(a int) {
 	if a == 1 {
 		_ = a
@@ -716,6 +736,7 @@ func Risky(a int) {
 //
 // rel is the file path joined beneath root; missing parent directories are created first and an existing file there is replaced by contents.
 // A directory or write failure stops the test with t.Fatal.
+// Returns no value.
 func writeFile(t *testing.T, root, rel, contents string) {
 	t.Helper()
 	path := filepath.Join(root, rel)
@@ -724,5 +745,93 @@ func writeFile(t *testing.T, root, rel, contents string) {
 	}
 	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// useGoCPUs makes Go run on count CPUs until the test ends, which fixes how many rule workers a scan starts.
+//
+// The setting covers the whole process, so a test that calls it must not run in parallel with other tests.
+// Returns no value.
+func useGoCPUs(t *testing.T, count int) {
+	t.Helper()
+	previous := runtime.GOMAXPROCS(count)
+	t.Cleanup(func() { runtime.GOMAXPROCS(previous) })
+}
+
+// TestAnalyseReportIsTheSameWithOneRuleWorkerAndFour compares one and four workers across JSON, text and SARIF reports.
+//
+// Ten files each put three findings from different rules on one line; one file does not parse and one holds a NUL byte.
+// The report, the error output and the exit code must be the same for both worker counts.
+//
+// A failure means a scan's result depends on how many CPUs it runs on.
+// Returns no value.
+func TestAnalyseReportIsTheSameWithOneRuleWorkerAndFour(t *testing.T) {
+	root := t.TempDir()
+	const sharedLine = 3
+	for index := range 10 {
+		// Line 3 has an exported function without a doc comment, nine parameters and the placeholder name tmp.
+		body := fmt.Sprintf("package pkg%02d\n\nfunc GetTotal%d(a, b, c, d, e, f, g, h, i int) int { tmp := a + b; return tmp + c + d + e + f + g + h + i }\n", index, index)
+		writeFile(t, root, fmt.Sprintf("pkg%02d/total.go", index), body)
+	}
+	writeFile(t, root, "broken/broken.go", "package broken\n\nfunc broken(\n")
+	writeFile(t, root, "nul/nul.go", "package nul\n\x00")
+	t.Chdir(root)
+
+	scan := func(t *testing.T, workers int, format string) (string, string, int) {
+		t.Helper()
+		useGoCPUs(t, workers)
+		return runGoldenCLI("analyse", "--no-config", "--no-interaction", "--no-baseline", "--format", format, "--fail-on", "none", ".")
+	}
+	for _, format := range []string{"json", "text", "sarif"} {
+		t.Run(format, func(t *testing.T) {
+			oneWorkerOut, oneWorkerErr, oneWorkerCode := scan(t, 1, format)
+			fourWorkerOut, fourWorkerErr, fourWorkerCode := scan(t, 4, format)
+			// The two files that cannot be parsed invalidate the run, so it exits 2 even under --fail-on none.
+			if oneWorkerCode != 2 || fourWorkerCode != 2 {
+				t.Errorf("exit codes = %d with one worker and %d with four, want 2 for both", oneWorkerCode, fourWorkerCode)
+			}
+			if fourWorkerOut != oneWorkerOut {
+				t.Errorf("stdout with four workers differs from one worker:\n--- one\n%s\n--- four\n%s", oneWorkerOut, fourWorkerOut)
+			}
+			if fourWorkerErr != oneWorkerErr {
+				t.Errorf("stderr with four workers = %q, want the one-worker stderr %q", fourWorkerErr, oneWorkerErr)
+			}
+		})
+	}
+
+	// The comparison above proves nothing on an empty report, so the four-worker report must hold what the fixture was built to produce.
+	out, _, _ := scan(t, 4, "json")
+	var report struct {
+		Diagnostics []struct {
+			File    string `json:"file"`
+			Message string `json:"message"`
+		} `json:"diagnostics"`
+		Findings []struct {
+			RuleID string `json:"ruleId"`
+			File   string `json:"file"`
+			Line   int    `json:"line"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal([]byte(out), &report); err != nil {
+		t.Fatalf("four-worker JSON report does not decode: %v", err)
+	}
+	if len(report.Diagnostics) != 2 || report.Diagnostics[0].File != "broken/broken.go" || report.Diagnostics[1].Message != "Go source contains a NUL byte." {
+		t.Errorf("diagnostics = %#v, want the parse failure of broken/broken.go and then the NUL byte of nul/nul.go", report.Diagnostics)
+	}
+	rulesOnSharedLine := map[string]map[string]bool{}
+	for _, item := range report.Findings {
+		if item.Line != sharedLine {
+			continue
+		}
+		if rulesOnSharedLine[item.File] == nil {
+			rulesOnSharedLine[item.File] = map[string]bool{}
+		}
+		rulesOnSharedLine[item.File][item.RuleID] = true
+	}
+	for index := range 10 {
+		file := fmt.Sprintf("pkg%02d/total.go", index)
+		if len(rulesOnSharedLine[file]) < 3 {
+			t.Errorf("%s line %d has findings from rules %v, want at least three rules", file, sharedLine, rulesOnSharedLine[file])
+		}
 	}
 }

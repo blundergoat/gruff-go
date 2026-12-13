@@ -6,8 +6,12 @@ package rule
 
 import (
 	"fmt"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/parser"
@@ -30,6 +34,67 @@ type Context struct {
 	// ProjectUnits includes parsed sibling files even when the user scans one file.
 	// An empty slice gives a rule no cross-file evidence for suppressing a warning.
 	ProjectUnits []parser.Unit
+	// runFacts holds what the rules of one registry analysis call share, and unitFacts what the rules of one file share.
+	// Both are nil in a Context built outside the registry, and each rule then computes its own copy.
+	runFacts  *runFacts
+	unitFacts *unitFacts
+}
+
+// runFacts holds what the rules of one analysis call read from disk at most once.
+//
+// It is safe for rules running on several goroutines, and it is dropped with its Context, so a later run reads the files again.
+type runFacts struct {
+	mu     sync.Mutex
+	goMods map[string]goModFile
+}
+
+// newRunFacts returns empty shared facts for one analysis call.
+func newRunFacts() *runFacts {
+	return &runFacts{goMods: map[string]goModFile{}}
+}
+
+// goMod returns what read found for the go.mod in dir, calling read only the first time dir is asked for.
+//
+// dir is absolute and read loads its go.mod. Missing or unreadable files are cached too, so workers share the same answer for the run.
+func (f *runFacts) goMod(dir string, read func(string) goModFile) goModFile {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if known, ok := f.goMods[dir]; ok {
+		return known
+	}
+	module := read(dir)
+	f.goMods[dir] = module
+	return module
+}
+
+// unitFacts holds what the rules of one file compute at most once and then share.
+type unitFacts struct {
+	// source is the file text the facts were prepared for; a rule asking about other text gets its own computation.
+	source string
+	// codeBearingLines computes the file's code-bearing line set on the first call and returns that same set afterwards.
+	codeBearingLines func() map[int]bool
+}
+
+// newUnitFacts prepares the shared facts for one file's source without computing any of them.
+//
+// compute is codeBearingLines outside tests; it runs on the first request, on whichever goroutine asks first.
+// It returns facts whose line set every later request receives unchanged.
+func newUnitFacts(source string, compute func(string) map[int]bool) *unitFacts {
+	return &unitFacts{
+		source:           source,
+		codeBearingLines: sync.OnceValue(func() map[int]bool { return compute(source) }),
+	}
+}
+
+// sharedCodeBearingLines returns the code-bearing line set of unit, computed once per file when the registry runs the rules.
+//
+// Other rules of the same file read the returned set, so a caller must not change it.
+// Outside the registry, or for a unit whose source the facts were not prepared for, it computes a fresh set as codeBearingLines does.
+func (c Context) sharedCodeBearingLines(unit parser.Unit) map[int]bool {
+	if c.unitFacts == nil || c.unitFacts.source != unit.Source {
+		return codeBearingLines(unit.Source)
+	}
+	return c.unitFacts.codeBearingLines()
 }
 
 // isReportable reports whether findings anchored to path survive the report filter.
@@ -64,8 +129,14 @@ type Config struct {
 //
 // While the rule is active, the registry calls AnalyzeUnit once per selected unit with the shared Context.
 // Definition supplies defaults for the RuleID, Severity, Confidence, Pillar, SecondaryPillars and Remediation a returned finding leaves empty.
+//
+// The registry analyses several files at once, so AnalyzeUnit can run for two units at the same moment.
+// It must not write anything another call can reach, such as a package-level variable, a map or slice the rule holds,
+// or a value reached through the Context, unless a lock guards the write.
 type UnitRule interface {
+	// Definition returns the metadata and defaults for findings from this rule.
 	Definition() Definition
+	// AnalyzeUnit returns findings for one source unit, using the shared scan context.
 	AnalyzeUnit(parser.Unit, Context) []finding.Finding
 }
 
@@ -74,7 +145,9 @@ type UnitRule interface {
 // While the rule is active, AnalyzeProject runs once per scan over every project unit, including siblings parsed only for proof.
 // The analysis caller later drops findings outside the reportable files, so anchor each one to a reportable file.
 type ProjectRule interface {
+	// Definition returns the metadata and defaults for this project-wide rule.
 	Definition() Definition
+	// AnalyzeProject returns findings across the scan, including evidence from files parsed as context.
 	AnalyzeProject([]parser.Unit, Context) []finding.Finding
 }
 
@@ -82,7 +155,9 @@ type ProjectRule interface {
 //
 // While the rule is active, AnalyzeFindings sees the unit and project findings of the same scan, never another composite rule's output.
 type CompositeRule interface {
+	// Definition returns the metadata for this score-neutral rule.
 	Definition() Definition
+	// AnalyzeFindings returns additional findings derived from this scan's unit and project findings.
 	AnalyzeFindings([]finding.Finding, Context) []finding.Finding
 }
 
@@ -200,6 +275,7 @@ func (r *Registry) Definitions() []Definition {
 
 // applyEnablement overlays configured enabled/disabled state onto definitions.
 // enabled maps rule IDs to the user's on or off choice; unknown IDs are ignored, and an empty map leaves every rule as it was.
+// Returns no value.
 func (r *Registry) applyEnablement(enabled map[string]bool) {
 	if len(enabled) == 0 {
 		return
@@ -222,6 +298,7 @@ func (r *Registry) isSeverityConfigured(ruleID string) bool {
 
 // applySeverities overlays configured severity values onto definitions.
 // severities maps rule IDs to configured severities; IDs without a registered definition are ignored, and an empty map changes nothing.
+// Returns no value.
 func (r *Registry) applySeverities(severities map[string]finding.Severity) {
 	if len(severities) == 0 {
 		return
@@ -237,6 +314,7 @@ func (r *Registry) applySeverities(severities map[string]finding.Severity) {
 
 // refreshActiveRules rebuilds dispatch slices from configured definitions.
 // A disabled rule is left out and adds no findings; an enablement or severity override reaches a scan only after this runs again.
+// Returns no value.
 func (r *Registry) refreshActiveRules() {
 	r.activeUnitRules = r.activeUnitRules[:0]
 	for _, entry := range r.unitRules {
@@ -280,19 +358,14 @@ func (r *Registry) Analyze(units []parser.Unit, context Context) []finding.Findi
 // The analysis caller filters findings to reportable files; an empty sibling set supplies no extra proof.
 //
 // units feed the unit rules, projectUnits feed the project rules and become context.ProjectUnits, and context is passed to every rule.
+// Unit rules run on several goroutines when there are several files; project and composite rules then run one at a time.
 // Composite rules see only the unit and project findings, never other composite output.
+//
 // It returns every finding with definition metadata applied, sorted by CompareFindings; the slice is empty, not nil, when no rule fires.
 func (r *Registry) AnalyzeWithProjectContext(units []parser.Unit, projectUnits []parser.Unit, context Context) []finding.Finding {
 	context.ProjectUnits = projectUnits
-	findings := []finding.Finding{}
-	for _, unit := range units {
-		for _, entry := range r.activeUnitRules {
-			definition := entry.definition
-			for _, item := range entry.rule.AnalyzeUnit(unit, context) {
-				findings = append(findings, applyDefinition(item, definition, r.isSeverityConfigured(definition.ID)))
-			}
-		}
-	}
+	context.runFacts = newRunFacts()
+	findings := r.analyzeUnits(units, context)
 	for _, entry := range r.activeProjectRules {
 		definition := entry.definition
 		for _, item := range entry.rule.AnalyzeProject(projectUnits, context) {
@@ -373,11 +446,77 @@ func addDefinition(definition Definition, seen map[string]struct{}, definitions 
 	return definition, nil
 }
 
+// maxUnitWorkers caps how many files are analysed at once, however many CPUs the machine has.
+const maxUnitWorkers = 8
+
+// unitWorkerCount returns the concurrency limit for fileCount files, capped by maxUnitWorkers and GOMAXPROCS.
+// A single-file hook scan stays on the calling goroutine.
+func unitWorkerCount(fileCount int) int {
+	return min(fileCount, maxUnitWorkers, runtime.GOMAXPROCS(0))
+}
+
+// analyzeUnits returns findings for units in file order and then rule order, regardless of when workers finish.
+// context carries scan options and run-wide facts. The result is a non-nil empty slice when no rule reports.
+// After the workers finish, the first worker panic is raised with its stack on the calling goroutine so a dashboard request can recover.
+func (r *Registry) analyzeUnits(units []parser.Unit, context Context) []finding.Finding {
+	findings := []finding.Finding{}
+	workers := unitWorkerCount(len(units))
+	if workers <= 1 {
+		for _, unit := range units {
+			findings = r.appendUnitFindings(findings, unit, context)
+		}
+		return findings
+	}
+	perUnit := make([][]finding.Finding, len(units))
+	var started atomic.Int64
+	var rulePanic atomic.Pointer[string]
+	var pool sync.WaitGroup
+	for range workers {
+		pool.Go(func() {
+			defer func() {
+				if cause := recover(); cause != nil {
+					message := fmt.Sprintf("%v\n\nstack of the rule worker:\n%s", cause, debug.Stack())
+					rulePanic.CompareAndSwap(nil, &message)
+				}
+			}()
+			// Each worker writes only the slot of the file it took, so the slots need no lock.
+			for index := int(started.Add(1)) - 1; index < len(units); index = int(started.Add(1)) - 1 {
+				perUnit[index] = r.appendUnitFindings(nil, units[index], context)
+			}
+		})
+	}
+	pool.Wait()
+	if message := rulePanic.Load(); message != nil {
+		panic(*message)
+	}
+	for _, unitFindings := range perUnit {
+		findings = append(findings, unitFindings...)
+	}
+	return findings
+}
+
+// appendUnitFindings runs every active unit rule on one file, in rule order, and appends what they report to findings.
+//
+// context arrives as a copy, so the per-file facts set here are seen by this file's rules only.
+// It returns findings with the new ones added, each with its rule's definition metadata applied.
+func (r *Registry) appendUnitFindings(findings []finding.Finding, unit parser.Unit, context Context) []finding.Finding {
+	// Each file gets its own shared facts, which are released once its rules have run.
+	context.unitFacts = newUnitFacts(unit.Source, codeBearingLines)
+	for _, entry := range r.activeUnitRules {
+		definition := entry.definition
+		for _, item := range entry.rule.AnalyzeUnit(unit, context) {
+			findings = append(findings, applyDefinition(item, definition, r.isSeverityConfigured(definition.ID)))
+		}
+	}
+	return findings
+}
+
 // applyDefinition fills rule metadata, calibrations, and fingerprints on a finding before it reaches the report.
 //
-// Confidence always comes from definition, so list-rules, the hook gate and the score read one value; other empty
-// fields of item are filled from definition, and any finding isLowerBandFinding accepts then becomes advisory.
+// Confidence always comes from definition, so list-rules, the hook gate and the score read one value.
+// Other empty fields of item are filled from definition, and any finding isLowerBandFinding accepts then becomes advisory.
 // severityConfigured marks a config-overridden severity, which bypasses test-file calibration just like an explicit finding severity.
+//
 // It returns the updated copy of item with its fingerprint computed.
 func applyDefinition(item finding.Finding, definition Definition, severityConfigured bool) finding.Finding {
 	findingHasSeverity := item.Severity != ""

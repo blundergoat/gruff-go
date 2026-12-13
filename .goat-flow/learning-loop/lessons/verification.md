@@ -1,6 +1,6 @@
 ---
 category: verification
-last_reviewed: 2026-11-25
+last_reviewed: 2026-12-13
 ---
 
 # Verification Lessons
@@ -8,10 +8,15 @@ last_reviewed: 2026-11-25
 ## Lesson: reproduce a coding-agent PR-review finding before fixing it
 
 **Created:** 2026-06-14
-**Decision changed:** Re-run the exact failing probe after each semantic fix; do not infer success from changing the review-commented helper. Also prove each new regression test fails with the fix removed.
-**Trigger phase:** VERIFY
+**Decision changed:** Compare the reviewed commit with HEAD before acting on a bot comment. Re-run the original probe after each fix and prove new regression tests fail without it.
+**Trigger phase:** READ
+**Caught at:** VERIFY
 **Incident count:** 9
 **Latest occurrence:** 2026-08-16
+
+**Prevention:** Record the commit the bot reviewed. If the symptom is absent at HEAD, check the intervening diff and replay the same input on the reviewed version before calling it a false alarm.
+
+**Evidence (2026-12-13):** A closure reused an outer variable's name for ordinary bytes. The comparison produced one false positive at `73a59c3` and none at `8e0e8a0`. The bot had reviewed the earlier commit. By the time we checked, `internal/rule/security_timing_compare.go` tracked assignments by lexical binding (search: `b.defs[identifier.Obj]`), with a regression test in `internal/rule/security_timing_compare_test.go` (search: `an inner binding does not inherit a digest from its namesake`).
 
 Coding-agent reviewers (Codex, Cursor, Copilot, CodeRabbit) describe behaviour they infer from a diff, and some of that inferred behaviour is intended, not a bug. In PR #5's second review wave, six findings all looked valid on a read; writing a failing-first test (or a throwaway probe) for each showed two were false alarms, and I had already started building both fixes before the reproduction step caught them:
 
@@ -41,8 +46,8 @@ The final Task 1 replay initially labelled valid JSON as `json=no` because its p
 The first final dogfood scan stayed at grade A but returned one `size.function-length` warning because the accumulated redirect regressions had grown one test function to 97 code lines. Splitting the optional-constraint cases into `TestOpenRedirectConstraintDominance` restored the zero-finding project contract without changing the rule threshold or registry policy.
 
 How to avoid:
-- For every PR-bot finding, write the failing-first test (or a quick probe) that reproduces the claim against current code BEFORE writing the fix. If it passes at HEAD, the finding describes intended behaviour — skip it with a one-line reason; do not ship a fix for a non-bug.
-- Trust the reproduction over inspection. Both false alarms read as plausibly correct; only running them exposed the truth. "I agree with it" after reading a diff is not evidence.
+- Reproduce the finding before editing. Distinguish a fix already in HEAD from documented behaviour, an invalid report or an inconclusive probe.
+- Separate what the sample program does from what the scanner reports. A Go example can prove which call runs first (see `docs/rules.md`, search: `When reviewing a log statement`). Only a scanner run on the reported input can confirm the finding count. Until then, attribute the count to the reviewer.
 - When a focused test stays red after a plausible fix, trace the semantic fact through every producer and consumer. A binding-safe lookup is still unsafe if an earlier registry collapsed bindings by name.
 - Before patching repeated syntax in a test file, inspect the enclosing numbered context so an embedded fixture is not mistaken for host code.
 - When Go syntax mixes declaration and assignment, use the resolved declaration object instead of inferring binding status from the statement token alone.
@@ -120,7 +125,7 @@ scanner with a default ignore list; either place fixtures elsewhere or pass the 
 `--include-ignored` equivalent, and check the scanned-file count either way.
 
 The same root cause recurred in the shipped Go performance harness on 2026-08-22. The hyperfine
-matrix entered `scripts/.perf-corpus/medium` and analysed `.`, but `peak_rss_kb` passed the hidden
+matrix entered the medium performance corpus and analysed `.`, but `peak_rss_kb` passed the hidden
 corpus path from the repository root. Gruff pruned that explicit path, produced an empty-analysis
 diagnostic with zero scanned files, and `/usr/bin/time` still returned a believable RSS value.
 The `--baseline-update` mode in `scripts/test-performance.sh` exposed the mismatch only because `pipefail`

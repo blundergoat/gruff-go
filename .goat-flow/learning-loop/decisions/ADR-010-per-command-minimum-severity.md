@@ -61,9 +61,9 @@ Without `none`, "viewing" commands (`report`, `dashboard`) had no way to express
 | gruff-php 0.1.4 M11 | same 4 |
 | gruff-go (pre-ADR-010) | `Advisory / Warning / Error` (3) - no off-switch |
 
-The wording brainstorm at `.goat-flow/logs/critiques/2026-05-26-config-wording-brainstorm-b5k2x.md` initially picked `never` for the off-switch value; the user reversed to `none` post-review for cross-port consistency.
+The 2026-05-26 wording brainstorm critique initially picked `never` for the off-switch value; the user reversed to `none` post-review for cross-port consistency.
 
-The 2026-05-26 plan critique at `.goat-flow/logs/critiques/2026-05-26-0815-0.1.2-plan-7e3k1.md` surfaced three structural changes against the original plan: (a) move M05 (StableIdentity) and M06 (remediation rewrite) out of 0.1.2 because they were orthogonal to this theme; (b) absorb the 12-site `.FailOn` reader sweep into M01 rather than punting it to M02 (the original plan's "kill if >6 readers" criterion was already triggered at 12); (c) drop the SchemaVersion bump because the new key is additive. All three accepted.
+The 2026-05-26 08:15 critique of the 0.1.2 plan surfaced three structural changes against the original plan: (a) move M05 (StableIdentity) and M06 (remediation rewrite) out of 0.1.2 because they were orthogonal to this theme; (b) absorb the 12-site `.FailOn` reader sweep into M01 rather than punting it to M02 (the original plan's "kill if >6 readers" criterion was already triggered at 12); (c) drop the SchemaVersion bump because the new key is additive. All three accepted.
 
 ## Cross-Port Consistency
 

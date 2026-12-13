@@ -9,6 +9,7 @@ import (
 
 // TestAnalyzeReportsMissingPathAsDiagnostic asserts missing inputs surface as discovery diagnostics.
 // A failure means a typo such as gruff-go analyse missing.go no longer exits 2 or reports the problem outside the discovery stage.
+// Returns no value.
 func TestAnalyzeReportsMissingPathAsDiagnostic(t *testing.T) {
 	t.Chdir(t.TempDir())
 	report, err := Analyze(Options{

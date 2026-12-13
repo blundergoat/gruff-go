@@ -20,10 +20,8 @@ import tempfile
 from typing import Any
 
 
-TARGET_RULES = (
-    "security.weak-crypto",
-    "security.insecure-random-secret",
-)
+# The corpus spec needs a manual oracle for each rule whose findings this run samples.
+TARGET_RULES = ("security.weak-crypto",)
 CLASSIFICATION_HEADER = (
     "rule_id",
     "repository",
@@ -63,16 +61,6 @@ import "crypto/md5"
 
 func hashPassword(password string) [16]byte {
 	return md5.Sum([]byte(password))
-}
-''',
-    "security.insecure-random-secret": '''// Package oracle supplies an insecure-random positive.
-package oracle
-
-import "math/rand"
-
-func generateSessionToken() int {
-	token := rand.Intn(999999)
-	return token
 }
 ''',
 }
@@ -426,7 +414,7 @@ def candidate_sort_key(item: dict[str, Any]) -> tuple[Any, ...]:
 
 
 def stratified_sample(items: list[dict[str, Any]], limit: int = 30) -> list[dict[str, Any]]:
-    """Apply the M03 quota and lexicographic round-robin redistribution algorithm."""
+    """Apply the per-group quota and lexicographic round-robin redistribution algorithm."""
     by_repo: dict[str, list[dict[str, Any]]] = {}
     for item in items:
         by_repo.setdefault(item["repository"], []).append(item)

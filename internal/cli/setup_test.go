@@ -11,6 +11,7 @@ import (
 
 // TestMain pins stdinTerminalCheck to "no TTY" for the whole package, so a go test run matches CI and script behaviour.
 // Tests that need the affirmative prompt path opt in by swapping promptStdin and stdinTerminalCheck.
+// Returns no value.
 func TestMain(m *testing.M) {
 	prev := stdinTerminalCheck
 	stdinTerminalCheck = func() bool { return false }

@@ -110,6 +110,7 @@ func workflowGuardRejects(node *workflowGuardNode) bool {
 
 // workflowGuardMark blocks every line of a rejected job or step, including secret references written above its if key.
 // It marks every line from node start through node end, inclusive, as true in blocked.
+// Returns no value.
 func workflowGuardMark(node *workflowGuardNode, blocked map[int]bool) {
 	for line := node.start; line <= node.end; line++ {
 		blocked[line] = true

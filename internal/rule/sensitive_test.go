@@ -5,6 +5,7 @@
 package rule
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -39,6 +40,7 @@ const (
 )
 
 // TestPrivateKeyRuleDetectsPEMHeader verifies a text-file key header gives one finding whose message and any string preview omit the raw header.
+// Returns no value.
 func TestPrivateKeyRuleDetectsPEMHeader(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -52,6 +54,7 @@ func TestPrivateKeyRuleDetectsPEMHeader(t *testing.T) {
 }
 
 // TestPrivateKeyRuleSkipsPrefixProseButFlagsRawBlocks keeps documentation wording out of findings without accepting actual PEM-like key blocks.
+// Returns no value.
 func TestPrivateKeyRuleSkipsPrefixProseButFlagsRawBlocks(t *testing.T) {
 	prose := parser.Unit{
 		File:   source.File{Path: "README.txt", Type: source.FileTypeText},
@@ -72,6 +75,7 @@ func TestPrivateKeyRuleSkipsPrefixProseButFlagsRawBlocks(t *testing.T) {
 
 // TestPrivateKeyRuleSkipsGoDelimiterManipulation avoids flagging code that
 // strips or re-wraps caller-provided PEM data without embedding key material.
+// Returns no value.
 func TestPrivateKeyRuleSkipsGoDelimiterManipulation(t *testing.T) {
 	unit := parseOne(t, "pem.go", `package pem
 
@@ -91,6 +95,7 @@ func clean(privateKeyPEM string) []byte {
 //
 // The unit has no parsed Go syntax, so this checks the key still reports when only the source text is scanned.
 // The body is built at runtime so the complete fixture never appears in this file's source.
+// Returns no value.
 func TestPrivateKeyRuleFlagsInlinePEMLiteralInHelperCall(t *testing.T) {
 	body := strings.Repeat("A", 64)
 	unit := parser.Unit{
@@ -105,6 +110,7 @@ func TestPrivateKeyRuleFlagsInlinePEMLiteralInHelperCall(t *testing.T) {
 // TestPrivateKeyRuleFlagsMultilinePEMLiteralInHelperCall ensures a PEM-shaped multiline raw string in strings.ReplaceAll gives one finding.
 //
 // The body and the raw-string backtick are assembled at runtime so the complete fixture never appears in this file's source.
+// Returns no value.
 func TestPrivateKeyRuleFlagsMultilinePEMLiteralInHelperCall(t *testing.T) {
 	body := strings.Repeat("A", 64)
 	bt := "`"
@@ -118,6 +124,7 @@ func TestPrivateKeyRuleFlagsMultilinePEMLiteralInHelperCall(t *testing.T) {
 }
 
 // TestAWSAccessKeyRuleDetectsAndRedacts verifies an AKIA key id gives one finding whose message and preview omit the raw key.
+// Returns no value.
 func TestAWSAccessKeyRuleDetectsAndRedacts(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -134,6 +141,7 @@ func TestAWSAccessKeyRuleDetectsAndRedacts(t *testing.T) {
 //
 // AWS issues temporary session credentials under that prefix over the same fixed body.
 // The test checks for one finding whose message and any string preview omit the raw ASIA value.
+// Returns no value.
 func TestAWSAccessKeyRuleDetectsASessionToken(t *testing.T) {
 	sessionToken := "ASIA" + "IOSFODNN7" + "EXAMPLE"
 	unit := parser.Unit{
@@ -151,6 +159,7 @@ func TestAWSAccessKeyRuleDetectsASessionToken(t *testing.T) {
 //
 // A key whose sixteen body characters are all X names no credential and does not report.
 // A real key that merely contains a run of X still reports, because a rule that hid it would hide a live credential.
+// Returns no value.
 func TestAWSAccessKeyRuleReadsAnAllXBodyAsMasked(t *testing.T) {
 	masked := strings.Repeat("X", 16)
 	partlyMasked := "IOSFODNN" + strings.Repeat("X", 8)
@@ -167,6 +176,7 @@ func TestAWSAccessKeyRuleReadsAnAllXBodyAsMasked(t *testing.T) {
 }
 
 // TestJWTTokenRuleDetectsAndRedacts verifies a quoted JWT gives one finding whose message and preview omit the raw token.
+// Returns no value.
 func TestJWTTokenRuleDetectsAndRedacts(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -180,6 +190,7 @@ func TestJWTTokenRuleDetectsAndRedacts(t *testing.T) {
 }
 
 // TestConnectionStringRuleDetectsAndRedacts verifies a postgres URL gives one finding whose message and any string preview omit the password.
+// Returns no value.
 func TestConnectionStringRuleDetectsAndRedacts(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -193,6 +204,7 @@ func TestConnectionStringRuleDetectsAndRedacts(t *testing.T) {
 }
 
 // TestGitHubTokenRuleDetectsAndRedacts verifies a ghp_ token gives one finding whose message and preview omit the raw token.
+// Returns no value.
 func TestGitHubTokenRuleDetectsAndRedacts(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -206,6 +218,7 @@ func TestGitHubTokenRuleDetectsAndRedacts(t *testing.T) {
 }
 
 // TestSlackTokenRuleDetectsAndRedacts verifies an xoxb- bot token gives one finding whose message and preview omit the raw token.
+// Returns no value.
 func TestSlackTokenRuleDetectsAndRedacts(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -219,6 +232,7 @@ func TestSlackTokenRuleDetectsAndRedacts(t *testing.T) {
 }
 
 // TestStripeLiveKeyRuleDetectsAndRedacts verifies an sk_live_ key gives one finding whose message and preview omit the raw key.
+// Returns no value.
 func TestStripeLiveKeyRuleDetectsAndRedacts(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -232,6 +246,7 @@ func TestStripeLiveKeyRuleDetectsAndRedacts(t *testing.T) {
 }
 
 // TestGoogleAPIKeyRuleDetectsAndRedacts verifies an AIza key gives one finding whose message and preview omit the raw key.
+// Returns no value.
 func TestGoogleAPIKeyRuleDetectsAndRedacts(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -245,6 +260,7 @@ func TestGoogleAPIKeyRuleDetectsAndRedacts(t *testing.T) {
 }
 
 // TestAnthropicAPIKeyRuleDetectsAndRedacts verifies an sk-ant- key gives one finding whose message and preview omit the raw key.
+// Returns no value.
 func TestAnthropicAPIKeyRuleDetectsAndRedacts(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -259,6 +275,7 @@ func TestAnthropicAPIKeyRuleDetectsAndRedacts(t *testing.T) {
 
 // TestNPMTokenRuleDetectsAndRedacts verifies npm_ and npm_pat_ tokens on two lines give two findings,
 // whose messages and any string previews omit their respective tokens.
+// Returns no value.
 func TestNPMTokenRuleDetectsAndRedacts(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -273,6 +290,7 @@ func TestNPMTokenRuleDetectsAndRedacts(t *testing.T) {
 }
 
 // TestGitLabTokenRuleDetectsAndRedacts verifies a glpat- token gives one finding whose message and preview omit the raw token.
+// Returns no value.
 func TestGitLabTokenRuleDetectsAndRedacts(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -286,6 +304,7 @@ func TestGitLabTokenRuleDetectsAndRedacts(t *testing.T) {
 }
 
 // TestGoogleAPIKeyRuleRejectsShortPrefix asserts AIza followed by a suffix too short for a key (AIzaSyShort) gives no finding.
+// Returns no value.
 func TestGoogleAPIKeyRuleRejectsShortPrefix(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -297,6 +316,7 @@ func TestGoogleAPIKeyRuleRejectsShortPrefix(t *testing.T) {
 }
 
 // TestSlackTokenRuleRejectsBarePrefix asserts a bare Slack prefix such as xoxp- with no body is not matched as a token.
+// Returns no value.
 func TestSlackTokenRuleRejectsBarePrefix(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -308,6 +328,7 @@ func TestSlackTokenRuleRejectsBarePrefix(t *testing.T) {
 }
 
 // TestNPMTokenRuleRejectsBarePrefix asserts npm_ followed by a body too short for a token (npm_short) is not matched.
+// Returns no value.
 func TestNPMTokenRuleRejectsBarePrefix(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -319,6 +340,7 @@ func TestNPMTokenRuleRejectsBarePrefix(t *testing.T) {
 }
 
 // TestGitLabTokenRuleRejectsShortPrefix asserts glpat- followed by a body too short for a token (glpat-short) is not matched.
+// Returns no value.
 func TestGitLabTokenRuleRejectsShortPrefix(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "config.env", Type: source.FileTypeText},
@@ -333,6 +355,7 @@ func TestGitLabTokenRuleRejectsShortPrefix(t *testing.T) {
 //
 // The markers are the type service_account line and a PEM private-key header; the finding sits on the type line (2).
 // Both stay redacted: the preview omits the type marker, the secondary preview omits the key body, and secondaryLine is 5.
+// Returns no value.
 func TestGCPServiceAccountRuleDetectsBothMarkers(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "service-account.json", Type: source.FileTypeText},
@@ -359,6 +382,7 @@ func TestGCPServiceAccountRuleDetectsBothMarkers(t *testing.T) {
 }
 
 // TestGCPServiceAccountRuleIgnoresTypeOnly asserts the type marker alone (a common documentation snippet) does not trigger a finding.
+// Returns no value.
 func TestGCPServiceAccountRuleIgnoresTypeOnly(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "docs.json", Type: source.FileTypeText},
@@ -372,6 +396,7 @@ func TestGCPServiceAccountRuleIgnoresTypeOnly(t *testing.T) {
 // TestGCPServiceAccountRuleIgnoresPrivateKeyOnly asserts a PEM private key without the service-account type marker gives no GCP finding.
 //
 // Standalone private-key detection is exercised separately by the PrivateKeyRule tests.
+// Returns no value.
 func TestGCPServiceAccountRuleIgnoresPrivateKeyOnly(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "key.pem", Type: source.FileTypeText},
@@ -383,6 +408,7 @@ func TestGCPServiceAccountRuleIgnoresPrivateKeyOnly(t *testing.T) {
 }
 
 // TestGCPServiceAccountRuleIgnoresCommentOnlyMarkers asserts both markers inside Go comments do not trigger a finding.
+// Returns no value.
 func TestGCPServiceAccountRuleIgnoresCommentOnlyMarkers(t *testing.T) {
 	cases := map[string]string{
 		"line comment":  "// Example: \"type\": \"service_account\"\n// -----BEGIN PRIVATE KEY-----\n",
@@ -404,6 +430,7 @@ func TestGCPServiceAccountRuleIgnoresCommentOnlyMarkers(t *testing.T) {
 // TestGCPServiceAccountRuleLeavesNoSecToTheInlineFilter asserts the rule still reports a key whose marker line carries a nosec comment.
 //
 // This test checks rule-level reporting; suppression and counting belong to the inline filter (FAMILY-CONTRACT.md section 13c).
+// Returns no value.
 func TestGCPServiceAccountRuleLeavesNoSecToTheInlineFilter(t *testing.T) {
 	src := `{
   "type": "service_account", // #nosec -- fixture
@@ -422,6 +449,7 @@ func TestGCPServiceAccountRuleLeavesNoSecToTheInlineFilter(t *testing.T) {
 //
 // The map lookup that sets wantEnabled names the five rules off by default under ADR-021; the other listed rules stay on.
 // A failure means a listed DefaultEnabled flag differs from policy; configuration can override its effect on scans.
+// Returns no value.
 func TestSensitiveDetectorsAreDefaultEnabled(t *testing.T) {
 	for _, definition := range []Definition{
 		PrivateKeyRule{}.Definition(),
@@ -437,7 +465,7 @@ func TestSensitiveDetectorsAreDefaultEnabled(t *testing.T) {
 		GitLabTokenRule{}.Definition(),
 		GCPServiceAccountRule{}.Definition(),
 	} {
-		// Five provider rules are off by default since precision-floor M19 (ADR-021); the rest stay on.
+		// Five provider rules are off by default after precision calibration (ADR-021); the rest stay on.
 		wantEnabled := !map[string]bool{
 			"sensitive-data.aws-access-key":      true,
 			"sensitive-data.connection-string":   true,
@@ -452,6 +480,7 @@ func TestSensitiveDetectorsAreDefaultEnabled(t *testing.T) {
 }
 
 // TestSensitiveDetectorsAreCleanOnInnocuousInput verifies the listed credential detectors stay quiet on a plain greeting and a port number.
+// Returns no value.
 func TestSensitiveDetectorsAreCleanOnInnocuousInput(t *testing.T) {
 	unit := parser.Unit{
 		File:   source.File{Path: "ok.env", Type: source.FileTypeText},
@@ -481,6 +510,7 @@ func TestSensitiveDetectorsAreCleanOnInnocuousInput(t *testing.T) {
 //
 // It covers a line comment, a tab-indented godoc line, and one-line and multi-line block comments.
 // This keeps doc snippets like format: postgres://user:password@host from looking like leaks.
+// Returns no value.
 func TestScanLinesForSecretSkipsComments(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -508,6 +538,7 @@ func TestScanLinesForSecretSkipsComments(t *testing.T) {
 //
 // This test checks rule-level reporting; analysis.ApplyInlineSuppressions owns suppression and counting (FAMILY-CONTRACT.md section 13c).
 // The rule must not drop them uncounted.
+// Returns no value.
 func TestScanLinesForSecretLeavesSuppressionsToTheInlineFilter(t *testing.T) {
 	cases := []string{
 		"DATABASE_URL=postgres://app:supersecretpassword@db.internal:5432/orders // #nosec G101 -- fixture",
@@ -530,6 +561,7 @@ func TestScanLinesForSecretLeavesSuppressionsToTheInlineFilter(t *testing.T) {
 
 // TestConnectionStringRuleSkipsPlaceholderCredentials asserts dev fixtures pointing at
 // localhost-style hosts with obvious placeholder passwords are not flagged.
+// Returns no value.
 func TestConnectionStringRuleSkipsPlaceholderCredentials(t *testing.T) {
 	cases := []string{
 		`const u = "postgres://app:dev_password_change_me@localhost:5432/orders"`,
@@ -553,6 +585,7 @@ func TestConnectionStringRuleSkipsPlaceholderCredentials(t *testing.T) {
 // TestConnectionStringRuleStillFlagsRealLookingSecrets asserts the placeholder heuristic does not swallow production-looking credentials.
 //
 // Each case uses a host that is not local or a password with no placeholder marker, and must give one finding.
+// Returns no value.
 func TestConnectionStringRuleStillFlagsRealLookingSecrets(t *testing.T) {
 	cases := []string{
 		`u = "postgres://app:supersecretpassword@db.internal:5432/orders"`,   // non-local host
@@ -576,6 +609,7 @@ func TestConnectionStringRuleStillFlagsRealLookingSecrets(t *testing.T) {
 // assertNoRawSecret marks the test failed when the message or preview metadata of item contains raw, the unredacted fixture value.
 //
 // The test keeps running after a leak; a finding with no preview is checked on its message only.
+// Returns no value.
 func assertNoRawSecret(t *testing.T, item finding.Finding, raw string) {
 	t.Helper()
 	if strings.Contains(item.Message, raw) {
@@ -584,6 +618,78 @@ func assertNoRawSecret(t *testing.T, item finding.Finding, raw string) {
 	if preview, ok := item.Metadata["preview"].(string); ok {
 		if preview == raw || strings.Contains(preview, raw) {
 			t.Errorf("rule preview leaks raw secret: %q", preview)
+		}
+	}
+}
+
+// TestRequiredLiteralIsPartOfEveryMatch pins the text each secret pattern's file check looks for, and checks real matches hold it.
+//
+// A check text that a match can lack would make the rule skip a file with a secret in it, so every spelling a pattern allows is tried.
+// Returns no value.
+func TestRequiredLiteralIsPartOfEveryMatch(t *testing.T) {
+	body := strings.Repeat("0", 34) + "ZZ"
+	cases := []struct {
+		name    string
+		pattern *regexp.Regexp
+		want    string
+		matches []string
+	}{
+		{"private key", privateKeyPattern, "PRIVATE KEY-----", []string{rawPrivateKey, "-----BEGIN" + " PRIVATE KEY-----"}},
+		{"aws access key", awsAccessPattern, "A", []string{rawAWSKey, "ASIA" + "Q7R2M8N4P6T9V1X3"}},
+		{"jwt", jwtPattern, "eyJ", []string{rawJWT}},
+		{"connection string", connectionPattern, "", []string{rawConnectionURL, "REDIS://app:" + "pw@cache.internal/0"}},
+		{"github token", githubTokenPattern, "gh", []string{rawGitHubToken, "gho_" + body, "ghu_" + body, "ghs_" + body, "ghr_" + body}},
+		{"slack token", slackTokenPattern, "xox", []string{rawSlackToken, "xoxp" + rawSlackToken[4:], "xoxa" + rawSlackToken[4:], "xoxr" + rawSlackToken[4:]}},
+		{"stripe live key", stripeLiveKeyPattern, "_live_", []string{rawStripeKey, "pk" + rawStripeKey[2:], "rk" + rawStripeKey[2:]}},
+		{"google api key", googleAPIKeyPattern, "AIza", []string{rawGoogleAPIKey}},
+		{"anthropic api key", anthropicAPIKeyPattern, "sk-ant-", []string{rawAnthropicAPIKey}},
+		{"npm token", npmTokenPattern, "npm_", []string{rawNPMToken, rawNPMPatToken}},
+		{"gitlab token", gitLabTokenPattern, "gl", []string{rawGitLabToken, "glptt" + rawGitLabToken[5:], "glrt" + rawGitLabToken[5:], "gloas" + rawGitLabToken[5:]}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := requiredLiteral(tc.pattern)
+			if got != tc.want {
+				t.Errorf("requiredLiteral = %q, want %q", got, tc.want)
+			}
+			for _, match := range tc.matches {
+				if !tc.pattern.MatchString(match) {
+					t.Fatalf("fixture %q does not match the pattern", match)
+				}
+				if !strings.Contains(match, got) {
+					t.Errorf("match %q lacks the required text %q", match, got)
+				}
+			}
+		})
+	}
+}
+
+// TestRequiredLiteralGivesUpWhereAMatchCanLackTheText checks the pattern shapes that decide whether text is required.
+//
+// An alternative, an optional part and a case-insensitive literal allow a match without the text, so none of them may supply it.
+// Returns no value.
+func TestRequiredLiteralGivesUpWhereAMatchCanLackTheText(t *testing.T) {
+	cases := []struct {
+		pattern string
+		want    string
+	}{
+		{`abc`, "abc"},
+		{`ab|cd`, ""},
+		{`(?:ab|cd)xyz`, "xyz"},
+		{`a?bcd`, "bcd"},
+		{`(?:abc)*d`, "d"},
+		{`(?:xyz){0,3}q`, "q"},
+		{`(abc)+d`, "abc"},
+		{`(?:xyz){2,}q`, "xyz"},
+		{`[ab]cd`, "cd"},
+		{`ab.cde`, "cde"},
+		{`(?i)abc`, ""},
+		{`(?i)abc://`, ""},
+		{`\x{FFFD}abc`, ""},
+	}
+	for _, tc := range cases {
+		if got := requiredLiteral(regexp.MustCompile(tc.pattern)); got != tc.want {
+			t.Errorf("requiredLiteral(%q) = %q, want %q", tc.pattern, got, tc.want)
 		}
 	}
 }

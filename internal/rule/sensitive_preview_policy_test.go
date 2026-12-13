@@ -32,6 +32,7 @@ type sensitivePreviewFixture struct {
 //
 // Section 5 makes markers unconditional: specific categories name their class, while the generic secret-pattern marker names none.
 // The fixtures check exact markers and reusable-value exclusions; the connection-string fixture expects a marker naming postgres.
+// Returns no value.
 func TestSensitivePreviewPolicyMatrix(t *testing.T) {
 	states := []struct {
 		name string
@@ -119,6 +120,7 @@ func sensitivePreviewFinding(items []finding.Finding, ruleID, category string) (
 //
 // It fails the test when item Metadata cannot be JSON-encoded, or when its JSON holds any fragment of a non-empty entry in secrets.
 // A fragment failure names only the fragment and secret indexes.
+// Returns no value.
 func assertSensitivePreviewHasNoReusableBytes(t *testing.T, item finding.Finding, secrets ...string) {
 	t.Helper()
 	payload, err := json.Marshal(item.Metadata)

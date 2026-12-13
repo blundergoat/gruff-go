@@ -10,6 +10,7 @@ import "testing"
 //
 // A clean write that must run before the sink clears the taint; one that may be skipped, keeps the old value, or is later undone does not.
 // A failure means a cleared fetch was flagged or a still-tainted one was missed.
+// Returns no value.
 func TestRequestControlledURLTaintClearing(t *testing.T) {
 	tests := []struct {
 		name string
@@ -146,6 +147,7 @@ skip:
 
 // TestRequestControlledURLClearBeforeTaint confirms a request write after a clean
 // initialiser still taints: the clear has to follow the taint to undo it.
+// Returns no value.
 func TestRequestControlledURLClearBeforeTaint(t *testing.T) {
 	unit := parseOne(t, "handler.go", `// Package handler is a test package.
 package handler
@@ -166,6 +168,7 @@ func fetch(w http.ResponseWriter, r *http.Request) {
 
 // TestRequestControlledURLClearWithAddressTaken confirms that handing the binding's address to a callee defeats the clear, so the finding stays.
 // The callee can write request data back through the pointer without any assignment this analysis can see.
+// Returns no value.
 func TestRequestControlledURLClearWithAddressTaken(t *testing.T) {
 	unit := parseOne(t, "handler.go", `// Package handler is a test package.
 package handler

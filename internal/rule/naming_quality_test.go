@@ -8,6 +8,7 @@ import "testing"
 
 // TestIdentifierQualityFlagsPlaceholders verifies short-variable declarations matching the default placeholder list are flagged.
 // foo and tmp must fire while user must not; a failure means placeholder findings land on real names or miss throwaway ones.
+// Returns no value.
 func TestIdentifierQualityFlagsPlaceholders(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -42,6 +43,7 @@ func load() int    { return 3 }
 
 // TestIdentifierQualityAllowsRemovedDefaultPlaceholders confirms data, info, and qux are not default placeholders.
 // A failure means data, info or qux draws an unwanted finding under the default placeholder list.
+// Returns no value.
 func TestIdentifierQualityAllowsRemovedDefaultPlaceholders(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -66,6 +68,7 @@ func load() int    { return 3 }
 
 // TestIdentifierQualityIgnoresTestFiles runs the rule on a file_test.go fixture and expects no findings.
 // Its only local is data, which is not a default placeholder, so the test passes whether or not test files are skipped.
+// Returns no value.
 func TestIdentifierQualityIgnoresTestFiles(t *testing.T) {
 	unit := parseOne(t, "pkg/file_test.go", `package pkg
 
@@ -92,6 +95,7 @@ func TestSomething(t *testing.T) {
 
 // TestIdentifierQualityHonoursConfiguredPlaceholders verifies user-supplied placeholder lists replace the defaults.
 // A failure means configured names are not flagged, or default names such as tmp still fire alongside them.
+// Returns no value.
 func TestIdentifierQualityHonoursConfiguredPlaceholders(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -127,6 +131,7 @@ func load() int    { return 3 }
 
 // TestIdentifierQualityIsDefaultEnabled asserts the rule ships enabled by default.
 // A failure means a plain gruff-go analyse run would no longer report placeholder names.
+// Returns no value.
 func TestIdentifierQualityIsDefaultEnabled(t *testing.T) {
 	if !(IdentifierQualityRule{}).Definition().DefaultEnabled {
 		t.Error("naming.identifier-quality must be default-enabled")
@@ -135,6 +140,7 @@ func TestIdentifierQualityIsDefaultEnabled(t *testing.T) {
 
 // TestEmptyTestRuleFlagsEmptyBody checks the empty-test rule emits a single finding for an empty test body.
 // TestPopulated must stay silent; a failure means users see the finding on real tests or miss it on empty ones.
+// Returns no value.
 func TestEmptyTestRuleFlagsEmptyBody(t *testing.T) {
 	unit := parseOne(t, "pkg/sample_test.go", `package pkg
 
@@ -157,6 +163,7 @@ func TestPopulated(t *testing.T) {
 
 // TestEmptyTestRuleIgnoresNonTestFiles expects no findings for a parameterless TestEmpty in sample.go.
 // The fixture lacks a runnable test signature, so the assertion does not isolate the file-name guard.
+// Returns no value.
 func TestEmptyTestRuleIgnoresNonTestFiles(t *testing.T) {
 	unit := parseOne(t, "pkg/sample.go", `package pkg
 
@@ -170,6 +177,7 @@ func TestEmpty() {
 
 // TestTestQualityRulesDefaultEnabled asserts the empty-test and identifier-quality rules both ship enabled by default.
 // A failure names the rule ID that a plain gruff-go analyse run would silently skip.
+// Returns no value.
 func TestTestQualityRulesDefaultEnabled(t *testing.T) {
 	for _, definition := range []Definition{
 		EmptyTestRule{}.Definition(),

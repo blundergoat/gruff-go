@@ -18,6 +18,7 @@ import (
 
 // TestPathCommandsAcceptFlagsAfterPaths verifies flag placement does not change output or exit status.
 // For analyse, baseline, summary, report, hook and check-ignore, flags after main.go must match flags before it in stdout and exit code.
+// Returns no value.
 func TestPathCommandsAcceptFlagsAfterPaths(t *testing.T) {
 	projectRoot := t.TempDir()
 	writeFile(t, projectRoot, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -79,6 +80,7 @@ func TestPathCommandsAcceptFlagsAfterPaths(t *testing.T) {
 
 // TestAnalyseRejectsUnknownFlagAfterPath verifies a trailing unknown flag fails during parsing.
 // analyse main.go --bogus must exit nonzero with a flag provided but not defined error, not scan --bogus as one more path.
+// Returns no value.
 func TestAnalyseRejectsUnknownFlagAfterPath(t *testing.T) {
 	projectRoot := t.TempDir()
 	writeFile(t, projectRoot, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -96,6 +98,7 @@ func TestAnalyseRejectsUnknownFlagAfterPath(t *testing.T) {
 
 // TestDoubleDashPreservesLeadingDashPaths verifies `--` makes later flag-shaped names scannable.
 // Directories named -weird-name and --quiet, given after --, must exit 0 with their main.go listed among the JSON scanned paths.
+// Returns no value.
 func TestDoubleDashPreservesLeadingDashPaths(t *testing.T) {
 	projectRoot := t.TempDir()
 	writeFile(t, projectRoot, "-weird-name/main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -123,6 +126,7 @@ func TestDoubleDashPreservesLeadingDashPaths(t *testing.T) {
 
 // TestBareDashStopsFlagParsing verifies stdin syntax protects every later token as positional input.
 // After a bare -, parseCommandArguments must keep --format json as positionals, so the format stays text.
+// Returns no value.
 func TestBareDashStopsFlagParsing(t *testing.T) {
 	flagSet := flag.NewFlagSet("test", flag.ContinueOnError)
 	flagSet.SetOutput(io.Discard)
@@ -152,6 +156,7 @@ func captureCLIResult(commandArguments []string) (int, []byte, string) {
 
 // TestAnalyseAcceptsHistoryFileAsDocumentedNoOp verifies the family flag is accepted without writing a history file.
 // FAMILY-CONTRACT section 7 requires every port to accept a family flag it does not implement and to say so in help.
+// Returns no value.
 func TestAnalyseAcceptsHistoryFileAsDocumentedNoOp(t *testing.T) {
 	projectRoot := t.TempDir()
 	writeFile(t, projectRoot, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -181,6 +186,7 @@ func TestAnalyseAcceptsHistoryFileAsDocumentedNoOp(t *testing.T) {
 //
 // From a sibling directory, ../a ../b is refused because several targets must all be inside the launch directory, so the run exits 2.
 // Its JSON has one run-invalidating discovery target-error and no findings; ../a alone exits 0 with --fail-on none.
+// Returns no value.
 func TestAnalyseRefusesSeveralTargetsOutsideLaunchDirectoryWithEnvelope(t *testing.T) {
 	workspace := t.TempDir()
 	writeFile(t, workspace, "a/main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")

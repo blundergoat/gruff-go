@@ -1,5 +1,49 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- Scans through a directory symlink now honour `paths.ignore` entries for files under the link, including during `hook --diff` comparisons. If the link points to the project root, these exclusions no longer count unread baseline findings as resolved.
+- `security.timing-safe-comparison` no longer flags a callback just because it shares a name with a package function that returns a digest.
+
+## v0.7.0 - 2026-12-12
+
+### Added
+
+- New default rules (turn one off with `rules.<id>.enabled: false`):
+  - `security.timing-safe-comparison` reports HMACs and secret hashes compared with `==`, `!=` or `bytes.Equal`.
+  - `security.jwt-verify-bypass` reports JWT parsing with signature verification off, and unverified claims a function uses beyond logging. Claims it returns directly are skipped, so review their callers.
+  - `security.plaintext-transport-literal` reports `http://` URLs to remote hosts in `net/http` calls.
+  - `docs.unexported-function-comment` reports undocumented unexported functions and methods: 282 findings on Gin.
+- Gruff suppression comments in Go files that name an unknown or retired rule raise a `suppression-unknown-rule` warning; only `hook --fail-on-diagnostics` exits `1` on it.
+
+### Changed
+
+- **BREAKING: Scans use the project root wherever you run them** - `analyse`, `baseline`, `report`, `summary`, `hook` and `check-ignore` take config and report paths from the nearest directory holding `go.mod`, `.git` or `.gruff-go.yaml`, at or above the targets (the current directory when you name none), and `analyse` looks for its default `gruff-baseline.json` there: from `src`, `analyse sample.go` now reports `src/sample.go`. There was no deprecation window, because the old root gave one file a different path, and baseline match, in each directory.
+  - Nested modules are their own root; unmarked trees keep the old root.
+  - Targets spanning projects exit `2` with `scan targets do not share a project root` unless you run from a project containing them all; a target that project's `paths.ignore` excludes is skipped and does not count. Scan each project separately instead.
+  - Baselines made from a subdirectory, or for a nested module from the repository root, stop matching. Regenerate them at the project root with `analyse --generate-baseline gruff-baseline.json .`, then delete the old file; `--config` and `--baseline` paths still resolve from where you run.
+- `security.open-redirect-candidate` and `security.request-body-without-limit` now run by default. A config that sets `enabled: false` for them keeps them off; 0.6.0 `init` wrote that for both and `init --force` keeps it, so set `enabled: true` to run them.
+- **Doc checks find more gaps** - They now cover methods in exported interfaces and documented functions that return nothing, and treat a name-only comment or bare generator marker as missing. On Gin, `docs.exported-symbol-comment` went from 5 to 36 findings and `docs.missing-return-doc` from 125 to 280. Turn either rule off with `rules.<id>.enabled: false`.
+- **Large scans take about half the time** - Per-file rules run on up to eight CPUs with unchanged output: HashiCorp Vault (5,161 files) 4.22 s → 1.86 s, Prometheus (1,180 files) 2.34 s → 1.19 s, median of seven runs.
+
+### Removed
+
+- Retired `maintainability.defer-in-loop`, `dependency.go-mod-local-replace` and `security.insecure-random-secret`, because none of their judged findings were right (0 of 28 for `maintainability.defer-in-loop`). Configs naming them still load with a notice; `migrate-config` removes them unless that would empty a rule selection.
+
+### Fixed
+
+- Partial scans no longer mark unscanned baseline entries resolved, and a failed whole-project scan reports none resolved or stale, so pruning keeps reviews that still apply.
+- `security.path-traversal-file-access` and `security.archive-path-traversal` trust a helper for what its body checks, not its name.
+- `security.github-actions-pull-request-target` reports only jobs that check out and run the pull request's code.
+- `.gitignore` patterns with `[!...]`, a leading `]` or `-` in a class, or wildcards over non-ASCII names match as Git does.
+- `docs.package-comment` no longer accepts a bare licence header as a package comment, or a test file's comment unless the package is all tests.
+- Scans follow symbolic links in the working directory and named targets.
+- Names starting with `..`, such as `..cache`, are no longer treated as outside the project: they report project-relative paths and match `paths.ignore`.
+- A Go file with a NUL byte makes the scan exit `2` with a `parse` diagnostic, even over the scan budget.
+- Config errors name removed preview keys and how to migrate a 0.5 config, point an unknown rule ID in a selection to `gruff-go list-rules --no-config`, and list the valid `minimumSeverity` values.
+
 ## v0.6.0 - 2026-11-29
 
 Coordinated family release: `v3` analysis, summary and baseline schemas, `gruff.hook.v2`, one scoring curve across all five ports, measured rule confidence, retired low-precision rules, and callable doc checks on by default.

@@ -13,6 +13,7 @@ import (
 )
 
 // TestVersionFlag verifies both --version and -V emit the tool version string.
+// Returns no value.
 func TestVersionFlag(t *testing.T) {
 	for _, flag := range []string{"--version", "-V"} {
 		var out, errBuf bytes.Buffer
@@ -26,9 +27,10 @@ func TestVersionFlag(t *testing.T) {
 }
 
 // TestQuietSuppressesStdout verifies the --quiet flag silences non-error output.
+// Returns no value.
 func TestQuietSuppressesStdout(t *testing.T) {
 	root := t.TempDir()
-	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
+	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\n// main is the empty fixture entry point and returns no value.\nfunc main() {}\n")
 	t.Chdir(root)
 
 	var out, errBuf bytes.Buffer
@@ -41,6 +43,7 @@ func TestQuietSuppressesStdout(t *testing.T) {
 }
 
 // TestNoAnsiSuppressesEscapes verifies the --no-ansi flag strips ANSI escapes.
+// Returns no value.
 func TestNoAnsiSuppressesEscapes(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	if code := Main([]string{"--no-ansi", "--help"}, &out, &errBuf); code != 0 {
@@ -52,6 +55,7 @@ func TestNoAnsiSuppressesEscapes(t *testing.T) {
 }
 
 // TestAnsiForcesEscapes verifies the --ansi flag forces ANSI escapes regardless of TTY.
+// Returns no value.
 func TestAnsiForcesEscapes(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	if code := Main([]string{"--ansi", "--help"}, &out, &errBuf); code != 0 {
@@ -67,6 +71,7 @@ func TestAnsiForcesEscapes(t *testing.T) {
 
 // TestHelpForCommandShowsUsage verifies gruff-go help <command> exits 0 and names the command for each subcommand the test lists.
 // For init it also checks that the usage shows --reset nested inside --force.
+// Returns no value.
 func TestHelpForCommandShowsUsage(t *testing.T) {
 	for _, cmd := range []string{"analyse", "baseline", "completion", "init", "list-rules", "summary", "report", "dashboard"} {
 		var out, errBuf bytes.Buffer
@@ -83,6 +88,7 @@ func TestHelpForCommandShowsUsage(t *testing.T) {
 }
 
 // TestHelpUnknownCommandFails verifies unknown command names produce exit code 2.
+// Returns no value.
 func TestHelpUnknownCommandFails(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	if code := Main([]string{"help", "doesnotexist"}, &out, &errBuf); code != 2 {
@@ -94,6 +100,7 @@ func TestHelpUnknownCommandFails(t *testing.T) {
 }
 
 // TestListAliasMatchesUsage verifies list and --help emit identical usage text.
+// Returns no value.
 func TestListAliasMatchesUsage(t *testing.T) {
 	var listOut, helpOut, errBuf bytes.Buffer
 	if code := Main([]string{"list"}, &listOut, &errBuf); code != 0 {
@@ -108,6 +115,7 @@ func TestListAliasMatchesUsage(t *testing.T) {
 }
 
 // TestGlobalCompatibilityAliases verifies the cross-gruff global aliases --silent and -v are accepted and --silent suppresses normal output.
+// Returns no value.
 func TestGlobalCompatibilityAliases(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	if code := Main([]string{"--silent", "-v", "list"}, &out, &errBuf); code != 0 {
@@ -119,6 +127,7 @@ func TestGlobalCompatibilityAliases(t *testing.T) {
 }
 
 // TestCompletionCommand verifies gruff-go completion with no shell argument exits 0 and prints the bash complete registration line.
+// Returns no value.
 func TestCompletionCommand(t *testing.T) {
 	var out, errBuf bytes.Buffer
 	if code := Main([]string{"completion"}, &out, &errBuf); code != 0 {
@@ -131,6 +140,7 @@ func TestCompletionCommand(t *testing.T) {
 
 // TestSummaryCommandText verifies gruff-go summary on a one-file project exits 0 and prints the core lines of the text digest.
 // It checks the version header, the scanned path, the file counts, the scan time, and the Composite and Findings lines.
+// Returns no value.
 func TestSummaryCommandText(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -156,6 +166,7 @@ func TestSummaryCommandText(t *testing.T) {
 
 // TestSummaryCommandShowsGitignoredCount verifies the text summary prints "ignored by .gitignore: 1" when one file matches .gitignore.
 // The count explains skipped files to a new user without changing machine-readable summary JSON; this test checks the text side only.
+// Returns no value.
 func TestSummaryCommandShowsGitignoredCount(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "ignored.go\n")
@@ -176,6 +187,7 @@ func TestSummaryCommandShowsGitignoredCount(t *testing.T) {
 }
 
 // TestSummaryAndAnalysePrintHintWhenEveryTargetIgnored verifies both text commands explain when ignore rules skip every target path.
+// Returns no value.
 func TestSummaryAndAnalysePrintHintWhenEveryTargetIgnored(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gitignore", "nested/\n")
@@ -205,6 +217,7 @@ func TestSummaryAndAnalysePrintHintWhenEveryTargetIgnored(t *testing.T) {
 //
 // That summary exits 0 because the family CLI contract reserves exit 1 for a gate somebody asked for; with --fail-on advisory it exits 1.
 // Both suggested commands quote the spaced file path so the user can paste them as printed.
+// Returns no value.
 func TestSummaryCommandSuggestsGeneratedBaseline(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "complex path.go", complexFixture())
@@ -230,6 +243,7 @@ func TestSummaryCommandSuggestsGeneratedBaseline(t *testing.T) {
 }
 
 // TestSummaryCommandDefaultPath verifies running summary with no path argument scans the current working directory.
+// Returns no value.
 func TestSummaryCommandDefaultPath(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -248,6 +262,7 @@ func TestSummaryCommandDefaultPath(t *testing.T) {
 }
 
 // TestSummaryRejectsBadFormat verifies summary returns exit code 2 on unknown formats.
+// Returns no value.
 func TestSummaryRejectsBadFormat(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -260,6 +275,7 @@ func TestSummaryRejectsBadFormat(t *testing.T) {
 }
 
 // TestReportCommandHTMLToFile verifies report --format html --output writes an HTML document to that file and leaves stdout empty.
+// Returns no value.
 func TestReportCommandHTMLToFile(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -283,6 +299,7 @@ func TestReportCommandHTMLToFile(t *testing.T) {
 }
 
 // TestReportRejectsBadFormat verifies report returns exit code 2 on unknown formats.
+// Returns no value.
 func TestReportRejectsBadFormat(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "// Package main is a test fixture.\npackage main\n\nfunc main() {}\n")
@@ -308,6 +325,7 @@ func readFileToString(path string) (string, error) {
 //
 // A described entry must appear on the usage screen, and an entry with a flag list must open its own help screen.
 // Commands missing from the catalogue are outside this check.
+// Returns no value.
 func TestCommandCatalogueReachesEverySurface(t *testing.T) {
 	var usage, usageErr bytes.Buffer
 	if code := Main([]string{"help"}, &usage, &usageErr); code != 0 {
@@ -337,8 +355,9 @@ func TestCommandCatalogueReachesEverySurface(t *testing.T) {
 	}
 }
 
-// TestHookDescriptionNamesTheContractItEmits verifies the usage screen's hook line names the contract version the
-// hook actually advertises, which is the drift that left gruff.hook.v1 in the command listing after v2 shipped.
+// TestHookDescriptionNamesTheContractItEmits checks that the usage screen's hook line names hookContractVersion, the contract the hook emits.
+// A failure means the command listing names a different hook contract from the one agents receive.
+// Returns no value.
 func TestHookDescriptionNamesTheContractItEmits(t *testing.T) {
 	for _, entry := range commandCatalogue {
 		if entry.name != "hook" {

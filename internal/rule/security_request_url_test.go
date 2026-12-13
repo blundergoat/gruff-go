@@ -7,6 +7,7 @@ import "testing"
 
 // TestOpenRedirectHTTPSUpgrade keeps the autocert-style HTTPS upgrade to the same request host quiet.
 // Submitted destinations, hosts or paths, a request host overwritten first, and helpers whose bodies change the host still produce one finding.
+// Returns no value.
 func TestOpenRedirectHTTPSUpgrade(t *testing.T) {
 	// helper mirrors the observed autocert port helper: it keeps the request host and only swaps the port to 443.
 	helper := `func stripPort(hostport string) string {
@@ -50,6 +51,7 @@ func upgrade(w http.ResponseWriter, r *http.Request) {
 
 // TestRequestControlledURLRule checks that a request value reaching an outbound HTTP call is flagged as server-side request forgery.
 // Fixed, validated, or later-assigned URLs stay quiet, and path.Clean or aliasing does not clear the taint.
+// Returns no value.
 func TestRequestControlledURLRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -324,6 +326,7 @@ func fetch(w http.ResponseWriter, r *http.Request) {
 
 // TestOpenRedirectRule expects a finding for a request value used as a redirect target, or as a Location header followed by a redirect status.
 // Fixed paths, relative paths with a request query, and validated targets stay quiet; a bare "/" prefix or path.Clean is not enough.
+// Returns no value.
 func TestOpenRedirectRule(t *testing.T) {
 	tests := []struct {
 		name string

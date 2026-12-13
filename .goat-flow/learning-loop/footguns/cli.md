@@ -1,9 +1,24 @@
 ---
 category: cli
-last_reviewed: 2026-09-21
+last_reviewed: 2026-12-13
 ---
 
 # CLI Argument Footguns
+
+## Footgun: a directory symlink loses its name during discovery and Git comparison
+
+**Status:** active | **Created:** 2026-12-13 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Check descendant exclusions through a same-project link as well as a linked module. Keep each input's original name alongside its resolved path.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Compare `check-ignore alias/hidden.go`, `analyse alias` and `hook --diff HEAD alias` with a visible sibling and an excluded file. Name the real file separately too. An exclusion written only for the alias must stay local to that walk.
+
+If the link points to the project root, check baseline counts too. A walk that skips a file only under the link name is partial. Before this check, the scan marked one unread finding resolved and stale. See `internal/analysis/runner_baseline_test.go` (search: `TestIgnoredLinkDoesNotCountAsAWholeProjectScan`).
+
+At `8e0e8a0`, `alias` pointed to `real` in the same project. The config excluded `alias/hidden.go`. Naming the file honoured the exclusion, but walking `alias` reported three findings in `real/hidden.go`. Adding a nested `go.mod` changed the root and hid the bug. After the live walk was fixed, the hook still failed on a parse error in the excluded file because the Git export contained only the real directory.
+
+**Evidence:** `internal/source/source.go` (search: `func (w *discoveryWalker) walkDirectory`) checks both names. `internal/cli/hook_base.go` (search: `func pathsRelativeToProject`) keeps aliases by surviving input index. `internal/source/source_test.go` (search: `TestDiscoverLinkedDirectoryExclusions`) covers overlapping inputs. `internal/cli/positional_test.go` (search: `TestLinkedDirectoryWithinProject`) checks the Git comparison.
 
 ## Footgun: Go's `flag` package stops parsing at the first operand
 
@@ -120,3 +135,16 @@ passes, and the scan returned to `A 100.00/100, 0 findings`.
 
 Both thresholds are the port's own dogfood configuration, so the scan is the only thing that reports them: run
 `gruff-go analyse .` after any edit to a long CLI function, not only after adding a feature.
+
+## Footgun: `path.Match` class syntax is narrower than Git's, so a rewritten `.gitignore` pattern can become a dropped line
+
+**Status:** active | **Created:** 2026-12-04 | **Evidence:** OBSERVED
+**Decision changed:** Before rewriting Git pattern syntax for `path.Match`, check each result against `git check-ignore`, including classes that start with `]` or `-`.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+gruff-go's `.gitignore` matcher hands each segment to `path.Match` (ADR-005). Git reads a `]` or `-` placed first in a class as a member, while `path.Match` rejects both there. A rejected segment is dropped as malformed and the scan reports a `gitignore-parse-error` skip.
+
+In 0.7.0 M09 the first rewrite of `[!a]` to `[^a]` also turned `[!-a].go` and `[!]a].go` into dropped lines. A review caught it, and the rewrite now escapes a `]` or `-` after the rewritten `!`. `withPathMatchClassNegation` in `internal/source/gitignore.go` (search: `which path.Match accepts only escaped`) holds the escape.
+
+M29 fixed the leading members in `[]a]`, `[^]a]`, `[-a]` and `[^-a]` in the same adapter. `matchBytes` in `internal/source/gitignore.go` gives classes and `?` Git's byte semantics. When `*` retries at a UTF-8 continuation byte in that encoding, `path.Match` decodes it as `RuneError`. The adapter excludes that value so a wildcard cannot match half an encoded byte. `TestMatcherBracketClassesAgreeWithGit` in `internal/source/gitignore_test.go` verifies the cases with live Git.

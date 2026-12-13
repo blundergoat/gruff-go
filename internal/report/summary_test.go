@@ -18,6 +18,7 @@ import (
 
 // TestSummarySchemaVersion locks down the cross-port summary digest schema string.
 // A failure means the schema string moved off gruff.summary.v3, which the other ports publish too.
+// Returns no value.
 func TestSummarySchemaVersion(t *testing.T) {
 	if SummarySchemaVersion != "gruff.summary.v3" {
 		t.Fatalf("SummarySchemaVersion = %q, want %q", SummarySchemaVersion, "gruff.summary.v3")
@@ -28,6 +29,7 @@ func TestSummarySchemaVersion(t *testing.T) {
 //
 // The test also checks Penalty 0 and Applicable true on every clean row.
 // A failure means the row count or a checked row value is wrong, or test-quality is not last.
+// Returns no value.
 func TestBuildPillarSummaryRowsCleanScan(t *testing.T) {
 	report := analysis.NewReport(analysis.ReportInput{
 		Root:        "/repo",
@@ -83,6 +85,7 @@ func pillarDetail(base scoring.PillarDetail, score float64, grade string) scorin
 
 // TestBuildPillarSummaryRowsMergesPillarDetails confirms PillarDetail entries override the default zero rows and that rows sort by findings DESC.
 // A failure means a merged grade or raw penalty is wrong, rows are out of findings order, or a pillar without details is not clean.
+// Returns no value.
 func TestBuildPillarSummaryRowsMergesPillarDetails(t *testing.T) {
 	composite := 90.0
 	report := analysis.Report{
@@ -122,6 +125,7 @@ func TestBuildPillarSummaryRowsMergesPillarDetails(t *testing.T) {
 
 // TestWritePillarsBlockCanonicalShape locks down the byte-for-byte column alignment defined by the cross-port summary spec.
 // A failure means the Pillars block a user reads in summary text has moved a column or changed how scores print.
+// Returns no value.
 func TestWritePillarsBlockCanonicalShape(t *testing.T) {
 	rows := []PillarSummaryRow{
 		{Pillar: "documentation", Grade: "F", Score: 0.0, Applicable: true, Findings: 376, Advisory: 309, Warning: 67, Error: 0},
@@ -157,6 +161,7 @@ func TestWritePillarsBlockCanonicalShape(t *testing.T) {
 
 // TestWritePillarsBlockEmptyEmitsHeader keeps the Pillars section discoverable when no rows feed into it: the header still prints, then (none).
 // This is defensive: BuildPillarSummaryRows always returns ten rows in production, but the renderer must still degrade gracefully.
+// Returns no value.
 func TestWritePillarsBlockEmptyEmitsHeader(t *testing.T) {
 	var buf bytes.Buffer
 	if err := writePillarsBlock(&buf, nil); err != nil {
@@ -171,6 +176,7 @@ func TestWritePillarsBlockEmptyEmitsHeader(t *testing.T) {
 //
 // Despite V01 in the writer's name, the document must announce gruff.summary.v3.
 // The key-string checks search the entire JSON text; only schemaVersion and findings are checked directly in the top-level map.
+// Returns no value.
 func TestWriteSummaryV01JSONShape(t *testing.T) {
 	report := analysis.NewReport(analysis.ReportInput{
 		Root:        "/repo",
@@ -208,6 +214,7 @@ func TestWriteSummaryV01JSONShape(t *testing.T) {
 
 // TestWriteSummaryTextIncludesPillarsBlock confirms the canonical Pillars header reaches summary text and the old "pillars:" tag is gone.
 // A failure means a clean scan's summary lost the Pillars header or the complexity row, or fell back to the legacy block.
+// Returns no value.
 func TestWriteSummaryTextIncludesPillarsBlock(t *testing.T) {
 	report := analysis.NewReport(analysis.ReportInput{
 		Root:        "/repo",
@@ -236,6 +243,7 @@ func TestWriteSummaryTextIncludesPillarsBlock(t *testing.T) {
 
 // TestWriteSummaryTextClassifiesScannedFiles verifies text inputs and failed Go files get distinct counts.
 // A parse diagnostic on broken.go moves it from parsed to failed; a failure means the summary files line shows wrong totals.
+// Returns no value.
 func TestWriteSummaryTextClassifiesScannedFiles(t *testing.T) {
 	analysisReport := analysis.NewReport(analysis.ReportInput{
 		Root:        "/repo",
@@ -258,6 +266,7 @@ func TestWriteSummaryTextClassifiesScannedFiles(t *testing.T) {
 
 // TestWriteSummaryTextCountsContextOnlyParseFailures checks that summary text counts a supporting package file that failed parsing.
 // support.go was never an explicit scan target, yet its parse diagnostic must still show as 1 failed on the files line.
+// Returns no value.
 func TestWriteSummaryTextCountsContextOnlyParseFailures(t *testing.T) {
 	analysisReport := analysis.NewReport(analysis.ReportInput{
 		Root:        "/repo",

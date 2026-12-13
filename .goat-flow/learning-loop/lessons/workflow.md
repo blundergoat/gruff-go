@@ -1,6 +1,6 @@
 ---
 category: workflow
-last_reviewed: 2026-10-15
+last_reviewed: 2026-12-06
 ---
 
 # Workflow Lessons
@@ -27,7 +27,7 @@ The root cause: a parallel session had executed the production code work and com
 
 **Created:** 2026-05-27
 
-**Incident:** A 0.1.2 close-out turn started with the request "execute these: .goat-flow/tasks/0.1.2". Every file in that directory (`ISSUE.md`, `M01`–`M04`) carried `Status: complete` / `Completed: 2026-05-26` at the top, and `ISSUE.md`'s `How` checklist was fully ticked. The agent ran a high-level verification — `make check` clean, dogfood grade A, schema unchanged, ADR-010 present, `FailThreshold` type exported, docs swept — and reported "All four milestones of 0.1.2 are already implemented and verified — no work to execute. … What's left is only bookkeeping drift."
+**Incident:** A 0.1.2 close-out turn started with a request to execute the 0.1.2 task directory. Every file in that directory (`ISSUE.md`, `M01`–`M04`) carried `Status: complete` / `Completed: 2026-05-26` at the top, and `ISSUE.md`'s `How` checklist was fully ticked. The agent ran a high-level verification — `make check` clean, dogfood grade A, schema unchanged, ADR-010 present, `FailThreshold` type exported, docs swept — and reported "All four milestones of 0.1.2 are already implemented and verified — no work to execute. … What's left is only bookkeeping drift."
 
 The user pushed back: "this is impossible?? 'All four milestones of 0.1.2 are already implemented and verified' because none of the checkboxes have been ticked." The contradiction was right there in the files: outer header said done, every inner task said `[ ]`. The agent's first reply acknowledged the inner state but treated it as a closing parenthetical ("only bookkeeping drift") rather than as the contradiction the user actually saw on screen. Only after the pushback did the agent map every unchecked task to a resolvable code citation that proved the work was done (`internal/finding/threshold.go` for `FailThreshold`, `internal/analysis/runner.go` for the fallback, `internal/dashboard/state.go` for the dashboard default, etc.) and offer to flip the boxes. The boxes were then flipped in one bulk Edit per milestone.
 
@@ -75,6 +75,10 @@ CodeRabbit flagged two of the seven stale strings; codex and CodeRabbit missed t
 **Do differently:** After an enum-like rename (severity, pillar, capability, status, log level), grep for `want <oldname>` and old-vocabulary string literals across the whole tree, not just the package that defines the enum. Concretely: `rg -nE '"(want |"|, |= ")(<old1>|<old2>|...)"\b'` flushes out format strings and test input literals in one pass. Plain `grep` for the assertion predicate (`SeverityMedium`) won't catch these because the predicate was already migrated; you have to grep for the *human-readable* name in string form. Treat this as a mandatory step in the verify phase of any enum rename.
 
 ## Lesson: Never name source files after milestone/sprint IDs - file names survive every prose grep
+
+**Recurrence 2026-12-06:** Two Go tests for the family scoring contract used a plan number as their filename prefix. The report test checks agreement between the text and JSON composite. Its source is `internal/report/text_json_score_agreement_test.go` (search: `TestTextAndMachineViewsAgreeOnTheComposite`).
+
+Check tracked and untracked filenames as well as their consumers. Use `git ls-files --error-unmatch` and `git check-ignore -v` on fixture dependencies before claiming a clean checkout can run the test.
 
 **Created:** 2026-05-24
 

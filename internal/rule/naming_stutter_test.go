@@ -11,6 +11,7 @@ import (
 )
 
 // TestPackageStutterFlagsStutteredType checks that RuleRegistry, which callers read as rule.RuleRegistry, gets a stutter finding.
+// Returns no value.
 func TestPackageStutterFlagsStutteredType(t *testing.T) {
 	unit := parseOne(t, "rule/registry.go", `package rule
 
@@ -25,6 +26,7 @@ type RuleRegistry struct{}
 
 // TestPackageStutterAllowsDefaultExactMatch checks the default allow list permits finding.Finding.
 // A failure means users enabling the rule would get a finding for the conventional finding.Finding type.
+// Returns no value.
 func TestPackageStutterAllowsDefaultExactMatch(t *testing.T) {
 	unit := parseOne(t, "finding/finding.go", `package finding
 
@@ -37,6 +39,7 @@ type Finding struct{}
 
 // TestPackageStutterAllowsConfigConfig confirms the default allow list covers config.Config.
 // A failure means users enabling the rule would get a finding for the conventional config.Config type.
+// Returns no value.
 func TestPackageStutterAllowsConfigConfig(t *testing.T) {
 	unit := parseOne(t, "config/config.go", `package config
 
@@ -48,6 +51,7 @@ type Config struct{}
 }
 
 // TestPackageStutterIgnoresNonStutter checks that config.Parser, whose name repeats nothing of its package, gets no finding.
+// Returns no value.
 func TestPackageStutterIgnoresNonStutter(t *testing.T) {
 	unit := parseOne(t, "config/parser.go", `package config
 
@@ -60,6 +64,7 @@ type Parser struct{}
 
 // TestPackageStutterIgnoresExtendedWord confirms identifiers extending the package name as one word do not fire.
 // Rules in package rule reads as one word, so a finding for it would be a false positive.
+// Returns no value.
 func TestPackageStutterIgnoresExtendedWord(t *testing.T) {
 	unit := parseOne(t, "rule/rules.go", `package rule
 
@@ -72,6 +77,7 @@ type Rules struct{}
 
 // TestPackageStutterFlagsConcatenatedPackageName verifies concatenated package names still stutter.
 // HttpServerOptions in package httpserver must be flagged even though the package name has no word break.
+// Returns no value.
 func TestPackageStutterFlagsConcatenatedPackageName(t *testing.T) {
 	unit := parseOne(t, "httpserver/options.go", `package httpserver
 
@@ -85,6 +91,7 @@ type HttpServerOptions struct{}
 }
 
 // TestPackageStutterFlagsFunctions checks that an exported function such as RuleBuild, read as rule.RuleBuild, is flagged like a type.
+// Returns no value.
 func TestPackageStutterFlagsFunctions(t *testing.T) {
 	unit := parseOne(t, "rule/build.go", `package rule
 
@@ -99,6 +106,7 @@ func RuleBuild() {}
 
 // TestPackageStutterSkipsMethods asserts methods with receivers are not flagged as stutter.
 // Holder.RuleApply is read through its receiver, so a finding for it would be noise.
+// Returns no value.
 func TestPackageStutterSkipsMethods(t *testing.T) {
 	unit := parseOne(t, "rule/foo.go", `package rule
 
@@ -113,6 +121,7 @@ func (Holder) RuleApply() {}
 
 // TestPackageStutterSkipsUnexported asserts unexported identifiers are excluded from checks.
 // ruleInternal is never seen by the package's callers, so the rule must not report it.
+// Returns no value.
 func TestPackageStutterSkipsUnexported(t *testing.T) {
 	unit := parseOne(t, "rule/foo.go", `package rule
 
@@ -124,6 +133,7 @@ type ruleInternal struct{}
 }
 
 // TestPackageStutterHonoursCustomAllow checks that listing RuleRegistry in AllowStutter lets a project keep that name with no finding.
+// Returns no value.
 func TestPackageStutterHonoursCustomAllow(t *testing.T) {
 	unit := parseOne(t, "rule/registry.go", `package rule
 
@@ -137,6 +147,7 @@ type RuleRegistry struct{}
 
 // TestPackageStutterIsOptIn asserts the convention-only rule ships opt-in with parser capability.
 // A failure means default scans would start reporting stutter, or the rule would declare a capability other than CapabilityParser.
+// Returns no value.
 func TestPackageStutterIsOptIn(t *testing.T) {
 	if (PackageStutterRule{}).Definition().DefaultEnabled {
 		t.Error("naming.package-stutter must be opt-in")

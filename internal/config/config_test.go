@@ -22,6 +22,7 @@ func defaultDefinitions() []rule.Definition {
 
 // TestParseValidatesStrictConfig checks the strict schema accepts a typical config.
 // t checks that size.file-length is enabled and size.function-length is not, maxLines stays 120, and acceptedAbbreviations sort as HTTP then ID.
+// Returns no value.
 func TestParseValidatesStrictConfig(t *testing.T) {
 	cfg, err := Parse([]byte(`
 schemaVersion: gruff-go.config.v0.1
@@ -54,6 +55,7 @@ rules:
 
 // TestParseYAMLGruffShape verifies the gruff-go YAML shape maps to rule options.
 // t checks paths.ignore on cfg.IgnorePaths, selection and abbreviations in RuleOptions, and threshold: 100 mapped to maxComplexity.
+// Returns no value.
 func TestParseYAMLGruffShape(t *testing.T) {
 	cfg, err := ParseFile(".gruff-go.yaml", []byte(`
 schemaVersion: gruff-go.config.v0.1
@@ -99,6 +101,7 @@ rules:
 
 // TestParseMergesLegacyAndGruffShapeLists verifies gruff-family aliases extend rather than replace legacy top-level list fields.
 // t checks that nested paths, allowlists and selection blocks extend select, excludeRules, ignorePaths and acceptedAbbreviations.
+// Returns no value.
 func TestParseMergesLegacyAndGruffShapeLists(t *testing.T) {
 	cfg, err := ParseFile(".gruff-go.yaml", []byte(`
 schemaVersion: gruff-go.config.v0.1
@@ -137,6 +140,7 @@ selection:
 
 // TestResolvePathLoadsOnlyGruffGoYAML checks that auto-discovery loads .gruff-go.yaml from the scan root.
 // t checks that LoadAuto finds .gruff-go.yaml in the root and keeps its path and enabled: true, so a user's config is not missed.
+// Returns no value.
 func TestResolvePathLoadsOnlyGruffGoYAML(t *testing.T) {
 	root := t.TempDir()
 	definitions := defaultDefinitions()
@@ -157,6 +161,7 @@ func TestResolvePathLoadsOnlyGruffGoYAML(t *testing.T) {
 
 // TestResolvePathIgnoresNonDefaultConfigFiles asserts non-default filenames are skipped.
 // t checks that config.yaml is not discovered: Path stays empty and no rule overrides load, even though the file disables a rule.
+// Returns no value.
 func TestResolvePathIgnoresNonDefaultConfigFiles(t *testing.T) {
 	root := t.TempDir()
 	definitions := defaultDefinitions()
@@ -176,6 +181,7 @@ func TestResolvePathIgnoresNonDefaultConfigFiles(t *testing.T) {
 
 // TestParseFileRejectsUnsupportedConfigExtension checks rejection of .yml and .txt config paths.
 // t checks that .yml and .txt paths fail with an unsupported config file extension error.
+// Returns no value.
 func TestParseFileRejectsUnsupportedConfigExtension(t *testing.T) {
 	for _, path := range []string{"config.txt", "config.yml"} {
 		t.Run(path, func(t *testing.T) {
@@ -189,6 +195,7 @@ func TestParseFileRejectsUnsupportedConfigExtension(t *testing.T) {
 
 // TestParseAcceptsExpansionRuleConfig covers expansion documentation and naming rule options.
 // t parses one config for eight rules; a failure means a threshold, severity or option written for one of them is rejected or read back wrong.
+// Returns no value.
 func TestParseAcceptsExpansionRuleConfig(t *testing.T) {
 	cfg, err := ParseFile(".gruff-go.yaml", []byte(`
 schemaVersion: gruff-go.config.v0.1
@@ -263,6 +270,7 @@ rules:
 
 // assertExpansionRuleEnablement checks the expansion rules are enabled in options.
 // t fails the test, printing the enabled map, if any of the eight rules TestParseAcceptsExpansionRuleConfig turns on is not enabled.
+// Returns no value.
 func assertExpansionRuleEnablement(t *testing.T, options rule.Config) {
 	t.Helper()
 	if !options.Enabled["size.parameter-count"] || !options.Enabled["complexity.nesting-depth"] || !options.Enabled["docs.exported-symbol-comment"] || !options.Enabled["docs.comment-rubric"] || !options.Enabled["naming.acronym-case"] || !options.Enabled["naming.receiver-consistency"] || !options.Enabled["naming.get-prefix"] || !options.Enabled["naming.contextual-generic"] {
@@ -274,6 +282,7 @@ func assertExpansionRuleEnablement(t *testing.T, options rule.Config) {
 //
 // The options argument is the rule.Config that TestParseAcceptsExpansionRuleConfig parsed; t stops the test at the first value that differs.
 // It also checks the ignoreInternalPackages option, maxParameters=8, and docs.comment-rubric minPackageCommentLines=2.
+// Returns no value.
 func assertExpansionRuleThresholds(t *testing.T, options rule.Config) {
 	t.Helper()
 	if options.Thresholds["size.parameter-count"]["maxParameters"] != 8 {
@@ -306,6 +315,7 @@ func assertExpansionRuleThresholds(t *testing.T, options rule.Config) {
 //
 // The options argument is the rule.Config that TestParseAcceptsExpansionRuleConfig parsed; t stops the test at the first value that differs.
 // An empty allow, excludeNames, genericNames or accumulatorNames list panics on its first-element index instead of failing the test.
+// Returns no value.
 func assertExpansionRuleOptions(t *testing.T, options rule.Config) {
 	t.Helper()
 	if options.Options["docs.comment-rubric"]["requireFunctionComments"] != true {
@@ -333,6 +343,7 @@ func assertExpansionRuleOptions(t *testing.T, options rule.Config) {
 
 // TestParseAcceptsMultiThresholdRuleConfig verifies a rule with two thresholds parses and validates.
 // t checks that naming.contextual-generic is enabled with minFunctionLines 40 and minBodyLines 12, so both of a user's thresholds apply.
+// Returns no value.
 func TestParseAcceptsMultiThresholdRuleConfig(t *testing.T) {
 	cfg, err := ParseFile(".gruff-go.yaml", []byte(`
 schemaVersion: gruff-go.config.v0.1
@@ -360,6 +371,7 @@ rules:
 
 // TestParseAcceptsLegacyRuleIDAliases covers hyphenated and renamed legacy rule IDs.
 // t checks that old IDs such as size-file-length and documentation.package-comment reach their current rules, so older configs keep working.
+// Returns no value.
 func TestParseAcceptsLegacyRuleIDAliases(t *testing.T) {
 	cfg, err := ParseFile(".gruff-go.yaml", []byte(`
 schemaVersion: gruff-go.config.v0.1
@@ -389,6 +401,7 @@ rules:
 
 // writeConfig writes a config file under the test root for discovery tests.
 // It writes contents to the file rel joined under root, mode 0o644, and fails the test when the write fails; parent directories are not created.
+// Returns no value.
 func writeConfig(t *testing.T, root, rel, contents string) {
 	t.Helper()
 	path := filepath.Join(root, rel)
@@ -401,6 +414,7 @@ func writeConfig(t *testing.T, root, rel, contents string) {
 //
 // Cases cover repository-relative path boundaries, unknown rules and keys, and keys removed in 0.6.0; each error must contain want.
 // t fails when an invalid config loads quietly or its error no longer contains the case's want text.
+// Returns no value.
 func TestParseRejectsInvalidConfigAndPathPatterns(t *testing.T) {
 	tests := []struct {
 		name string
@@ -433,10 +447,12 @@ func TestParseRejectsInvalidConfigAndPathPatterns(t *testing.T) {
 		{name: "unknown failOn command", yaml: "schemaVersion: gruff-go.config.v0.1\nfailOn:\n  not-a-command: warning\n", want: `failOn has unknown command "not-a-command"`},
 		{name: "legacy failOn value", yaml: "schemaVersion: gruff-go.config.v0.1\nfailOn:\n  analyse: medium\n", want: `failOn.analyse: unknown threshold "medium"`},
 		{name: "rejected off-switch alias", yaml: "schemaVersion: gruff-go.config.v0.1\nfailOn:\n  report: never\n", want: `failOn.report: unknown threshold "never"`},
-		{name: "pre-0.6.0 gate spelling", yaml: "schemaVersion: gruff-go.config.v0.1\nminimumSeverity:\n  analyse: error\n", want: "move the per-command exit gate to failOn"},
+		{name: "pre-0.6.0 gate spelling", yaml: "schemaVersion: gruff-go.config.v0.1\nminimumSeverity:\n  analyse: error\n", want: "migrate-config --config '.gruff-go.yaml' --output 'gruff-go.migrated.yaml'"},
+		{name: "list display floor", yaml: "schemaVersion: gruff-go.config.v0.1\nminimumSeverity: [warning]\n", want: "minimumSeverity takes one severity: advisory, warning, or error"},
 		{name: "display floor outside the vocabulary", yaml: "schemaVersion: gruff-go.config.v0.1\nminimumSeverity: medium\n", want: `minimumSeverity "medium" is not a severity`},
-		{name: "removed preview allowlist", yaml: "schemaVersion: gruff-go.config.v0.1\nallowlists:\n  secretPreviews: []\n", want: "allowlists.secretPreviews is removed in 0.6.0"},
-		{name: "removed preview allowlist legacy spelling", yaml: "schemaVersion: gruff-go.config.v0.1\nsensitiveData:\n  previewAllowlist: []\n", want: "section 5 makes category"},
+		{name: "removed preview allowlist", yaml: "schemaVersion: gruff-go.config.v0.1\nallowlists:\n  secretPreviews: []\n", want: "Removed in 0.6.0: allowlists.secretPreviews."},
+		{name: "removed preview allowlist legacy spelling", yaml: "schemaVersion: gruff-go.config.v0.1\nsensitiveData:\n  previewAllowlist: []\n", want: "Removed in 0.6.0: sensitiveData.previewAllowlist."},
+		{name: "both removed preview keys", yaml: "schemaVersion: gruff-go.config.v0.1\nallowlists:\n  secretPreviews: []\nsensitiveData:\n  previewAllowlist: []\n", want: "allowlists.secretPreviews, sensitiveData.previewAllowlist"},
 		{name: "zero deep scan lines", yaml: "schemaVersion: gruff-go.config.v0.1\ndeepScanBudget:\n  maxLines: 0\n", want: "deepScanBudget.maxLines must be a positive integer"},
 		{name: "negative deep scan bytes", yaml: "schemaVersion: gruff-go.config.v0.1\ndeepScanBudget:\n  maxBytes: -1\n", want: "deepScanBudget.maxBytes must be a positive integer"},
 	}
@@ -454,6 +470,7 @@ func TestParseRejectsInvalidConfigAndPathPatterns(t *testing.T) {
 //
 // Parse must return no validation error, which locks the ADR-010 contract surface under the family's gate key.
 // t fails if a failOn entry for analyse, summary, report or dashboard is rejected or reads back changed.
+// Returns no value.
 func TestParseAcceptsFailOnBlock(t *testing.T) {
 	cfg, err := Parse([]byte(`
 schemaVersion: gruff-go.config.v0.1
@@ -481,6 +498,7 @@ failOn:
 
 // TestParseAcceptsNoneInFailOn confirms none is a valid failOn value, a regression guard for the off-switch sentinel.
 // t checks that failOn.analyse: none reads back as none, the off switch that FailThreshold has and Severity does not.
+// Returns no value.
 func TestParseAcceptsNoneInFailOn(t *testing.T) {
 	cfg, err := Parse([]byte(`
 schemaVersion: gruff-go.config.v0.1
@@ -499,6 +517,7 @@ failOn:
 //
 // A bare failOn gates analyse, summary, report and dashboard, and a scalar minimumSeverity only decides what a report shows.
 // t fails if any of those four commands misses the error gate or the display floor does not read back as warning.
+// Returns no value.
 func TestParseReadsScalarKeysTheFamilyRatified(t *testing.T) {
 	cfg, err := Parse([]byte(`
 schemaVersion: gruff-go.config.v0.1
@@ -520,6 +539,7 @@ minimumSeverity: warning
 }
 
 // TestYAMLQuotedKeysApostrophesInTokenHashAndDuplicateAlias covers YAML parser edge cases and canonical/alias collision rejection.
+// Returns no value.
 func TestYAMLQuotedKeysApostrophesInTokenHashAndDuplicateAlias(t *testing.T) {
 	raw := []byte(`schemaVersion: gruff-go.config.v0.1
 sensitiveExclusions:

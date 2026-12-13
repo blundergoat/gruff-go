@@ -17,6 +17,7 @@ import (
 	"github.com/blundergoat/gruff-go/internal/diff"
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/rule"
+	"github.com/blundergoat/gruff-go/internal/source"
 )
 
 // hookFindingBaseline stores the optional prior findings used by hook new-only.
@@ -112,6 +113,13 @@ func resolveHookChanged(scanContext context.Context, projectRoot string, scanned
 	case hookFlags.diffMode == "-":
 		changedLines, err := diff.ParseStdin(hookFlags.diffPatch)
 		return changedLines, err == nil, err
+	case hookFlags.diffMode != "" && hookFlags.allPathsExcluded:
+		// Validate the comparison independently of an explicit findings baseline.
+		base, _, err := hookBaseTreeish(scanContext, projectRoot, hookFlags.diffMode)
+		if err == nil {
+			_, err = gitTreeHasPath(scanContext, projectRoot, base, ".")
+		}
+		return diff.ChangedLines{}, err == nil, err
 	case hookFlags.diffMode != "":
 		changedLines, err := diff.FromMode(scanContext, projectRoot, hookFlags.diffMode, hookFlags.paths)
 		return changedLines, err == nil, err
@@ -129,6 +137,8 @@ type hookBaseScan struct {
 	registry rule.Registry
 	// ignoredPathPatterns are the discovery ignore globs both runs apply.
 	ignoredPathPatterns []string
+	// baseAliases keeps the original name of each linked input when the export contains only regular files.
+	baseAliases map[int]string
 	// sensitiveExclusions are the section 13a scopes both runs suppress.
 	sensitiveExclusions []analysis.SensitiveExclusion
 	// deepScanBudget keeps base-tree and current-tree analysis under identical cost policy.
@@ -144,6 +154,9 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 	// An explicit baseline takes precedence over any git-derived hook base.
 	if hookFlags.baselinePath != "" {
 		return hookFindingBaselineFromFile(projectRoot, hookFlags.baselinePath)
+	}
+	if hookFlags.allPathsExcluded && hookFlags.diffMode != "" && hookFlags.diffMode != "-" {
+		return hookFindingBaselineFromFindings(nil)
 	}
 	baseRevision, hasBaseRevision, err := hookBaseTreeish(scanContext, projectRoot, hookFlags.diffMode)
 	// Only --diff unstaged fails here, when git cannot write the index tree; the hook then emits a fatal baseline diagnostic and exits 2.
@@ -163,6 +176,7 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 	baseAnalysisReport, err := analysis.Analyze(analysis.Options{
 		Root:                baseProjectRoot,
 		Paths:               hookFlags.paths,
+		PathAliases:         scan.baseAliases,
 		Format:              "json",
 		FailOn:              finding.FailThresholdNone,
 		Registry:            scan.registry,
@@ -189,22 +203,47 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 }
 
 // pathsRelativeToProject keeps the hook operands usable in both root and its exported Git base.
-// It returns paths outside root as absolute names so discovery can report the original input.
-func pathsRelativeToProject(root string, paths []string) []string {
-	resolved := targetsForRoot(root, paths)
-	relative := make([]string, len(resolved))
-	// Express files inside the project relative to its root so the same hook inputs work in the exported comparison tree.
-	for index, path := range resolved {
-		relative[index] = path
-		// Keep paths outside the chosen project absolute so discovery can explain the original request.
-		if filepath.IsAbs(path) && isSameOrDescendant(path, root) {
-			// A relative path inside the project selects the same file in the current tree and the exported base.
-			if inside, err := filepath.Rel(root, path); err == nil {
-				relative[index] = inside
-			}
+//
+// skipped lists live exclusions. An ignored symlink and its target must stay out of the comparison.
+// It returns the surviving paths and their link names by output index. Two inputs can resolve to the same path.
+// Paths outside root stay absolute so discovery can report the original input.
+func pathsRelativeToProject(root string, paths []string, skipped []analysis.SkippedPath) ([]string, map[int]string) {
+	excluded := make(map[string]bool)
+	// Carry the scan’s explicit config exclusions into the Git comparison.
+	for _, entry := range skipped {
+		// Git and default ignores follow their own rules during discovery.
+		if entry.Source == source.OriginConfig {
+			excluded[entry.Path] = true
 		}
 	}
-	return relative
+	var relative []string
+	aliases := make(map[int]string)
+	// Translate each requested path for use in the exported revision.
+	for _, path := range paths {
+		// An ignored alias must stay excluded even when the file it points to would be eligible.
+		typed := checkIgnoreRel(root, path)
+		if excluded[typed] {
+			continue
+		}
+		path = source.ResolveTarget(root, path)
+		// A file inside the project has a matching name in the exported tree. External paths keep their absolute name.
+		if filepath.IsAbs(path) && isSameOrDescendant(path, root) {
+			// Use the relative name when both trees can address the same file.
+			if inside, err := filepath.Rel(root, path); err == nil {
+				path = inside
+			}
+		}
+		// An allowed alias can also point at a file the project explicitly excludes.
+		physical := filepath.ToSlash(filepath.Clean(path))
+		if excluded[physical] {
+			continue
+		}
+		if typed != physical && filepath.IsLocal(typed) {
+			aliases[len(relative)] = typed
+		}
+		relative = append(relative, path)
+	}
+	return relative, aliases
 }
 
 // hookFindingBaselineFromFile loads baselinePath for the agent hook and resolves a relative path against projectRoot.

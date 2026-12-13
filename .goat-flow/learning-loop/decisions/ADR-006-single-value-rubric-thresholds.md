@@ -11,7 +11,7 @@ The first implementation of `docs.comment-rubric` (a stricter, default-disabled 
 
 The human correction was explicit: rubric configuration should not be a warning/error range, and it should not expose multiple rubric values. A rubric should have one value and one severity.
 
-The reference implementation in `/home/devgoat/projects/gruff-workspace/gruff-php` supports this public shape through `threshold: <number>` plus `severity: <level>`, represented internally by `SeverityThreshold`. It still has older named-threshold internals for some metric rules, but the relevant public override pattern is the singular threshold/severity pair.
+The reference implementation in gruff-php supports this public shape through `threshold: <number>` plus `severity: <level>`, represented internally by `SeverityThreshold`. It still has older named-threshold internals for some metric rules, but the relevant public override pattern is the singular threshold/severity pair.
 
 The immediate correction in `gruff-go` removed the extra package-comment word threshold from `docs.comment-rubric`. The rule now exposes exactly one threshold key in the catalogue, `minPackageCommentLines`, and project config uses:
 

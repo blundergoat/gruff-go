@@ -193,6 +193,7 @@ func isLocalFailureHelperCall(call *ast.CallExpr, receivers map[string]bool, fai
 //
 // It walks body, skipping nested function literals, and adds each non-blank name assigned or declared from a receiver allocation to receivers.
 // testingPackages holds the names the standard testing package is imported under; a nil body leaves receivers unchanged.
+// Returns no value.
 func collectTestingReceiverVariables(body *ast.BlockStmt, testingPackages map[string]bool, receivers map[string]bool) {
 	if body == nil {
 		return
@@ -371,6 +372,7 @@ func testingReceiverNames(fn *ast.FuncDecl, testingPackages map[string]bool) map
 
 // collectTestingFieldNames adds every non-blank field name whose declared type is *testing.T, *testing.B or *testing.F into receivers.
 // fields is the list to scan, such as a parameter list; testingPackages holds the names the standard testing package is imported under.
+// Returns no value.
 func collectTestingFieldNames(fields []*ast.Field, testingPackages map[string]bool, receivers map[string]bool) {
 	for _, field := range fields {
 		if !isTestingTBFType(field.Type, testingPackages) {

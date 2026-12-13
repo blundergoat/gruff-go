@@ -138,22 +138,6 @@
             "remediation": "Delete the variable if nothing reads it. If it is used only through indirect registration, reflection, or a file behind a build tag, keep it and accept this finding in the baseline."
           },
           {
-            "id": "dependency.go-mod-local-replace",
-            "title": "Local go.mod replace directive",
-            "description": "Flags go.mod replace directives that redirect a dependency to a local filesystem path (./…, ../…, or an absolute path). Local replacements do not reproduce for other clones or CI and usually indicate in-progress local development that should not ship.",
-            "pillar": "security",
-            "severity": "advisory",
-            "confidence": "high",
-            "capability": "parser",
-            "defaultEnabled": false,
-            "tags": [
-              "dependency",
-              "security",
-              "supply-chain"
-            ],
-            "remediation": "Remove the local replace before shipping and depend on a published module version, or vendor the dependency explicitly."
-          },
-          {
             "id": "dependency.go-mod-remote-replace",
             "title": "Remote go.mod replace directive",
             "description": "Flags go.mod replace directives that redirect a dependency to a different remote module path or version. Remote replacements silently swap a dependency's source and should be reviewed as a supply-chain decision.",
@@ -224,7 +208,7 @@
           {
             "id": "docs.exported-symbol-comment",
             "title": "Exported symbol comment",
-            "description": "Flags exported top-level Go declarations (functions, methods on exported types, types, vars, consts) that have no doc comment.",
+            "description": "Flags undocumented exported declarations and methods of exported interfaces. A function or method comment must say more than its name, and generator markers alone do not document types or callables.",
             "pillar": "documentation",
             "severity": "advisory",
             "confidence": "high",
@@ -238,7 +222,7 @@
           {
             "id": "docs.missing-param-doc",
             "title": "Missing parameter doc",
-            "description": "Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not name each parameter; context, HTTP request and response, and testing handles are skipped.",
+            "description": "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit a parameter. Context, HTTP and testing handles are skipped.",
             "pillar": "documentation",
             "severity": "advisory",
             "confidence": "medium",
@@ -249,13 +233,13 @@
           {
             "id": "docs.missing-return-doc",
             "title": "Missing return doc",
-            "description": "Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not explain the returned values or, when an error is returned, when that happens; callables that return nothing are skipped.",
+            "description": "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit the returned value, no-value return, or error case.",
             "pillar": "documentation",
             "severity": "advisory",
             "confidence": "medium",
             "capability": "parser",
             "defaultEnabled": true,
-            "remediation": "Say in the doc comment what the callable returns and, when it returns an error, when that happens; plain prose is enough and no tag format is required."
+            "remediation": "Say what the callable returns, including when it returns no value. If it can return an error, say when."
           },
           {
             "id": "docs.package-comment",
@@ -284,6 +268,17 @@
             "remediation": "Add a short reason after the suppression, such as `-- false positive because ...` or `// tracked in ISSUE-123`."
           },
           {
+            "id": "docs.unexported-function-comment",
+            "title": "Unexported function comment",
+            "description": "Flags unexported Go functions and methods, including methods on unexported types, whose comments are missing, contain only generator markers, or just repeat the callable name.",
+            "pillar": "documentation",
+            "severity": "advisory",
+            "confidence": "high",
+            "capability": "parser",
+            "defaultEnabled": true,
+            "remediation": "Add a doc comment naming the function and explaining its purpose, inputs and return."
+          },
+          {
             "id": "maintainability.context-todo-production",
             "title": "Context TODO in production",
             "description": "Flags context.TODO calls in production files where cancellation ownership should be explicit.",
@@ -296,20 +291,6 @@
               "context"
             ],
             "remediation": "Accept a caller-provided context or use a documented bootstrap context where cancellation is intentionally unavailable."
-          },
-          {
-            "id": "maintainability.defer-in-loop",
-            "title": "Defer in loop",
-            "description": "Flags defer statements directly inside loops, where cleanup is delayed until the enclosing function returns.",
-            "pillar": "maintainability",
-            "severity": "advisory",
-            "confidence": "high",
-            "capability": "parser",
-            "defaultEnabled": true,
-            "tags": [
-              "lifecycle"
-            ],
-            "remediation": "Move the loop body into a helper function or close the resource explicitly before the next iteration."
           },
           {
             "id": "maintainability.ignored-error",
@@ -569,7 +550,7 @@
           {
             "id": "security.archive-path-traversal",
             "title": "Archive path traversal",
-            "description": "Flags archive extraction paths built from entry names without an obvious containment check.",
+            "description": "Flags extraction paths joined from a tar header or zip entry name without a containment check that rejects absolute and parent-escaping entries, made beside the join or inside a same-package helper.",
             "pillar": "security",
             "severity": "advisory",
             "confidence": "medium",
@@ -600,7 +581,7 @@
           {
             "id": "security.github-actions-pull-request-target",
             "title": "Risky pull_request_target workflow",
-            "description": "Flags workflows triggered by pull_request_target that also check out or run code. pull_request_target runs with repository secrets in the context of a fork's pull request, so executing PR-controlled code can leak secrets. Candidate wording.",
+            "description": "Flags pull_request_target workflows with a job that checks out the pull request's head or merge ref and then runs a command or local action. pull_request_target runs with repository secrets and a write token, so executing PR-controlled code can leak them. Jobs and steps whose if condition excludes pull_request_target are skipped. Candidate wording.",
             "pillar": "security",
             "severity": "advisory",
             "confidence": "medium",
@@ -692,19 +673,20 @@
             "remediation": "Configure ReadHeaderTimeout, ReadTimeout, or WriteTimeout on http.Server and call ListenAndServe on that server value."
           },
           {
-            "id": "security.insecure-random-secret",
-            "title": "Insecure random secret",
-            "description": "Flags math/rand use when the result is assigned to or returned from token, nonce, session, password, key, or other secret-looking contexts.",
+            "id": "security.jwt-verify-bypass",
+            "title": "JWT used without signature verification",
+            "description": "Flags JWT parsing that disables signature verification, and claims decoded without verification that the same function uses beyond logging or returning them directly.",
             "pillar": "security",
             "severity": "advisory",
             "confidence": "medium",
             "capability": "parser",
-            "defaultEnabled": false,
+            "defaultEnabled": true,
             "tags": [
-              "random",
+              "auth",
+              "jwt",
               "security"
             ],
-            "remediation": "Use crypto/rand for security-sensitive random values and keep math/rand for sampling, tests, and simulations."
+            "remediation": "Verify the token's signature with the library's verifying parser and an expected key and algorithm before using any claim; keep unverified decoding for logging only."
           },
           {
             "id": "security.open-redirect-candidate",
@@ -714,7 +696,7 @@
             "severity": "advisory",
             "confidence": "medium",
             "capability": "parser",
-            "defaultEnabled": false,
+            "defaultEnabled": true,
             "tags": [
               "http",
               "redirect",
@@ -725,7 +707,7 @@
           {
             "id": "security.path-traversal-file-access",
             "title": "Path traversal in file access",
-            "description": "Flags request-derived values passed to filesystem or file-serving sinks without nearby filepath.Rel, IsLocal, basename, or containment evidence (possible path traversal). Uses bounded same-function evidence and candidate wording.",
+            "description": "Flags request-derived values passed to filesystem or file-serving sinks unless filepath.Base, IsLocal, Localize or Rel is applied to the value beside the sink or inside a same-package helper (possible path traversal). A helper's name alone is not evidence. Candidate wording.",
             "pillar": "security",
             "severity": "advisory",
             "confidence": "medium",
@@ -754,6 +736,22 @@
             "remediation": "Use the least permissive mode needed, such as 0600 for private files, 0644 for public files, or 0755 for directories."
           },
           {
+            "id": "security.plaintext-transport-literal",
+            "title": "Plaintext HTTP endpoint",
+            "description": "Flags an http:// URL literal naming a remote host that is passed to a net/http client call such as http.Get, a client's Post or http.NewRequest. Loopback, link-local and cloud metadata hosts stay quiet.",
+            "pillar": "security",
+            "severity": "advisory",
+            "confidence": "medium",
+            "capability": "parser",
+            "defaultEnabled": true,
+            "tags": [
+              "http",
+              "security",
+              "transport"
+            ],
+            "remediation": "Use https:// for remote endpoints; keep http:// for loopback and metadata addresses, or for a network path you have confirmed is private and trusted."
+          },
+          {
             "id": "security.request-body-without-limit",
             "title": "Request body read without limit",
             "description": "Flags io.ReadAll-style reads of http.Request.Body in production handlers without nearby MaxBytesReader or LimitReader evidence.",
@@ -761,7 +759,7 @@
             "severity": "advisory",
             "confidence": "medium",
             "capability": "parser",
-            "defaultEnabled": false,
+            "defaultEnabled": true,
             "tags": [
               "http",
               "security"
@@ -816,6 +814,22 @@
               "xss"
             ],
             "remediation": "Render HTML with html/template so output is auto-escaped, or escape request-derived values with html.EscapeString before writing them to the response."
+          },
+          {
+            "id": "security.timing-safe-comparison",
+            "title": "Digest compared without constant time",
+            "description": "Flags ==, != and bytes.Equal comparisons of a computed HMAC, or of a computed hash beside a secret-looking name, against a value that is not a constant.",
+            "pillar": "security",
+            "severity": "advisory",
+            "confidence": "medium",
+            "capability": "parser",
+            "defaultEnabled": true,
+            "tags": [
+              "crypto",
+              "security",
+              "timing"
+            ],
+            "remediation": "Compare MACs, signatures and token digests with hmac.Equal or subtle.ConstantTimeCompare so the time taken does not reveal how many bytes matched."
           },
           {
             "id": "security.tls-insecure-config",
@@ -1443,6 +1457,6 @@
   "suppressions": [],
   "tool": {
     "name": "gruff-go",
-    "version": "0.6.0"
+    "version": "0.7.0"
   }
 }

@@ -7,6 +7,7 @@
 package parser
 
 import (
+	"bytes"
 	"fmt"
 	"go/ast"
 	stdparser "go/parser"
@@ -20,6 +21,7 @@ import (
 
 // ScanGoTokens calls visit for each lexical token in text, passing its byte offset.
 // The scanner includes Go comments and works without building an AST.
+// Returns no value.
 func ScanGoTokens(text string, visit func(token.Token, int, string)) {
 	sourceFile := token.NewFileSet().AddFile("", -1, len(text))
 	var lexer scanner.Scanner
@@ -37,7 +39,7 @@ func ScanGoTokens(text string, visit func(token.Token, int, string)) {
 
 // ParseGoImports parses text only as far as its import declarations, keeping their comments.
 //
-// A Go file held as raw text by the deep-scan budget has no AST, yet a rule may still need what precedes its first declaration, such as a cgo preamble.
+// An oversized Go file has no AST under the deep-scan budget, but a rule may still need its header, such as a cgo preamble.
 // Parsing stops after the imports, so the cost follows the file header rather than the file body.
 //
 // It returns the partial file with the FileSet its positions resolve against; syntax errors are ignored and whatever parsed before them is kept.
@@ -149,6 +151,17 @@ func ParseWithBudget(files []source.File, budget DeepScanBudget) ([]Unit, []Diag
 		}
 		if file.Type != source.FileTypeGo {
 			units = append(units, unit)
+			continue
+		}
+		// The Go toolchain rejects a NUL byte, so the file becomes a fatal diagnostic at that byte before the budget can keep it as raw text.
+		if offset := bytes.IndexByte(data, 0); offset >= 0 {
+			prefix := data[:offset]
+			diagnostics = append(diagnostics, Diagnostic{
+				File:    file.Path,
+				Line:    bytes.Count(prefix, []byte{'\n'}) + 1,
+				Column:  offset - bytes.LastIndexByte(prefix, '\n'),
+				Message: "Go source contains a NUL byte.",
+			})
 			continue
 		}
 		// An oversized Go file, such as a large generated file, skips AST rules; its NonFatal diagnostic does not invalidate the run.

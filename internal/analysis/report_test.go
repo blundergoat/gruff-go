@@ -14,6 +14,7 @@ import (
 // TestResolveExitCode pins the exit codes a user or CI job sees for diagnostics and the --fail-on severity threshold.
 //
 // A failure here means a scan would pass or fail CI with a different exit code than before.
+// Returns no value.
 func TestResolveExitCode(t *testing.T) {
 	if got := ResolveExitCode([]Diagnostic{{Message: "bad"}}, nil, finding.FailThresholdWarning); got != 2 {
 		t.Fatalf("diagnostic exit = %d, want 2", got)
@@ -34,6 +35,7 @@ func TestResolveExitCode(t *testing.T) {
 }
 
 // TestNewReportAppliesBothFindingGates catches a report that uses the severity-only resolver.
+// Returns no value.
 func TestNewReportAppliesBothFindingGates(t *testing.T) {
 	item := finding.Finding{Severity: finding.SeverityWarning, Confidence: finding.ConfidenceLow, BaselineStatus: "notEligible"}
 	input := ReportInput{Findings: []finding.Finding{item}, FailOn: finding.FailThresholdWarning, MinConfidence: finding.ConfidenceHigh}
@@ -50,6 +52,7 @@ func TestNewReportAppliesBothFindingGates(t *testing.T) {
 
 // TestNewReportScoresCleanRegisteredPillars verifies the CLI headline includes clean catalogue areas, while Pillars stays limited to areas with
 // findings.
+// Returns no value.
 func TestNewReportScoresCleanRegisteredPillars(t *testing.T) {
 	report := NewReport(ReportInput{
 		Findings: []finding.Finding{

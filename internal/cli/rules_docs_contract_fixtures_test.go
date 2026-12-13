@@ -19,6 +19,7 @@ import (
 //
 // Missing required metadata and duplicate or malformed markers fail with the expected error; reordered bullets and two thresholds must parse.
 // Rewriting the free prose must leave the parsed contract identical; a difference means the parser is reading prose as metadata.
+// Returns no value.
 func TestRulesDocsStructuredParserFixtures(t *testing.T) {
 	base := rulesDocsFixture()
 	tests := []struct {
@@ -69,6 +70,7 @@ func TestRulesDocsStructuredParserFixtures(t *testing.T) {
 //
 // Before the subtests, the repository lookup, file read, parse or comparison can fail; a comparison error names the first mismatch.
 // A subtest failure reports a fixture parse error, or a comparison that did not return its field's expected error text.
+// Returns no value.
 func TestRulesDocsStructuredMetadataMatchesRegistry(t *testing.T) {
 	root := repoRootForTest(t)
 	data, err := os.ReadFile(filepath.Join(root, "docs", "rules.md"))
@@ -136,6 +138,7 @@ func rulesDocsMismatchCases() []rulesDocsMismatchCase {
 //
 // The parsed contract is changed in place, in its summary header or its test.sample catalog row or section.
 // The name argument is a case name from rulesDocsMismatchCases and selects the single field to change.
+// Returns no value.
 func applyRulesDocsMismatch(parsed *rulesDocsContract, name string) {
 	catalog := parsed.Catalog["test.sample"]
 	section := parsed.Sections["test.sample"]

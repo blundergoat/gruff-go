@@ -11,6 +11,7 @@ import (
 
 // TestParseYAMLRejectsDuplicateKeysByMappingScope covers root, nested and deeply nested mappings with original 1-based source line evidence.
 // Line numbers count blank and comment lines, so the reported line matches what the user sees in an editor.
+// Returns no value.
 func TestParseYAMLRejectsDuplicateKeysByMappingScope(t *testing.T) {
 	tests := []struct {
 		name string
@@ -48,6 +49,7 @@ func TestParseYAMLRejectsDuplicateKeysByMappingScope(t *testing.T) {
 }
 
 // TestParseYAMLAllowsSameKeyInSeparateScopes proves duplicate identity is local to one mapping invocation rather than global across the document.
+// Returns no value.
 func TestParseYAMLAllowsSameKeyInSeparateScopes(t *testing.T) {
 	_, err := Parse([]byte("schemaVersion: gruff-go.config.v0.1\nrules:\n  size.file-length:\n    enabled: true\n  size.function-length:\n    enabled: false\n"), defaultDefinitions())
 	if err != nil {
@@ -58,6 +60,7 @@ func TestParseYAMLAllowsSameKeyInSeparateScopes(t *testing.T) {
 // TestParseYAMLDuplicateErrorDoesNotEchoValueOrLine checks a duplicate-key error names the key and lines but not the value or raw line.
 //
 // The secret-shaped value is built at runtime so the fixture cannot self-flag when gruff-go scans its own repository.
+// Returns no value.
 func TestParseYAMLDuplicateErrorDoesNotEchoValueOrLine(t *testing.T) {
 	hiddenValue := yamlSensitiveFixtureValue()
 	duplicateLine := "    enabled: " + hiddenValue
@@ -90,6 +93,7 @@ func TestParseYAMLDuplicateErrorDoesNotEchoValueOrLine(t *testing.T) {
 
 // TestParseYAMLStructuralErrorsDoNotEchoSource checks that structural parse errors report a line number without leaking config values.
 // Each case must report its line number without the secret-shaped value or the raw source line.
+// Returns no value.
 func TestParseYAMLStructuralErrorsDoNotEchoSource(t *testing.T) {
 	hiddenValue := yamlSensitiveFixtureValue()
 	tests := []struct {

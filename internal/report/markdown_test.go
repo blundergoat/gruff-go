@@ -15,6 +15,7 @@ import (
 // TestWriteMarkdownRendersCoreSections checks the markdown renderer emits its core sections when findings exist.
 //
 // It expects the title, composite and schema lines, severity counts, and the Pillars and Top rules tables for the five fixture findings.
+// Returns no value.
 func TestWriteMarkdownRendersCoreSections(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -46,6 +47,7 @@ func TestWriteMarkdownRendersCoreSections(t *testing.T) {
 
 // TestWriteMarkdownPillarsTableShape checks the canonical pillar row names, a two-decimal score marker and the fixture's row order.
 // Every canonical pillar needs a row and 100.00 must appear; only the relative order of complexity, naming and size is asserted.
+// Returns no value.
 func TestWriteMarkdownPillarsTableShape(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -86,6 +88,7 @@ func TestWriteMarkdownPillarsTableShape(t *testing.T) {
 // TestWriteMarkdownCleanScan asserts a zero-finding scan still emits every canonical pillar row at grade A and score 100.00.
 //
 // It also expects all-zero severity totals and no Top rules section.
+// Returns no value.
 func TestWriteMarkdownCleanScan(t *testing.T) {
 	report := analysis.NewReport(analysis.ReportInput{
 		Root:        "/repo",
@@ -119,6 +122,7 @@ func TestWriteMarkdownCleanScan(t *testing.T) {
 }
 
 // TestWriteMarkdownEscapesPipeInCells checks that a pipe in a table cell, here a pillar name, is escaped as \| so it cannot split the row.
+// Returns no value.
 func TestWriteMarkdownEscapesPipeInCells(t *testing.T) {
 	row := PillarSummaryRow{Pillar: "a|b", Grade: "F", Score: 0, Findings: 1}
 	var out bytes.Buffer
@@ -134,6 +138,7 @@ func TestWriteMarkdownEscapesPipeInCells(t *testing.T) {
 // TestWriteMarkdownEmptyPillarsBlock checks the Pillars section still prints its header and a _(none)_ placeholder when given no rows.
 //
 // BuildPillarSummaryRows always returns ten rows in production, so this guards only the renderer's fallback.
+// Returns no value.
 func TestWriteMarkdownEmptyPillarsBlock(t *testing.T) {
 	var out bytes.Buffer
 	if err := writeMarkdownPillarsTable(&out, nil); err != nil {

@@ -1,34 +1,112 @@
 // Package rule defines gruff-go's rule registry and analysers.
 //
 // This file checks whether an archive extraction guards its entry or joined path with a checked containment call such as Rel, HasPrefix, or IsLocal.
-// Matching is parser-only by call name and identifier spelling, so a custom helper named safe* whose result is checked still counts as evidence.
+// Matching is parser-only by call name and identifier spelling; a helper's name proves nothing, but a same-package helper's inspected body can.
 package rule
 
 import (
 	"go/ast"
 	"go/token"
+	"strconv"
 	"strings"
+
+	"github.com/blundergoat/gruff-go/internal/parser"
 )
 
-// archiveJoinHasContainmentEvidence reports whether a containment check in body protects joinCall, entryExpr, or archiveNameVars.
+// archiveScan holds what one scanned file's archive check needs: its import names and its cached same-package helper verdicts.
 //
-// It walks body, skipping nested function literals, for calls isArchiveContainmentCall accepts, such as Rel, IsLocal or a safe-named helper.
-//   - The call's result must be used; a stored result must be read by an if, switch or return.
-//   - A bare filepath.Clean is not containment.
-//   - Path aliases follow only path-producing expressions, so an unrelated err never stands in for the target.
-func archiveJoinHasContainmentEvidence(body *ast.BlockStmt, joinCall *ast.CallExpr, entryExpr ast.Expr, archiveNameVars map[string]ast.Expr) bool {
+// pathPackages, tarNames and zipNames are the file's import names for path or path/filepath, archive/tar and archive/zip.
+// tarReaderFields names the struct fields the file declares as *tar.Reader, and tarReaderFuncs its receiver-less functions whose first result is one.
+// targetHelpers and entryHelpers cache which parameters each helper checks as a joined target or entry name.
+type archiveScan struct {
+	unit            parser.Unit
+	ctx             Context
+	pathPackages    map[string]bool
+	tarNames        map[string]bool
+	zipNames        map[string]bool
+	tarReaderFields map[string]bool
+	tarReaderFuncs  map[string]bool
+	targetHelpers   map[string][]int
+	entryHelpers    map[string][]int
+}
+
+// newArchiveScan prepares the archive checks for unit, reading same-package helpers from unit and ctx.ProjectUnits.
+// It returns a scan with the file's import names, its tar reader fields and functions, and empty helper caches.
+func newArchiveScan(unit parser.Unit, ctx Context) *archiveScan {
+	pathPackages := packageImportNames(unit.AST, "path/filepath", "filepath")
+	for name := range packageImportNames(unit.AST, "path", "path") {
+		pathPackages[name] = true
+	}
+	scan := &archiveScan{
+		unit:            unit,
+		ctx:             ctx,
+		pathPackages:    pathPackages,
+		tarNames:        packageImportNames(unit.AST, "archive/tar", "tar"),
+		zipNames:        packageImportNames(unit.AST, "archive/zip", "zip"),
+		tarReaderFields: map[string]bool{},
+		tarReaderFuncs:  map[string]bool{},
+		targetHelpers:   map[string][]int{},
+		entryHelpers:    map[string][]int{},
+	}
+	scan.recordFileTarReaders()
+	return scan
+}
+
+// recordFileTarReaders fills tarReaderFields with the struct fields the file declares as *tar.Reader,
+// and tarReaderFuncs with its receiver-less functions whose first result is *tar.Reader. It returns no value.
+func (s *archiveScan) recordFileTarReaders() {
+	ast.Inspect(s.unit.AST, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.StructType:
+			for _, field := range typed.Fields.List {
+				if s.isArchiveType(field.Type, s.tarNames, "Reader") {
+					for _, name := range field.Names {
+						recordIdent(name, s.tarReaderFields)
+					}
+				}
+			}
+		case *ast.FuncDecl:
+			results := typed.Type.Results
+			if typed.Recv == nil && results != nil && len(results.List) > 0 && s.isArchiveType(results.List[0].Type, s.tarNames, "Reader") {
+				s.tarReaderFuncs[typed.Name.Name] = true
+			}
+		}
+		return true
+	})
+}
+
+// joinIsContained reports whether a containment check in any of scopes protects joinCall or its entry name.
+// scopes lists the join's own body first and then each enclosing body, so a guard written outside a callback still counts.
+// entryExpr is the entry name the join reads, and archiveNameVars maps entry-name locals to the Name selectors they copy.
+func (s *archiveScan) joinIsContained(scopes []*ast.BlockStmt, joinCall *ast.CallExpr, entryExpr ast.Expr, archiveNameVars map[string]ast.Expr) bool {
+	separatorBases := map[string]bool{}
+	for _, scope := range scopes {
+		collectSeparatorBases(scope, separatorBases)
+	}
+	for _, scope := range scopes {
+		if s.archiveJoinHasContainmentEvidence(scope, joinCall, entryExpr, archiveNameVars, separatorBases) {
+			return true
+		}
+	}
+	return false
+}
+
+// archiveJoinHasContainmentEvidence reports whether body uses a check on joinCall, entryExpr, or an alias in archiveNameVars.
+// It skips nested closures. A saved result counts when an if, switch or return reads it.
+// separatorBases supplies the separator-ended bases that qualify for a prefix check.
+func (s *archiveScan) archiveJoinHasContainmentEvidence(body *ast.BlockStmt, joinCall *ast.CallExpr, entryExpr ast.Expr, archiveNameVars map[string]ast.Expr, separatorBases map[string]bool) bool {
 	assignedNames := archiveJoinAssignedNames(body, joinCall)
-	entryNames := archiveEntryIdentSet(archiveNameVars)
 	entryText := formatExpr(entryExpr)
+	entryNames := archiveEntryAliases(archiveNameVars, entryText)
 	found := false
 	walkArchiveContainment(body, func(call *ast.CallExpr, boundIdents []*ast.Ident, isDiscarded bool) bool {
 		// A discarded call, such as a bare filepath.Rel(dest, target) whose answer nobody reads, cannot protect the extraction.
-		if found || isDiscarded || !isArchiveContainmentCall(call) {
+		if found || isDiscarded {
 			return !found
 		}
-		matchesTarget := nodeContainsTarget(call, joinCall) || nodeUsesAnyIdent(call, assignedNames)
-		matchesEntry := isEntryGuardCall(call) && archiveCallInspectsEntry(call, entryText, entryNames)
-		// A check on some other value, such as an error message, says nothing about where this entry is written.
+		matchesTarget := archiveCheckReadsTarget(s.checkedTargets(call, separatorBases), joinCall, assignedNames)
+		matchesEntry := archiveArgumentsInspectEntry(s.checkedEntries(call), entryText, entryNames)
+		// A helper can check a different entry or the base directory while leaving this target unchecked.
 		if !matchesTarget && !matchesEntry {
 			return true
 		}
@@ -43,6 +121,7 @@ func archiveJoinHasContainmentEvidence(body *ast.BlockStmt, joinCall *ast.CallEx
 }
 
 // walkArchiveContainment visits call expressions in body (skipping nested FuncLits) while noting bare discarded calls and LHS bindings.
+// Returns no value.
 func walkArchiveContainment(body *ast.BlockStmt, visit func(call *ast.CallExpr, boundIdents []*ast.Ident, isDiscarded bool) bool) {
 	var walk func(node ast.Node, bound []*ast.Ident, discarded bool) bool
 	walk = func(node ast.Node, bound []*ast.Ident, discarded bool) bool {
@@ -213,18 +292,38 @@ func anyIdentCheckedInControlFlow(body *ast.BlockStmt, idents []*ast.Ident) bool
 	return checked
 }
 
-// archiveEntryIdentSet extracts the local variable names recorded in archiveNameVars.
-func archiveEntryIdentSet(archiveNameVars map[string]ast.Expr) map[string]bool {
-	out := make(map[string]bool, len(archiveNameVars))
-	for name := range archiveNameVars {
-		out[name] = true
+// archiveEntryAliases returns the locals in archiveNames whose entry expression matches entryText.
+func archiveEntryAliases(archiveNames map[string]ast.Expr, entryText string) map[string]bool {
+	aliases := map[string]bool{}
+	for name, entry := range archiveNames {
+		if formatExpr(entry) == entryText {
+			aliases[name] = true
+		}
 	}
-	return out
+	return aliases
 }
 
-// isEntryGuardCall reports whether call can validate an archive entry name directly before or instead of joining it.
+// checkedEntries returns the arguments of call that a direct check or same-package helper validates as entry names.
+func (s *archiveScan) checkedEntries(call *ast.CallExpr) []ast.Expr {
+	if subject := archiveEntrySubject(call); subject != nil {
+		return []ast.Expr{subject}
+	}
+	return checkedHelperArguments(s.unit, s.ctx, call, s.entryHelpers, func(helper samePackageFunc) []int {
+		return checkedParamIndexes(helper.decl, archiveEntrySubject)
+	})
+}
+
+// archiveEntrySubject returns the entry operand of call when it is a recognised check, or nil.
+func archiveEntrySubject(call *ast.CallExpr) ast.Expr {
+	if !isEntryGuardAPI(call) {
+		return nil
+	}
+	return containmentOperand(call)
+}
+
+// isEntryGuardAPI reports whether call is IsLocal, Localize, OpenInRoot, OpenRoot, or a Contains test for "..".
 // The strings and bytes Contains functions count only when they look for "..", so a filter such as strings.Contains(f.Name, "__MACOSX") is no guard.
-func isEntryGuardCall(call *ast.CallExpr) bool {
+func isEntryGuardAPI(call *ast.CallExpr) bool {
 	switch callName(call) {
 	case "IsLocal", "Localize", "OpenInRoot", "OpenRoot":
 		return true
@@ -232,8 +331,114 @@ func isEntryGuardCall(call *ast.CallExpr) bool {
 		// A plain substring test protects the user's extraction folder only when it rejects parent-directory segments.
 		return callHasDotDotLiteral(call)
 	}
-	lower := strings.ToLower(callName(call))
-	return strings.Contains(lower, "safe") || strings.Contains(lower, "sanit") || strings.Contains(lower, "within") || strings.Contains(lower, "contain")
+	return false
+}
+
+// checkedTargets returns the arguments of call validated as extraction targets by a direct check or same-package helper.
+// separatorBases identifies local bases known to end in a path separator for a prefix check.
+func (s *archiveScan) checkedTargets(call *ast.CallExpr, separatorBases map[string]bool) []ast.Expr {
+	if isTargetCheckAPI(call, separatorBases) {
+		if subject := containmentOperand(call); subject != nil {
+			return []ast.Expr{subject}
+		}
+	}
+	return checkedHelperArguments(s.unit, s.ctx, call, s.targetHelpers, func(helper samePackageFunc) []int {
+		helperBases := map[string]bool{}
+		collectSeparatorBases(helper.decl.Body, helperBases)
+		return checkedParamIndexes(helper.decl, func(inner *ast.CallExpr) ast.Expr {
+			if !isTargetCheckAPI(inner, helperBases) {
+				return nil
+			}
+			return containmentOperand(inner)
+		})
+	})
+}
+
+// isTargetCheckAPI reports whether call is Rel, IsLocal, Localize, OpenInRoot, OpenRoot, or HasPrefix against a separator-ended base.
+//
+// A bare filepath.Clean or path.Clean is not containment, since cleaning does not enforce a root.
+// HasPrefix(target, dest) without a trailing separator is not either, because a sibling such as /dest-evil passes it.
+func isTargetCheckAPI(call *ast.CallExpr, separatorBases map[string]bool) bool {
+	switch callName(call) {
+	case "Rel", "IsLocal", "Localize", "OpenInRoot", "OpenRoot":
+		return true
+	case "HasPrefix":
+		return len(call.Args) == 2 && isSeparatorEndedBase(call.Args[1], separatorBases)
+	}
+	return false
+}
+
+// archiveCheckReadsTarget reports whether any of subjects contains joinCall or refers to a path alias in assignedNames.
+func archiveCheckReadsTarget(subjects []ast.Expr, joinCall *ast.CallExpr, assignedNames map[string]bool) bool {
+	for _, subject := range subjects {
+		if nodeContainsTarget(subject, joinCall) || nodeUsesAnyIdent(subject, assignedNames) {
+			return true
+		}
+	}
+	return false
+}
+
+// collectSeparatorBases adds to bases each local in body assigned a separator-ended path,
+// as in check := filepath.Clean(dest) + string(os.PathSeparator).
+// An append such as check += "/" counts too; nested function literals are skipped. It returns no value.
+func collectSeparatorBases(body *ast.BlockStmt, bases map[string]bool) {
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch stmt := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.AssignStmt:
+			for i, lhs := range stmt.Lhs {
+				if i >= len(stmt.Rhs) {
+					break
+				}
+				if isSeparatorEndedBase(stmt.Rhs[i], bases) || (stmt.Tok == token.ADD_ASSIGN && isPathSeparatorExpr(stmt.Rhs[i])) {
+					recordIdent(lhs, bases)
+				}
+			}
+		case *ast.ValueSpec:
+			for i, name := range stmt.Names {
+				if i < len(stmt.Values) && isSeparatorEndedBase(stmt.Values[i], bases) {
+					recordIdent(name, bases)
+				}
+			}
+		}
+		return true
+	})
+}
+
+// isSeparatorEndedBase reports whether expr is a base path that ends in a path separator.
+// That is a local in bases, a string literal ending in / or a backslash, or a concatenation whose last part is a separator.
+func isSeparatorEndedBase(expr ast.Expr, bases map[string]bool) bool {
+	switch node := expr.(type) {
+	case *ast.ParenExpr:
+		return isSeparatorEndedBase(node.X, bases)
+	case *ast.Ident:
+		return bases[node.Name]
+	case *ast.BasicLit:
+		return isPathSeparatorExpr(node)
+	case *ast.BinaryExpr:
+		return node.Op == token.ADD && isPathSeparatorExpr(node.Y)
+	}
+	return false
+}
+
+// isPathSeparatorExpr reports whether expr is a string ending in a path separator, as in "/" or string(os.PathSeparator).
+func isPathSeparatorExpr(expr ast.Expr) bool {
+	switch node := expr.(type) {
+	case *ast.ParenExpr:
+		return isPathSeparatorExpr(node.X)
+	case *ast.BasicLit:
+		value, err := strconv.Unquote(node.Value)
+		return node.Kind == token.STRING && err == nil && (strings.HasSuffix(value, "/") || strings.HasSuffix(value, `\`))
+	case *ast.CallExpr:
+		conversion, ok := node.Fun.(*ast.Ident)
+		if !ok || conversion.Name != "string" || len(node.Args) != 1 {
+			return false
+		}
+		separator, ok := node.Args[0].(*ast.SelectorExpr)
+		return ok && (separator.Sel.Name == "PathSeparator" || separator.Sel.Name == "Separator")
+	}
+	return false
 }
 
 // callHasDotDotLiteral reports whether any argument of call is a string literal containing "..", such as strings.Contains(f.Name, "..").
@@ -247,9 +452,9 @@ func callHasDotDotLiteral(call *ast.CallExpr) bool {
 	return false
 }
 
-// archiveCallInspectsEntry reports whether any argument of call references entryText or a local alias in entryNames.
-func archiveCallInspectsEntry(call *ast.CallExpr, entryText string, entryNames map[string]bool) bool {
-	for _, arg := range call.Args {
+// archiveArgumentsInspectEntry reports whether arguments refer to entryText or to an alias in entryNames.
+func archiveArgumentsInspectEntry(arguments []ast.Expr, entryText string, entryNames map[string]bool) bool {
+	for _, arg := range arguments {
 		// An argument that uses a local copy of the entry name, such as name := f.Name, inspects the entry.
 		if nodeUsesAnyIdent(arg, entryNames) {
 			return true
@@ -335,23 +540,6 @@ func isArchiveDerivedPathExpr(expr ast.Expr, names map[string]bool) bool {
 		}
 	}
 	return false
-}
-
-// isArchiveContainmentCall recognises parser-only evidence that call is checking archive extraction containment.
-//
-// Rel, HasPrefix, IsLocal, Localize, OpenInRoot, OpenRoot, or a helper named with safe, sanit, within, or contain return true.
-// Contains* calls count only when checking for ".."; bare filepath.Clean or path.Clean returns false since cleaning does not enforce containment.
-func isArchiveContainmentCall(call *ast.CallExpr) bool {
-	name := callName(call)
-	switch name {
-	case "Rel", "HasPrefix", "IsLocal", "Localize", "OpenInRoot", "OpenRoot":
-		return true
-	case "Contains", "ContainsAny", "ContainsRune", "ContainsFunc":
-		// A substring test on a joined target path counts only when it rejects parent-directory traversal ("..").
-		return callHasDotDotLiteral(call)
-	}
-	lower := strings.ToLower(name)
-	return strings.Contains(lower, "safe") || strings.Contains(lower, "sanit") || strings.Contains(lower, "within") || strings.Contains(lower, "contain")
 }
 
 // nodeContainsTarget reports whether root contains the exact AST node target, root itself included.

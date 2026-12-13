@@ -31,6 +31,7 @@ func sensitiveTextUnit(path, body string) parser.Unit {
 // assertNoRawLeak fails the test when any of findings has a preview in its metadata that contains raw, the unredacted fixture value.
 //
 // Each PII and PHI detector must emit only a redacted preview, so positive tests call this after a hit; a finding with no preview passes.
+// Returns no value.
 func assertNoRawLeak(t *testing.T, findings []finding.Finding, raw string) {
 	t.Helper()
 	for _, f := range findings {
@@ -45,6 +46,7 @@ func assertNoRawLeak(t *testing.T, findings []finding.Finding, raw string) {
 //
 // A key of the same shape and a value that merely contains the sample still report (FAMILY-CONTRACT.md section 5).
 // Every value is assembled from parts, so this file holds none of them whole.
+// Returns no value.
 func TestDocumentedSamplesAreNotReported(t *testing.T) {
 	example := "AKIA" + "IOSFODNN7" + "EXAMPLE"
 	live := "AKIA" + "Q7R2M8N4" + "P6T9V1X3"
@@ -73,6 +75,7 @@ func TestDocumentedSamplesAreNotReported(t *testing.T) {
 
 // TestPIIPatternFlagsRealValues checks that each email, punctuated phone, and Luhn-valid card fixture yields one finding.
 // Any non-empty string preview must omit the corresponding raw fixture value.
+// Returns no value.
 func TestPIIPatternFlagsRealValues(t *testing.T) {
 	cases := []struct {
 		name string
@@ -97,6 +100,7 @@ func TestPIIPatternFlagsRealValues(t *testing.T) {
 // TestPIIPatternSkipsPlaceholdersAndBareNumbers verifies the PII false-positive guards stay quiet.
 //
 // It covers example domains, generic local-parts, a phone-length digit run with no phone punctuation, and a Luhn-invalid card number.
+// Returns no value.
 func TestPIIPatternSkipsPlaceholdersAndBareNumbers(t *testing.T) {
 	cases := map[string]string{
 		"example domain": "e = \"you@example.com\"\n",
@@ -115,6 +119,7 @@ func TestPIIPatternSkipsPlaceholdersAndBareNumbers(t *testing.T) {
 
 // TestPHIPatternFlagsHealthIdentifiers checks that each SSN, Medicare MBI, and label-anchored MRN fixture yields one finding.
 // Any non-empty string preview must omit the corresponding raw fixture value.
+// Returns no value.
 func TestPHIPatternFlagsHealthIdentifiers(t *testing.T) {
 	cases := []struct {
 		name string
@@ -139,6 +144,7 @@ func TestPHIPatternFlagsHealthIdentifiers(t *testing.T) {
 // TestPHIPatternSkipsInvalidAndPlaceholderSSNs verifies the SSN false-positive guards stay quiet.
 //
 // It covers unissuable number spaces (000, 666 and 9xx areas, a 00 group, a 0000 serial) and the well-known placeholder 123-45-6789.
+// Returns no value.
 func TestPHIPatternSkipsInvalidAndPlaceholderSSNs(t *testing.T) {
 	for _, ssn := range []string{"000-12-3456", "666-12-3456", "900-12-3456", "536-00-4399", "536-90-0000", "123-45-6789"} {
 		t.Run(ssn, func(t *testing.T) {
@@ -152,6 +158,7 @@ func TestPHIPatternSkipsInvalidAndPlaceholderSSNs(t *testing.T) {
 // TestPHIOwnsSSNNotPII pins the PII/PHI precedence: a Social Security number is reported by the PHI rule only, never the PII rule.
 //
 // Separate direct calls yield zero PII findings and one PHI finding for the same SSN fixture.
+// Returns no value.
 func TestPHIOwnsSSNNotPII(t *testing.T) {
 	unit := sensitiveTextUnit("x.env", "s = \"536-90-4399\"\n")
 	if got := (PIIPatternRule{}).AnalyzeUnit(unit, Context{}); len(got) != 0 {
@@ -163,6 +170,7 @@ func TestPHIOwnsSSNNotPII(t *testing.T) {
 }
 
 // TestDocumentedCardDoesNotHideARealCard checks for exactly one payment-card finding on a line with a test card followed by another card.
+// Returns no value.
 func TestDocumentedCardDoesNotHideARealCard(t *testing.T) {
 	source := "cards = " + "4111" + " 1111 1111 " + "1111" + " / " + "4539 5787 " + "6362 1486\n"
 	findings := PIIPatternRule{}.AnalyzeUnit(sensitiveTextUnit("x.env", source), Context{})

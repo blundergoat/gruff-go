@@ -9,6 +9,7 @@ import (
 //
 // Flow mappings are valid YAML that four sibling ports read and this parser deliberately does not, so the error must say so.
 // It must locate the key or list item and its line, name the flow mapping shape and point at the indented block form instead.
+// Returns no value.
 func TestFlowMappingRefusalNamesTheShapeAndTheBlockForm(t *testing.T) {
 	for _, testCase := range []struct {
 		name string
@@ -42,6 +43,7 @@ func TestFlowMappingRefusalNamesTheShapeAndTheBlockForm(t *testing.T) {
 }
 
 // TestQuotedBraceValueRemainsAScalar checks that a quoted brace value is accepted and its text survives JSON encoding.
+// Returns no value.
 func TestQuotedBraceValueRemainsAScalar(t *testing.T) {
 	encoded, err := encodeYAMLAsJSON([]byte("schemaVersion: \"1\"\nreportTitle: \"{project}\"\n"))
 	if err != nil {

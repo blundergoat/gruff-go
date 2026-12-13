@@ -231,6 +231,7 @@ func duplicateTestLiteralPositions(body *ast.BlockStmt) (map[token.Pos]bool, map
 //
 // root is the key, index, slice bound or type declaration to walk, and a nil root changes nothing.
 // retained gains the position of every basic literal and every identifier with no resolved object under root.
+// Returns no value.
 func duplicateTestRetainLiterals(root ast.Node, retained map[token.Pos]bool) {
 	// An omitted slice bound arrives here as nil and has no literal to keep exact, so it adds no constraint to grouping.
 	if root == nil {

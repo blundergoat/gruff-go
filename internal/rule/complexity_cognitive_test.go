@@ -9,6 +9,7 @@ import "testing"
 // TestCognitiveComplexityRule verifies thresholding and metadata for nested decisions.
 //
 // With MaxComplexity at 5, the nested if, for, switch and if inside Complex must give exactly one finding, on Complex.
+// Returns no value.
 func TestCognitiveComplexityRule(t *testing.T) {
 	unit := parseOne(t, "complex.go", `// Package sample is a test package.
 package sample

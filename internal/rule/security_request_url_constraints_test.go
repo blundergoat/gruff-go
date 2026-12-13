@@ -7,6 +7,7 @@ package rule
 import "testing"
 
 // TestRequestControlledURLRequiresAffirmativeConstraint distinguishes syntax parsing and name collisions from actual destination-validation evidence.
+// Returns no value.
 func TestRequestControlledURLRequiresAffirmativeConstraint(t *testing.T) {
 	testCases := []struct {
 		journeyName      string
@@ -184,6 +185,7 @@ func TestRequestControlledURLRequiresAffirmativeConstraint(t *testing.T) {
 
 // TestOpenRedirectRequiresAffirmativeConstraint pins relative-path and destination allowlists while rejecting parsing alone or a bare slash prefix.
 // For a submitted target, a slash-stripping loop clears the finding only when a backslash fold assignment appears earlier in the source.
+// Returns no value.
 func TestOpenRedirectRequiresAffirmativeConstraint(t *testing.T) {
 	testCases := []struct {
 		journeyName      string
@@ -439,6 +441,7 @@ func ` + handlerName + `(w http.ResponseWriter, r *http.Request) {
 //
 // An unlabelled break binds to the innermost loop or switch, so a nested one keeps the proof and avoids a false advisory-gate finding.
 // A break bound to the trim loop itself, or a labelled break out of a nested loop, still keeps the finding.
+// Returns no value.
 func TestTrimLoopBranchAttribution(t *testing.T) {
 	testCases := []struct {
 		journeyName      string
@@ -528,6 +531,7 @@ outer:
 //
 // Caddy's file server writes the canonical form: strip repeated leading slashes in a loop, then append the query string.
 // Prepending text or replacing the target with another request value after the strip still keeps the finding.
+// Returns no value.
 func TestRedirectPrefixSurvivesAppend(t *testing.T) {
 	testCases := []struct {
 		journeyName      string

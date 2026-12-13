@@ -400,6 +400,7 @@ func rangeVariableNames(stmt *ast.RangeStmt) map[string]bool {
 
 // recordRangeShadow recognises tc := tc style copies before t.Run, which stop a range variable from raising a capture finding.
 // stmt is one statement of the range body, rangeVars holds the loop's variable names, and shadowed receives each one copied to itself with :=.
+// Returns no value.
 func recordRangeShadow(stmt ast.Stmt, rangeVars, shadowed map[string]bool) {
 	assign, ok := stmt.(*ast.AssignStmt)
 	if !ok || assign.Tok != token.DEFINE || len(assign.Lhs) != len(assign.Rhs) {
@@ -520,6 +521,7 @@ func usesLegacyRangeLoopVariables(unit parser.Unit, ctx Context) bool {
 //
 // unit supplies the file's absolute path, and ctx supplies the scan root, which falls back to the file's own directory when ctx.Root is empty.
 // It returns 0, 0 and false when unit has no absolute path or no readable go.mod sits within the root; otherwise parseGoDirective decides.
+// During an analysis call the registry runs, each directory's go.mod is read once and the result reused for every file under it.
 func nearestGoModVersion(unit parser.Unit, ctx Context) (int, int, bool) {
 	if unit.File.AbsPath == "" {
 		return 0, 0, false
@@ -537,10 +539,9 @@ func nearestGoModVersion(unit parser.Unit, ctx Context) (int, int, bool) {
 		return 0, 0, false
 	}
 	for dir := fileDir; pathWithinOrEqual(dir, rootAbs); dir = filepath.Dir(dir) {
-		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
 		// The nearest go.mod decides even when its go line is missing or malformed; a parent module's go.mod is never consulted.
-		if err == nil {
-			return parseGoDirective(data)
+		if module := ctx.goModIn(dir); module.found {
+			return module.major, module.minor, module.ok
 		}
 		// The search stops at the scan root, so a go.mod above that root never decides the finding.
 		if dir == rootAbs || filepath.Dir(dir) == dir {
@@ -548,6 +549,37 @@ func nearestGoModVersion(unit parser.Unit, ctx Context) (int, int, bool) {
 		}
 	}
 	return 0, 0, false
+}
+
+// goModFile is what one directory's go.mod says about the module's Go version.
+type goModFile struct {
+	// found is false when the directory has no readable go.mod; the other fields are then zero.
+	found bool
+	// major, minor and ok are the results of parseGoDirective for the file's content.
+	major int
+	minor int
+	ok    bool
+}
+
+// goModIn returns the go.mod facts for dir, reading the file once per directory during an analysis call the registry runs.
+//
+// dir is an absolute directory. Outside the registry nothing is remembered, and every call reads the file.
+func (c Context) goModIn(dir string) goModFile {
+	if c.runFacts == nil {
+		return readGoMod(dir)
+	}
+	return c.runFacts.goMod(dir, readGoMod)
+}
+
+// readGoMod reads and parses the go.mod in dir, an absolute directory.
+// It returns the zero goModFile when the file is missing or unreadable, and otherwise found with the parseGoDirective results.
+func readGoMod(dir string) goModFile {
+	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	if err != nil {
+		return goModFile{}
+	}
+	major, minor, ok := parseGoDirective(data)
+	return goModFile{found: true, major: major, minor: minor, ok: ok}
 }
 
 // pathWithinOrEqual reports whether path is root or under root.

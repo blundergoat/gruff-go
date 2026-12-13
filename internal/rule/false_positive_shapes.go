@@ -92,28 +92,32 @@ var reviewedFalsePositiveShapes = map[string]FalsePositiveShape{
 		Mitigation: "Add the type to allowMixed, inspect the reported group, or keep this opt-in rule disabled.",
 	},
 	"security.archive-path-traversal": {
-		Shape:      "A containment check implemented in a helper outside the extraction function is not visible to the bounded same-function proof.",
-		Mitigation: "Keep the destination containment check visible beside extraction, or review and disable the rule for the vetted helper.",
+		Shape:      "A containment check in another package, in a method, or behind a second helper is not inspected, so the join still reports.",
+		Mitigation: "Keep the containment check beside the extraction or in a same-package helper, or review the helper before disabling the rule.",
 	},
 	"security.github-actions-pull-request-target": {
-		Shape:      "The text scanner can see checkout or command execution but cannot prove that a condition selects only a trusted ref or event path.",
+		Shape:      "A job that runs the checked-out pull request only behind an actor, label or repository condition the scanner cannot evaluate still reports.",
 		Mitigation: "Use a safer trigger, isolate trusted work in another job, or disable the rule only after reviewing every privileged path.",
 	},
 	"security.github-actions-secrets-in-pr": {
 		Shape:      "A secret reference in a pull-request workflow can sit behind a trusted-actor condition the text scanner does not evaluate.",
 		Mitigation: "Gate the secret-bearing job explicitly or move it to a separate trusted workflow.",
 	},
-	"security.insecure-random-secret": {
-		Shape:      "A math/rand call in sampling or simulation code can inherit a token-, key-, or nonce-like surrounding name.",
-		Mitigation: "Use crypto/rand for security values, or rename and review non-security sampling code before disabling the rule.",
+	"security.jwt-verify-bypass": {
+		Shape:      "Claims decoded without verification and used only to route a token to the service that verifies it, such as reading an issuer or address claim, still report.",
+		Mitigation: "Verify the token in the same function, keep unverified claims to logging, or review that the routing value cannot widen access before disabling the rule.",
 	},
 	"security.open-redirect-candidate": {
 		Shape:      "A redirect validation helper outside the current function, or with an unrecognised name, is not visible to the local proof.",
 		Mitigation: "Keep the allowlist or validation check visible beside the redirect sink, or review the helper before disabling the rule.",
 	},
 	"security.path-traversal-file-access": {
-		Shape:      "A filesystem containment helper outside the current function, or with an unrecognised name, is not visible to the local proof.",
-		Mitigation: "Keep the clean-and-containment check visible beside the filesystem sink, or review the helper before disabling the rule.",
+		Shape:      "A containment helper in another package, a method, or a helper that delegates the check to a second helper is not inspected, so the sink still reports.",
+		Mitigation: "Apply filepath.IsLocal or filepath.Rel beside the filesystem sink or in a same-package helper, or review the helper before disabling the rule.",
+	},
+	"security.plaintext-transport-literal": {
+		Shape:      "An http:// address for a service on a private network, such as a sidecar or cluster-internal name, reports because the rule cannot see the network path.",
+		Mitigation: "Use https:// where the service supports it, or confirm the path stays on a trusted private network before disabling the rule.",
 	},
 	"security.request-body-without-limit": {
 		Shape:      "A request-body limit applied by a wrapper or helper outside the current function is not visible to the same-function check.",
@@ -126,6 +130,10 @@ var reviewedFalsePositiveShapes = map[string]FalsePositiveShape{
 	"security.template-injection-xss": {
 		Shape:      "A custom sanitizer or safe rendering abstraction outside the current function is not visible to the local taint proof.",
 		Mitigation: "Use html/template or html.EscapeString visibly before the response sink, or review the abstraction before disabling the rule.",
+	},
+	"security.timing-safe-comparison": {
+		Shape:      "A hash of public content compared beside a name that carries a secret word, such as a session cache entry's checksum, reports even though no secret can leak through its timing.",
+		Mitigation: "Use hmac.Equal or subtle.ConstantTimeCompare for MACs and secrets, or review that the compared digest is public before disabling the rule.",
 	},
 	"security.unsafe-deserialization": {
 		Shape:      "Request-derived bytes authenticated or validated outside the current function can still look untrusted at a gob or YAML decoder.",

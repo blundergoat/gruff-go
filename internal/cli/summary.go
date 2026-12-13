@@ -91,7 +91,7 @@ func runSummary(args []string, stdout, stderr io.Writer, interactive bool) int {
 		SensitiveExclusions: sensitiveExclusionsFor(cfg),
 		DeepScanBudget:      deepScanBudget,
 		IncludeIgnored:      *includeIgnored,
-	}, stderr)
+	}, *configPath, *noConfig, stderr)
 	// A fatal analysis error exits 2 here before any digest reaches stdout.
 	if !ok {
 		return 2

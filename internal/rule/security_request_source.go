@@ -51,11 +51,11 @@ type requestTaintScope struct {
 
 // forEachRequestFunc invokes visit for every function body in file with a named, non-blank *http.Request parameter.
 //
-// This covers top-level handlers and closures such as those registered with mux.HandleFunc; a nested handler closure is visited separately.
-// Each body gets a separate taint scope; sanitizer-call searches also inspect nested closures and can count calls that never execute.
+// This covers top-level handlers and closures registered with mux.HandleFunc. Each handler body gets its own taint scope.
 //
 // httpPkgs holds the net/http import names of file, used to recognise request parameters; declarations without a body are skipped.
 // visit receives each scope together with the body it was built from.
+// Returns no value.
 func forEachRequestFunc(file *ast.File, httpPkgs map[string]bool, visit func(scope *requestTaintScope, body *ast.BlockStmt)) {
 	ast.Inspect(file, func(node ast.Node) bool {
 		switch fn := node.(type) {
@@ -144,6 +144,7 @@ func requestParameters(funcType *ast.FuncType, httpPkgs map[string]bool) (map[st
 //
 // body is walked twice so simple out-of-order assignments settle, without entering nested function literals.
 // Only plain identifier targets of assignments and value specs are marked.
+// Returns no value.
 func (s *requestTaintScope) collectTaintedVars(body *ast.BlockStmt) {
 	for pass := 0; pass < 2; pass++ {
 		ast.Inspect(body, func(node ast.Node) bool {
@@ -450,7 +451,7 @@ func identNames(expr ast.Expr) map[string]bool {
 // The *http.Request parameter names are removed, so an auth or CSRF check such as validate(r) cannot suppress a real finding.
 // Such a check does not prove that the specific URL or path value at the sink was constrained.
 //
-// The result is empty when arg names nothing but the request, and bodyHasSanitizingCall then finds no sanitizer evidence.
+// An empty result gives the caller no identifier to match against a destination guard.
 func (s *requestTaintScope) sanitizerValueNames(arg ast.Expr) map[string]bool {
 	names := identNames(arg)
 	for requestName := range s.requestNames {
@@ -459,36 +460,21 @@ func (s *requestTaintScope) sanitizerValueNames(arg ast.Expr) map[string]bool {
 	return names
 }
 
-// bodyHasSanitizingCall reports whether body contains a call whose name matches one of words and that references one of valueNames.
-//
-// A match counts as sanitizer evidence, which lets a recognised validator or cleaner of the sink's value suppress the finding.
-// The walk also enters nested function literals, so a matching call inside a closure that never runs still counts.
-//
-// An empty valueNames reports false at once, and when beforePos is valid only calls positioned before it count, so a later cleaner is ignored.
-// With non-empty valueNames and words, a call name in body that shrinks in bytes when lowercased can make callNameMatchesAny panic.
-func bodyHasSanitizingCall(body *ast.BlockStmt, valueNames map[string]bool, words []string, beforePos token.Pos) bool {
-	if len(valueNames) == 0 {
-		return false
-	}
+// bodyHasSanitizingCall reports whether an earlier call in body satisfies matches.
+// before is the sink's source position. The search stays in the current function body.
+func bodyHasSanitizingCall(body *ast.BlockStmt, before token.Pos, matches func(*ast.CallExpr) bool) bool {
 	found := false
 	ast.Inspect(body, func(node ast.Node) bool {
-		if found {
+		if node == nil || found || node.Pos() >= before {
 			return false
 		}
-		call, ok := node.(*ast.CallExpr)
-		if !ok || !callNameMatchesAny(call, words) {
-			return true
-		}
-		// A validator or cleaner only cleanses the value if it runs before the sink; a call at or after beforePos does not count for this sink.
-		// Before means earlier in the source, so a validator in a branch that never reaches the sink still counts.
-		if beforePos.IsValid() && call.Pos() >= beforePos {
-			return true
-		}
-		if nodeUsesAnyIdent(call, valueNames) {
-			found = true
+		if _, nested := node.(*ast.FuncLit); nested {
 			return false
 		}
-		return true
+		if call, ok := node.(*ast.CallExpr); ok {
+			found = matches(call)
+		}
+		return !found
 	})
 	return found
 }

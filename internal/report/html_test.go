@@ -22,6 +22,7 @@ func defaultDefinitions() []rule.Definition {
 }
 
 // TestWriteHTMLRendersCoreSections checks that the rendered HTML contains every required document section.
+// Returns no value.
 func TestWriteHTMLRendersCoreSections(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -55,6 +56,7 @@ func TestWriteHTMLRendersCoreSections(t *testing.T) {
 
 // TestWriteHTMLSelfContained ensures the rendered HTML references no external links or scripts.
 // It rejects only the literal substrings <link , <script src=, http:// and https:// anywhere in the body, even in report text.
+// Returns no value.
 func TestWriteHTMLSelfContained(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -76,6 +78,7 @@ func TestWriteHTMLSelfContained(t *testing.T) {
 }
 
 // TestWriteHTMLCelebrationSubtitle verifies the celebratory subtitle when there are no flagged findings.
+// Returns no value.
 func TestWriteHTMLCelebrationSubtitle(t *testing.T) {
 	report := analysis.NewReport(analysis.ReportInput{
 		Root:        "/repo",
@@ -95,6 +98,7 @@ func TestWriteHTMLCelebrationSubtitle(t *testing.T) {
 }
 
 // TestWriteHTMLDataDrivenSubtitle verifies the data-driven subtitle when threshold findings exist.
+// Returns no value.
 func TestWriteHTMLDataDrivenSubtitle(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -108,6 +112,7 @@ func TestWriteHTMLDataDrivenSubtitle(t *testing.T) {
 }
 
 // TestWriteHTMLSeverityTiers checks the severity badges render with the correct tier class.
+// Returns no value.
 func TestWriteHTMLSeverityTiers(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -131,6 +136,7 @@ func TestWriteHTMLSeverityTiers(t *testing.T) {
 }
 
 // TestWriteHTMLEditorLinkNone asserts that file locations are emitted as plain spans when editor links are disabled.
+// Returns no value.
 func TestWriteHTMLEditorLinkNone(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -147,6 +153,7 @@ func TestWriteHTMLEditorLinkNone(t *testing.T) {
 }
 
 // TestWriteHTMLEditorLinkVSCode asserts the VS Code editor scheme is emitted when requested.
+// Returns no value.
 func TestWriteHTMLEditorLinkVSCode(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -160,6 +167,7 @@ func TestWriteHTMLEditorLinkVSCode(t *testing.T) {
 }
 
 // TestWriteHTMLEditorLinkPhpStorm asserts the PhpStorm editor scheme is emitted when requested.
+// Returns no value.
 func TestWriteHTMLEditorLinkPhpStorm(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -174,6 +182,7 @@ func TestWriteHTMLEditorLinkPhpStorm(t *testing.T) {
 
 // TestWriteHTMLCyclomaticSummaryAndBins checks the histogram caption and bin tier classes render correctly.
 // With CC 12, 24 and 45 findings in the fixture, it expects at least one bar with the warn class and one with the fail class.
+// Returns no value.
 func TestWriteHTMLCyclomaticSummaryAndBins(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -194,6 +203,7 @@ func TestWriteHTMLCyclomaticSummaryAndBins(t *testing.T) {
 
 // TestWriteHTMLEscapesMaliciousInput ensures user-supplied strings are HTML-escaped in the rendered report.
 // It checks that a script tag in a finding message and an img tag in an input path never appear raw, and that the script tag appears escaped.
+// Returns no value.
 func TestWriteHTMLEscapesMaliciousInput(t *testing.T) {
 	malicious := finding.Finding{
 		RuleID:     "test.rule",
@@ -229,6 +239,7 @@ func TestWriteHTMLEscapesMaliciousInput(t *testing.T) {
 }
 
 // TestWriteHTMLDiagnosticsRender verifies that the diagnostics section appears when diagnostics are present.
+// Returns no value.
 func TestWriteHTMLDiagnosticsRender(t *testing.T) {
 	report := analysis.NewReport(analysis.ReportInput{
 		Root:    "/repo",
@@ -260,6 +271,7 @@ func TestWriteHTMLDiagnosticsRender(t *testing.T) {
 // TestWriteHTMLPillarsTableMatchesCanonicalShape checks the expected column headers and all ten canonical pillar name cells.
 //
 // It also checks for a 100.00 marker and the fixture's complexity-before-naming-before-size order.
+// Returns no value.
 func TestWriteHTMLPillarsTableMatchesCanonicalShape(t *testing.T) {
 	report := buildHTMLFixture()
 	var out bytes.Buffer
@@ -311,6 +323,7 @@ func TestWriteHTMLPillarsTableMatchesCanonicalShape(t *testing.T) {
 
 // TestWriteHTMLPillarsTableCleanScan checks that a zero-finding scan renders all ten canonical pillar name cells.
 // It also requires at least ten grade A markers and at least ten 100.00 markers anywhere in the HTML.
+// Returns no value.
 func TestWriteHTMLPillarsTableCleanScan(t *testing.T) {
 	report := analysis.NewReport(analysis.ReportInput{
 		Root:        "/repo",
@@ -344,6 +357,7 @@ func TestWriteHTMLPillarsTableCleanScan(t *testing.T) {
 }
 
 // TestWriteHTMLDiffScopeLabel checks the masthead scope label reflects diff-scope runs.
+// Returns no value.
 func TestWriteHTMLDiffScopeLabel(t *testing.T) {
 	report := analysis.NewReport(analysis.ReportInput{
 		Root:        "/repo",
@@ -432,6 +446,7 @@ func buildHTMLFixture() analysis.Report {
 }
 
 // TestWriteHTMLRendersSuppressionsAuditSection ensures HTML reports surface suppression audit rows and escape their reasons.
+// Returns no value.
 func TestWriteHTMLRendersSuppressionsAuditSection(t *testing.T) {
 	rep := analysis.NewReport(analysis.ReportInput{
 		Root:        "/repo",
@@ -465,6 +480,7 @@ func TestWriteHTMLRendersSuppressionsAuditSection(t *testing.T) {
 }
 
 // TestDisplayFilterPreservesFullScanHeadlineCounts verifies display filters preserve full-scan headline totals and use a clear empty state.
+// Returns no value.
 func TestDisplayFilterPreservesFullScanHeadlineCounts(t *testing.T) {
 	rep := buildHTMLFixture()
 	analysis.ApplyDisplayFilter(&rep, analysis.DisplayFilter{MinimumSeverity: finding.SeverityError})

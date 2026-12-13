@@ -17,6 +17,7 @@ import (
 //
 // identifier names the binding to taint; a nil, blank or unresolved identifier is ignored.
 // pos is where the taint became available, and only the earliest pos recorded for a binding is kept.
+// Returns no value.
 func (s *requestTaintScope) markTaintedAt(identifier *ast.Ident, pos token.Pos) {
 	// Blank or unresolved syntax cannot anchor a binding-safe taint fact.
 	if identifier == nil || identifier.Name == "_" || identifier.Obj == nil {

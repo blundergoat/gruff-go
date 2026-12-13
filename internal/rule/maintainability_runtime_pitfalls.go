@@ -1,6 +1,6 @@
 // Package rule defines gruff-go's rule registry and analysers.
 //
-// This file holds more parser-only maintainability checks: defer in loops, library fatal exits and range variable addresses that may escape.
+// This file holds parser-only checks for library fatal exits and range-variable addresses that may escape.
 // Each check reads syntax only, so a finding marks a likely hazard rather than a proven one.
 package rule
 
@@ -12,46 +12,6 @@ import (
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/parser"
 )
-
-// DeferInLoopRule flags defer statements directly inside loop bodies, as rule maintainability.defer-in-loop.
-//
-// A deferred call runs only when the enclosing function returns, so defer f.Close() in a loop keeps every file open until then.
-type DeferInLoopRule struct{}
-
-// Definition declares the maintainability.defer-in-loop rule for delayed loop cleanup.
-// It returns the same populated Definition on every call: maintainability pillar, advisory severity, high confidence, enabled by default.
-func (DeferInLoopRule) Definition() Definition {
-	return Definition{
-		ID:             "maintainability.defer-in-loop",
-		Title:          "Defer in loop",
-		Description:    "Flags defer statements directly inside loops, where cleanup is delayed until the enclosing function returns.",
-		Pillar:         finding.PillarMaintain,
-		Severity:       finding.SeverityAdvisory,
-		Confidence:     finding.ConfidenceHigh,
-		DefaultEnabled: true,
-		Tags:           []string{"lifecycle"},
-		Remediation:    "Move the loop body into a helper function or close the resource explicitly before the next iteration.",
-	}
-}
-
-// AnalyzeUnit emits findings for defers inside the lexical loop bodies of each function and method declaration in one parsed file.
-//
-// unit is that file; ctx goes to shouldSkipGeneratedUnit, which can skip the whole unit.
-// It returns one finding per defer reached inside a for or range loop, and nil when the unit is skipped or lacks an AST or FileSet.
-func (DeferInLoopRule) AnalyzeUnit(unit parser.Unit, ctx Context) []finding.Finding {
-	if unit.AST == nil || unit.FileSet == nil || shouldSkipGeneratedUnit(unit, ctx) {
-		return nil
-	}
-	findings := []finding.Finding{}
-	for _, decl := range unit.AST.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
-			continue
-		}
-		findings = append(findings, deferInLoopBlock(unit, fn.Body, functionName(fn), 0)...)
-	}
-	return findings
-}
 
 // LogFatalLibraryRule flags process termination from reusable library code, as rule maintainability.log-fatal-library.
 //
@@ -159,96 +119,6 @@ func (LoopVariableAddressRule) AnalyzeUnit(unit parser.Unit, ctx Context) []find
 		findings = append(findings, loopVariableAddressBlock(unit, fn.Body, functionName(fn), legacyDeclarationSemantics)...)
 	}
 	return findings
-}
-
-// deferInLoopBlock walks one function body while intentionally treating function literals as a new defer scope.
-//
-// unit supplies the path and positions, symbol names the enclosing function, and loopDepth counts the for and range loops around block.
-// It returns one finding per defer met at a positive loopDepth, recursing one level deeper into loop bodies; a nil block gives nil.
-//
-// If, else, switch, type-switch and select bodies keep the same depth.
-// Function literals, labeled statements, bare blocks and else-if branches are not entered, so defers reached only through them go unreported.
-func deferInLoopBlock(unit parser.Unit, block *ast.BlockStmt, symbol string, loopDepth int) []finding.Finding {
-	if block == nil {
-		return nil
-	}
-	findings := []finding.Finding{}
-	for _, stmt := range block.List {
-		switch value := stmt.(type) {
-		case *ast.DeferStmt:
-			if loopDepth > 0 {
-				position := unit.FileSet.Position(value.Defer)
-				findings = append(findings, finding.Finding{
-					Message:  "defer inside loop delays cleanup until function return",
-					File:     unit.File.Path,
-					Location: &finding.Location{Line: position.Line, Column: position.Column},
-					Symbol:   symbol,
-				})
-			}
-		case *ast.ForStmt:
-			findings = append(findings, deferInLoopBlock(unit, value.Body, symbol, loopDepth+1)...)
-		case *ast.RangeStmt:
-			findings = append(findings, deferInLoopBlock(unit, value.Body, symbol, loopDepth+1)...)
-		case *ast.IfStmt:
-			findings = append(findings, deferInLoopBlock(unit, value.Body, symbol, loopDepth)...)
-			if elseBlock, ok := value.Else.(*ast.BlockStmt); ok {
-				findings = append(findings, deferInLoopBlock(unit, elseBlock, symbol, loopDepth)...)
-			}
-		case *ast.SwitchStmt:
-			findings = append(findings, deferInLoopCaseClauses(unit, value.Body, symbol, loopDepth)...)
-		case *ast.TypeSwitchStmt:
-			findings = append(findings, deferInLoopCaseClauses(unit, value.Body, symbol, loopDepth)...)
-		case *ast.SelectStmt:
-			findings = append(findings, deferInLoopCommClauses(unit, value.Body, symbol, loopDepth)...)
-		}
-	}
-	return findings
-}
-
-// deferInLoopCaseClauses walks switch and type-switch case bodies for defer-in-loop findings.
-//
-// body is the switch or type-switch body whose case clauses are walked at loopDepth, with unit and symbol passed through for each finding.
-// It returns the findings from every clause, nil when body is nil, and an empty slice when no clause holds a reported defer.
-func deferInLoopCaseClauses(unit parser.Unit, body *ast.BlockStmt, symbol string, loopDepth int) []finding.Finding {
-	if body == nil {
-		return nil
-	}
-	findings := []finding.Finding{}
-	for _, stmt := range body.List {
-		clause, ok := stmt.(*ast.CaseClause)
-		if !ok {
-			continue
-		}
-		findings = append(findings, deferInLoopStmtList(unit, clause.Body, symbol, loopDepth)...)
-	}
-	return findings
-}
-
-// deferInLoopCommClauses walks select case bodies for defer-in-loop findings.
-//
-// body is the select body whose comm clauses are walked at loopDepth, with unit and symbol passed through for each finding.
-// It returns the findings from every clause, nil when body is nil, and an empty slice when no clause holds a reported defer.
-func deferInLoopCommClauses(unit parser.Unit, body *ast.BlockStmt, symbol string, loopDepth int) []finding.Finding {
-	if body == nil {
-		return nil
-	}
-	findings := []finding.Finding{}
-	for _, stmt := range body.List {
-		clause, ok := stmt.(*ast.CommClause)
-		if !ok {
-			continue
-		}
-		findings = append(findings, deferInLoopStmtList(unit, clause.Body, symbol, loopDepth)...)
-	}
-	return findings
-}
-
-// deferInLoopStmtList wraps a statement list as a block for recursive traversal.
-//
-// stmts is a clause body walked as a block at loopDepth, with unit and symbol passed through for each finding.
-// It returns the findings deferInLoopBlock gives for that block, never nil and empty when stmts holds no reported defer.
-func deferInLoopStmtList(unit parser.Unit, stmts []ast.Stmt, symbol string, loopDepth int) []finding.Finding {
-	return deferInLoopBlock(unit, &ast.BlockStmt{List: stmts}, symbol, loopDepth)
 }
 
 // fatalLibraryCallName returns the rendered callee and true for os.Exit, log.Fatal, log.Fatalf or log.Fatalln matched by import-name spelling.

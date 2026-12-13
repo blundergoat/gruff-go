@@ -4,7 +4,7 @@
 // Sensitive-data and security findings there are removed by path and counted as suppression rows in the analysis JSON report.
 //
 // gruff-go retired the entropy rule and with it the lockfile skip that existed only for that rule.
-// See precision-floor M19 and FAMILY-CONTRACT.md section 13a.
+// See FAMILY-CONTRACT.md section 13a.
 package cli
 
 import (
@@ -37,6 +37,7 @@ func rulesByFile(payload map[string]any) map[string][]string {
 //
 // Every suppression row is built-in and numbered in order, exactly two carry the test-path reason, and the first names Tests/Fixtures/keys.json.
 // The same bytes in production code, and in src/latest.json, whose name only resembles a test, still report.
+// Returns no value.
 func TestTestPathSensitiveFindingsAreSkippedAndCounted(t *testing.T) {
 	root := t.TempDir()
 	body := lockfileSkipFixture()
@@ -46,7 +47,7 @@ func TestTestPathSensitiveFindingsAreSkippedAndCounted(t *testing.T) {
 	writeFile(t, root, "examples/demo.json", body)
 	writeFile(t, root, "src/config.json", body)
 	writeFile(t, root, "src/latest.json", body)
-	// The AWS rule is off by default since precision-floor M19, so the fixture enables it.
+	// The AWS rule is off by default after precision calibration, so the fixture enables it.
 	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\nrules:\n  sensitive-data.aws-access-key:\n    enabled: true\n")
 	t.Chdir(root)
 
@@ -92,6 +93,7 @@ func shellCommandSource(packageName string) string {
 //
 // The same call in production code still reports, and exactly two rows carry the security reason.
 // The first of them names examples/demo/demo.go, the security.shell-command rule and the built-in source.
+// Returns no value.
 func TestTestPathSecurityFindingsAreSkippedAndCounted(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "go.mod", "module probe\n\ngo 1.22\n")
@@ -128,31 +130,31 @@ func TestTestPathSecurityFindingsAreSkippedAndCounted(t *testing.T) {
 
 // TestTestPathSkipFollowsTheSecurityPillarNotTheRulePrefix verifies a security-pillar rule whose ID has no security prefix is skipped too.
 //
-// dependency.go-mod-local-replace belongs to the security pillar, so a local replace in an example module is counted, not reported.
+// dependency.go-mod-remote-replace belongs to the security pillar, so a remote replace in an example module is counted, not reported.
+// Returns no value.
 func TestTestPathSkipFollowsTheSecurityPillarNotTheRulePrefix(t *testing.T) {
 	root := t.TempDir()
-	module := "module probe\n\ngo 1.22\n\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => ../dep\n"
+	module := "module probe\n\ngo 1.22\n\nrequire example.com/dep v1.0.0\n\nreplace example.com/dep => example.com/fork v1.0.1\n"
 	writeFile(t, root, "go.mod", module)
 	writeFile(t, root, "examples/mod/go.mod", module)
-	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\nrules:\n  dependency.go-mod-local-replace:\n    enabled: true\n")
 	t.Chdir(root)
 
 	payload := analyseJSONReport(t, "--no-baseline", "--fail-on", "none", ".")
 	grouped := rulesByFile(payload)
-	if !strings.Contains(strings.Join(grouped["go.mod"], ","), "dependency.go-mod-local-replace") {
-		t.Fatalf("the root module must still report its local replace; got %v", grouped)
+	if !strings.Contains(strings.Join(grouped["go.mod"], ","), "dependency.go-mod-remote-replace") {
+		t.Fatalf("the root module must still report its remote replace; got %v", grouped)
 	}
 	if rules := grouped["examples/mod/go.mod"]; len(rules) != 0 {
 		t.Fatalf("examples/mod/go.mod still reports %v", rules)
 	}
 	for _, item := range payload["suppressions"].([]any) {
 		row := item.(map[string]any)
-		if row["rule"] == "dependency.go-mod-local-replace" {
+		if row["rule"] == "dependency.go-mod-remote-replace" {
 			if row["reason"] != "Test, fixture and example files exercise insecure calls on purpose, so security rules skip them by path." {
 				t.Fatalf("dependency row reason = %v, want the security reason", row["reason"])
 			}
 			return
 		}
 	}
-	t.Fatalf("no audit row counts the skipped local replace: %v", payload["suppressions"])
+	t.Fatalf("no audit row counts the skipped remote replace: %v", payload["suppressions"])
 }

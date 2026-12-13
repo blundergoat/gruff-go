@@ -17,6 +17,7 @@ import (
 
 // TestSensitiveRedactionAcrossFormats protects the redaction contract: no output format may show a raw secret, even when metadata carries a preview.
 // It renders text, json, summary-json, sarif, github, html and markdown; a failure names the format and the leaked fragment.
+// Returns no value.
 func TestSensitiveRedactionAcrossFormats(t *testing.T) {
 	rawSecret := "AKIAIOSFODNN7EXAMPLE"
 	rawPassword := "supersecretQ7UX"
@@ -127,6 +128,7 @@ func TestSensitiveRedactionAcrossFormats(t *testing.T) {
 //
 // That covers the finding JSON, the baseline file, every report format and the dashboard-html page.
 // It also requires exactly one sensitive-data.secret-pattern finding, and a baseline that counts it, stores no occurrence and keeps it visible.
+// Returns no value.
 func TestSensitiveRedactionAcrossRealArtifacts(t *testing.T) {
 	rawSecret := "abcdefghijklmnopqrstuvwxyz123456"
 	root := t.TempDir()

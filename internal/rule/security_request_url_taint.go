@@ -25,6 +25,7 @@ func (s *requestTaintScope) isParsedURLExpr(expr ast.Expr) bool {
 //
 // Shadowed locals stay independent, so only the parsed value preserves request taint.
 // identifier names the local being bound; a nil, blank or unresolved identifier is ignored because it has no object to record.
+// Returns no value.
 func (s *requestTaintScope) markParsedURLBinding(identifier *ast.Ident) {
 	// Unresolved or blank syntax cannot identify a local the user later calls String on.
 	if identifier == nil || identifier.Name == "_" || identifier.Obj == nil {

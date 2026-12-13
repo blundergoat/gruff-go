@@ -121,11 +121,6 @@ rules:
     enabled: false
     severity: advisory
 
-  # Flags go.mod replace directives that redirect a dependency to a local filesystem path (./…, ../…, or an absolute path). Local replacements do not reproduce for other clones or CI and usually indicate in-progress local development that should not ship.
-  dependency.go-mod-local-replace:
-    enabled: false
-    severity: advisory
-
   # Flags go.mod replace directives that redirect a dependency to a different remote module path or version. Remote replacements silently swap a dependency's source and should be reviewed as a supply-chain decision.
   dependency.go-mod-remote-replace:
     enabled: true
@@ -162,7 +157,7 @@ rules:
     enabled: true
     severity: advisory
 
-  # Flags documented functions, methods, and package-level vars holding a function literal whose doc comment does not explain the returned values or, when an error is returned, when that happens; callables that return nothing are skipped.
+  # Checks return descriptions on documented callables, including callables that return no value.
   docs.missing-return-doc:
     enabled: true
     severity: advisory
@@ -179,11 +174,6 @@ rules:
 
   # Flags context.TODO calls in production files where cancellation ownership should be explicit.
   maintainability.context-todo-production:
-    enabled: true
-    severity: advisory
-
-  # Flags defer statements directly inside loops, where cleanup is delayed until the enclosing function returns.
-  maintainability.defer-in-loop:
     enabled: true
     severity: advisory
 
@@ -261,7 +251,7 @@ rules:
     enabled: false
     severity: advisory
 
-  # Flags archive extraction paths built from entry names without an obvious containment check.
+  # Flags extraction paths joined from a tar header or zip entry name without a containment check that rejects absolute and parent-escaping entries, made beside the join or inside a same-package helper.
   security.archive-path-traversal:
     enabled: true
     severity: advisory
@@ -271,7 +261,7 @@ rules:
     enabled: true
     severity: advisory
 
-  # Flags workflows triggered by pull_request_target that also check out or run code. pull_request_target runs with repository secrets in the context of a fork's pull request, so executing PR-controlled code can leak secrets. Candidate wording.
+  # Flags pull_request_target workflows with a job that checks out the pull request's head or merge ref and then runs a command or local action. pull_request_target runs with repository secrets and a write token, so executing PR-controlled code can leak them. Jobs and steps whose if condition excludes pull_request_target are skipped. Candidate wording.
   security.github-actions-pull-request-target:
     enabled: true
     severity: advisory
@@ -301,9 +291,9 @@ rules:
     enabled: true
     severity: advisory
 
-  # Flags math/rand use when the result is assigned to or returned from token, nonce, session, password, key, or other secret-looking contexts.
-  security.insecure-random-secret:
-    enabled: false
+  # Flags JWT parsing that disables signature verification, and claims decoded without verification that the same function uses beyond logging or returning them directly.
+  security.jwt-verify-bypass:
+    enabled: true
     severity: advisory
 
   # Flags request-derived values passed to http.Redirect or a Location header without a nearby allowlist or validation check (possible open redirect). Uses bounded same-function evidence and candidate wording.
@@ -311,13 +301,18 @@ rules:
     enabled: true
     severity: advisory
 
-  # Flags request-derived values passed to filesystem or file-serving sinks without nearby filepath.Rel, IsLocal, basename, or containment evidence (possible path traversal). Uses bounded same-function evidence and candidate wording.
+  # Flags request-derived values passed to filesystem or file-serving sinks unless filepath.Base, IsLocal, Localize or Rel is applied to the value beside the sink or inside a same-package helper (possible path traversal). A helper's name alone is not evidence. Candidate wording.
   security.path-traversal-file-access:
     enabled: true
     severity: advisory
 
   # Flags os file and directory calls that use world-writable or overly permissive literal modes.
   security.permissive-file-mode:
+    enabled: true
+    severity: advisory
+
+  # Flags an http:// URL literal naming a remote host that is passed to a net/http client call such as http.Get, a client's Post or http.NewRequest. Loopback, link-local and cloud metadata hosts stay quiet.
+  security.plaintext-transport-literal:
     enabled: true
     severity: advisory
 
@@ -338,6 +333,11 @@ rules:
 
   # Flags text/template rendered into an HTTP response, html/template HTML/JS/URL/CSS conversions of request-derived values, and raw writes of request-derived data on an HTML content type. html/template auto-escaping and html.EscapeString are treated as safe. Candidate wording, bounded same-function evidence.
   security.template-injection-xss:
+    enabled: true
+    severity: advisory
+
+  # Flags ==, != and bytes.Equal comparisons of a computed HMAC, or of a computed hash beside a secret-looking name, against a value that is not a constant.
+  security.timing-safe-comparison:
     enabled: true
     severity: advisory
 

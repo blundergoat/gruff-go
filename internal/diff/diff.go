@@ -364,6 +364,7 @@ func isGitMetadataChange(line string) bool {
 
 // parsePatchLine updates result and state from one unified-diff line.
 // While inside an active hunk body it consumes +, -, context, and no-newline lines so unchanged context and "++ " content cannot hijack headers.
+// Returns no value.
 func parsePatchLine(result *ChangedLines, state *patchParseState, line string) {
 	if state.inHunk && (state.oldRemaining > 0 || state.newRemaining > 0) {
 		if consumeHunkLine(result, state, line) {
@@ -442,6 +443,7 @@ func consumeHunkLine(result *ChangedLines, state *patchParseState, line string) 
 //
 // Pure-deletion -U0 hunks (hunkNewCount == 0) anchor max(1, hunkStart) and hunkStart+1 (when hunkStart > 0) to cover adjacent and shifted lines.
 // Hunks with context or additions anchor state.newLine directly, plus newLine-1 when deleting at the end of the hunk.
+// Returns no value.
 func recordDeletionAnchor(result *ChangedLines, state *patchParseState) {
 	file := state.currentFile
 	if file == "" {
@@ -468,6 +470,7 @@ func recordDeletionAnchor(result *ChangedLines, state *patchParseState) {
 
 // beginHunk initializes active hunk tracking in state from a unified-diff @@ header line.
 // A header that does not match hunkPattern leaves state outside any hunk.
+// Returns no value.
 func beginHunk(state *patchParseState, line string) {
 	matches := hunkPattern.FindStringSubmatch(line)
 	if len(matches) == 0 {
@@ -495,6 +498,7 @@ func beginHunk(state *patchParseState, line string) {
 //
 // When no hunk body lines appeared (such as synthetic -U0 header-only patches), it marks the header's new-line range in result,
 // or both max(1, hunkStart) and hunkStart+1 (when hunkStart > 0) for a zero-new-line pure deletion; inactive hunks no-op.
+// Returns no value.
 func finishHunk(result *ChangedLines, state *patchParseState) {
 	if !state.inHunk {
 		return
@@ -526,6 +530,7 @@ func finishHunk(result *ChangedLines, state *patchParseState) {
 
 // markParsedFile records whether a parsed destination file should be tracked by line hunks or treated as wholly changed.
 // When newFile is true, file joins the WholeFiles of result, else result gets an empty LinesByFile entry if absent; an empty file name is ignored.
+// Returns no value.
 func markParsedFile(result *ChangedLines, file string, newFile bool) {
 	if file == "" {
 		return
@@ -862,6 +867,7 @@ func copyLineSet(lines map[int]struct{}) map[int]struct{} {
 
 // refreshChangedFiles rebuilds ChangedFiles as the sorted, deduplicated union of the LinesByFile and WholeFiles keys.
 // Every constructor in this file calls it last, so ChangedFiles stays consistent after the line maps are filled.
+// Returns no value.
 func (changed *ChangedLines) refreshChangedFiles() {
 	seen := map[string]struct{}{}
 	changed.ChangedFiles = changed.ChangedFiles[:0]

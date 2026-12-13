@@ -95,7 +95,8 @@ func (r ContextualGenericRule) Definition() Definition {
 
 // AnalyzeUnit checks top-level function and method declarations with bodies, skipping names inside function literals.
 //
-// unit is the parsed file and runCtx feeds the generated-code skip check; _test.go files and units without an AST or file set are skipped too.
+// unit is the parsed file; runCtx feeds the generated-code skip check and supplies the code-bearing lines the function-length rule also reads.
+// _test.go files and units without an AST or file set are skipped too.
 // It returns each function's range findings then its accumulator findings, nil for a skipped unit, and an empty slice when nothing fires.
 func (r ContextualGenericRule) AnalyzeUnit(unit parser.Unit, runCtx Context) []finding.Finding {
 	if unit.AST == nil || unit.FileSet == nil || strings.HasSuffix(unit.File.Path, "_test.go") || shouldSkipGeneratedUnit(unit, runCtx) {
@@ -105,7 +106,7 @@ func (r ContextualGenericRule) AnalyzeUnit(unit parser.Unit, runCtx Context) []f
 	if len(ctx.genericNames) == 0 && len(ctx.accumulatorNames) == 0 {
 		return nil
 	}
-	ctx.codeLines = codeBearingLines(unit.Source)
+	ctx.codeLines = runCtx.sharedCodeBearingLines(unit)
 	findings := []finding.Finding{}
 	for _, decl := range unit.AST.Decls {
 		fn, ok := decl.(*ast.FuncDecl)

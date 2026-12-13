@@ -117,6 +117,7 @@ func definitionFor(t *testing.T, ruleID string) Definition {
 
 // TestEverySizeAndComplexityRuleReportsInTwoBands checks each rule just over its limit reports the advisory
 // do-not-add notice, and at twice its limit reports at the rule's severity with the advice to split or simplify.
+// Returns no value.
 func TestEverySizeAndComplexityRuleReportsInTwoBands(t *testing.T) {
 	// complexity.cyclomatic is off by default; turning it on shows its bands like any other rule's.
 	defaults, err := DefaultsConfigured(Config{Enabled: map[string]bool{"complexity.cyclomatic": true}})
@@ -158,6 +159,7 @@ func TestEverySizeAndComplexityRuleReportsInTwoBands(t *testing.T) {
 
 // TestLowerBandIsAdvisoryEvenWhenSeverityIsConfigured checks a configured severity applies only in the upper band.
 // With size.function-length set to error, a function just over the limit stays advisory and one at twice the limit reports as error.
+// Returns no value.
 func TestLowerBandIsAdvisoryEvenWhenSeverityIsConfigured(t *testing.T) {
 	registry, err := DefaultsConfigured(Config{Severities: map[string]finding.Severity{"size.function-length": finding.SeverityError}})
 	if err != nil {
@@ -177,6 +179,7 @@ func TestLowerBandIsAdvisoryEvenWhenSeverityIsConfigured(t *testing.T) {
 
 // TestBandBoundaryComparesWithoutRounding pins the boundary at exactly one and a half times the limit.
 // It also checks 37 against 25 stays lower, proving the 37.5 boundary is not truncated to 37.
+// Returns no value.
 func TestBandBoundaryComparesWithoutRounding(t *testing.T) {
 	for _, tc := range []struct {
 		value, limit int
@@ -195,8 +198,9 @@ func TestBandBoundaryComparesWithoutRounding(t *testing.T) {
 	}
 }
 
-// TestTestFileSizeFindingsStayAdvisoryInBothBands checks advisory severity, the rule's high confidence and the band key for test functions in both bands.
-// A function in a _test.go file stays advisory even at twice the limit and keeps its rule's catalogue confidence, while the band key still names its band.
+// TestTestFileSizeFindingsStayAdvisoryInBothBands checks size.function-length findings for a function in a _test.go file in both bands.
+// They stay advisory at the rule's high catalogue confidence, even at twice the limit, while the band key still names the band.
+// Returns no value.
 func TestTestFileSizeFindingsStayAdvisoryInBothBands(t *testing.T) {
 	defaults := Defaults()
 	for value, want := range map[int]string{functionLengthThreshold + 1: limitBandLower, 2 * functionLengthThreshold: limitBandUpper} {
@@ -212,6 +216,7 @@ func TestTestFileSizeFindingsStayAdvisoryInBothBands(t *testing.T) {
 }
 
 // TestFileLengthIgnoresDataFiles checks a long JSON file reports nothing while a long Go file still reports.
+// Returns no value.
 func TestFileLengthIgnoresDataFiles(t *testing.T) {
 	data := parser.Unit{
 		File:      source.File{Path: "fixtures/data.json", Type: source.FileTypeText},
@@ -255,8 +260,9 @@ const keyedCall = `	if err := fetch(ctx, Request{
 	}
 `
 
-// TestFunctionLengthCountsKeyedLiteralArgumentAsOneLine checks a keyed literal passed to a call counts as one line,
-// so GO-09's flat function of twelve calls drops from 99 code lines to 39 and leaves the rule.
+// TestFunctionLengthCountsKeyedLiteralArgumentAsOneLine checks a keyed literal passed to a call counts as one line.
+// A flat function of twelve such calls drops from 99 code lines to 39, so the default limit no longer reports it.
+// Returns no value.
 func TestFunctionLengthCountsKeyedLiteralArgumentAsOneLine(t *testing.T) {
 	for _, path := range []string{"fetch.go", "fetch_test.go"} {
 		unit := parseOne(t, path, fmt.Sprintf(keyedCallsFixture, strings.Repeat(keyedCall, 12)))
@@ -271,6 +277,7 @@ func TestFunctionLengthCountsKeyedLiteralArgumentAsOneLine(t *testing.T) {
 }
 
 // TestFunctionLengthStillReportsDistinctStatements checks the discount leaves a long run of real statements reported.
+// Returns no value.
 func TestFunctionLengthStillReportsDistinctStatements(t *testing.T) {
 	unit := parseOne(t, "steps.go", "package sample\n\nfunc steps(n int) int {\n"+strings.Repeat("\tn += n * 2\n", 85)+"\treturn n\n}\n")
 	got := (FunctionLengthRule{}).AnalyzeUnit(unit, Context{})
@@ -284,6 +291,7 @@ func TestFunctionLengthStillReportsDistinctStatements(t *testing.T) {
 
 // TestKeyedLiteralInsideTestTableIsNotDiscountedTwice checks a keyed literal call inside an assigned test table
 // is counted once, by the table discount.
+// Returns no value.
 func TestKeyedLiteralInsideTestTableIsNotDiscountedTwice(t *testing.T) {
 	unit := parseOne(t, "table_test.go", `package sample
 
@@ -324,6 +332,7 @@ func TestTable(t int) {
 
 // TestComplexityRulesSkipFlatDispatchAndTestFiles checks a many-case switch produces no cyclomatic finding.
 // It also checks a branchy function reports under both complexity rules in a Go source file and under neither in a test file.
+// Returns no value.
 func TestComplexityRulesSkipFlatDispatchAndTestFiles(t *testing.T) {
 	var dispatch strings.Builder
 	dispatch.WriteString("package sample\n\nfunc dispatch(kind int) int {\n\tswitch kind {\n")
@@ -352,7 +361,9 @@ func TestComplexityRulesSkipFlatDispatchAndTestFiles(t *testing.T) {
 	}
 }
 
-// TestCognitiveComplexitySoftensDispatchAndGuards pins the two cognitive shapes M14 softened, and that nested logic still pays its nesting penalty.
+// TestCognitiveComplexitySoftensDispatchAndGuards pins the softer cognitive scoring of guards in loops and switch case bodies.
+// Nested logic still pays its nesting penalty.
+// Returns no value.
 func TestCognitiveComplexitySoftensDispatchAndGuards(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string
@@ -373,6 +384,7 @@ func TestCognitiveComplexitySoftensDispatchAndGuards(t *testing.T) {
 
 // TestPackageVarFunctionLiteralIsMeasuredBySizeAndComplexityOnly checks a function literal assigned to a package-level
 // var is a unit for the size and complexity rules, named after the var, and that no other rule reports on it.
+// Returns no value.
 func TestPackageVarFunctionLiteralIsMeasuredBySizeAndComplexityOnly(t *testing.T) {
 	nested := strings.Repeat("\tif seed > 0 {\n", nestingDepthThreshold+1) + "\t\tseed++\n" + strings.Repeat("\t}\n", nestingDepthThreshold+1)
 	source := "// Package sample holds one long function literal.\npackage sample\n\n// Mix folds a fixed sequence of offsets into seed and returns the result.\nvar Mix = func(seed int) int {\n" +

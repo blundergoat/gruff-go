@@ -10,6 +10,7 @@ import (
 
 // TestFunctionLengthCountsCodeLinesOnly checks FunctionLengthRule counts only code lines, skipping blank and comment-only lines.
 // A failure means a short, well-documented function gets a function-length finding for its comments alone.
+// Returns no value.
 func TestFunctionLengthCountsCodeLinesOnly(t *testing.T) {
 	rule := FunctionLengthRule{MaxLines: 5}
 	// docHeavy spans 10 lines from func to closing brace; without its blank and comment lines it stays within MaxLines 5, so it must not fire.
@@ -43,6 +44,7 @@ func docHeavy() int {
 //
 // It must report generic method Stack.Wired at its func line 5, where analysis.ApplyInlineSuppressions suppresses and counts it.
 // See FAMILY-CONTRACT.md section 13c; the filter's own tests cover which comments suppress a finding.
+// Returns no value.
 func TestFunctionLengthLeavesNolintToTheInlineFilter(t *testing.T) {
 	rule := FunctionLengthRule{MaxLines: 3}
 	body := `
@@ -64,6 +66,7 @@ func TestFunctionLengthLeavesNolintToTheInlineFilter(t *testing.T) {
 }
 
 // TestFunctionLengthStillFiresOnRealCode confirms that a function which exceeds the threshold on real code (not just comments) still fires.
+// Returns no value.
 func TestFunctionLengthStillFiresOnRealCode(t *testing.T) {
 	rule := FunctionLengthRule{MaxLines: 3}
 	unit := parseOne(t, "real.go", `// Package sample is a test package.
@@ -88,6 +91,7 @@ func wired() {
 
 // TestFunctionLengthDiscountsTableDrivenTestFixtures checks the rows of a table-driven test's case slice count as fixture data, not test logic.
 // A failure means a short test with a long case table gets a function-length finding.
+// Returns no value.
 func TestFunctionLengthDiscountsTableDrivenTestFixtures(t *testing.T) {
 	rule := FunctionLengthRule{MaxLines: 8}
 	unit := parseOne(t, "table_test.go", `package sample
@@ -119,6 +123,7 @@ func TestTable(t *testing.T) {
 }
 
 // TestFunctionLengthStillFiresOnLongTestLogic keeps the table-fixture discount from hiding tests whose executable logic is itself too long.
+// Returns no value.
 func TestFunctionLengthStillFiresOnLongTestLogic(t *testing.T) {
 	rule := FunctionLengthRule{MaxLines: 5}
 	unit := parseOne(t, "logic_test.go", `package sample

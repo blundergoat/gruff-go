@@ -20,6 +20,7 @@ import (
 
 // TestHookCapabilitiesAdvertiseContract pins the §4 negotiation payload from both gruff-go --capabilities and gruff-go hook --capabilities.
 // A failure means an agent would trust a contract version, flag spelling or feature this port does not honour.
+// Returns no value.
 func TestHookCapabilitiesAdvertiseContract(t *testing.T) {
 	for _, args := range [][]string{
 		{"--capabilities"},
@@ -55,6 +56,7 @@ func TestHookCapabilitiesAdvertiseContract(t *testing.T) {
 
 // TestHookPublishesBoundedDeepScanDiagnostic keeps the degradation visible without a fatal exit.
 // It runs gruff-go hook --deep-scan-budget 1:1 and wants exit 0 with exactly one bounded-deep-scan diagnostic whose InvalidatesRun is false.
+// Returns no value.
 func TestHookPublishesBoundedDeepScanDiagnostic(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "package main\nfunc main() {}\n")
@@ -72,6 +74,7 @@ func TestHookPublishesBoundedDeepScanDiagnostic(t *testing.T) {
 //
 // A full run reports size.file-length at file scope; --changed-ranges 501-501 hides it and yields a nonzero suppressed.count.
 // --changed-ranges 5-5 keeps security.shell-command at line scope on line 5, where the fixture's exec.Command call sits.
+// Returns no value.
 func TestHookChangedRegionOmitsFileScopeWithoutAnchorResidual(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "long.go", hookLongFixture(1010))
@@ -111,6 +114,7 @@ func TestHookChangedRegionOmitsFileScopeWithoutAnchorResidual(t *testing.T) {
 //
 // The hook must exit 0 despite findings, and every finding needs remediation text, a stable identity and a valid severity and scope.
 // size.file-length must also report measured 1010 above threshold 1000, in lines.
+// Returns no value.
 func TestHookFindingFieldsMetadataEnumsAndAdvisoryExit(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "long.go", hookLongFixture(1010))
@@ -146,6 +150,7 @@ func TestHookFindingFieldsMetadataEnumsAndAdvisoryExit(t *testing.T) {
 //
 // A growing long file must keep its size.file-length stableIdentity while its fingerprint changes, so its baselined finding stays hidden.
 // A file that newly crosses the 1000-line threshold after its baseline was written must still be reported.
+// Returns no value.
 func TestHookStableIdentityAndBaselineNewOnly(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -190,6 +195,7 @@ func TestHookStableIdentityAndBaselineNewOnly(t *testing.T) {
 //
 // Under hook --diff HEAD, a committed long file that grows must not resurface its size.file-length finding.
 // A committed 1000-line file that grows to 1001 lines newly crosses the threshold, so its finding must be returned.
+// Returns no value.
 func TestHookDiffNewOnlyUsesStableIdentity(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -227,6 +233,7 @@ func TestHookDiffNewOnlyUsesStableIdentity(t *testing.T) {
 //
 // A path matched by paths.ignore in .gruff-go.yaml is listed under ignored paths with source config and the matching pattern.
 // An unknown schemaVersion makes the hook exit 2 while still printing JSON with schemaOk false and a gruff-go init --force remediation.
+// Returns no value.
 func TestHookReportsIgnoredPathsAndConfigErrors(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore:\n    - \"ignored/**\"\n")
@@ -361,6 +368,7 @@ func hookLongFixture(lines int) string {
 
 // hookRunGit runs git commands for diff new-only tests.
 // root is the working directory for git and args its arguments; a failing command fails the test with git's combined output.
+// Returns no value.
 func hookRunGit(t *testing.T, root string, args ...string) {
 	t.Helper()
 	command := exec.Command("git", args...)
@@ -373,6 +381,7 @@ func hookRunGit(t *testing.T, root string, args ...string) {
 // TestHookFixtureLineCount checks that hookLongFixture(1010) writes 1011 lines: 1010 substantive lines plus the doc comment on top.
 //
 // t fails the test when that physical line total changes, which can shift the line numbers and lengths other hook tests expect.
+// Returns no value.
 func TestHookFixtureLineCount(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "long.go", hookLongFixture(1010))
@@ -387,6 +396,7 @@ func TestHookFixtureLineCount(t *testing.T) {
 
 // TestHookMetadataDirection pins B5 direction: ceiling rules report above and the floor rule, the comment-rubric package summary, reports below.
 // A wrong direction inverts the remediation signal for any metadata consumer.
+// Returns no value.
 func TestHookMetadataDirection(t *testing.T) {
 	above := hookMetadata("size.file-length", map[string]any{"lines": 1010, "threshold": 1000})
 	if above["direction"] != "above" || above["measured"] != 1010 || above["threshold"] != 1000 || above["unit"] != "lines" {
@@ -399,6 +409,7 @@ func TestHookMetadataDirection(t *testing.T) {
 }
 
 // TestHookMetadataKeepsLimitBand checks that size.function-length metadata retains its lower limit band and measured line count.
+// Returns no value.
 func TestHookMetadataKeepsLimitBand(t *testing.T) {
 	notice := hookMetadata("size.function-length", map[string]any{"lines": 94, "threshold": 80, "limitBand": "lower"})
 	if notice["limitBand"] != "lower" || notice["measured"] != 94 {
@@ -408,8 +419,9 @@ func TestHookMetadataKeepsLimitBand(t *testing.T) {
 
 // TestHookScopeAndDirectionRuleIDsExist guards the hook layer's hardcoded rule-ID tables against registry drift.
 // A renamed or removed rule must not silently leave hookScope or hookThresholdDirection pointing at a dead ID.
+// Returns no value.
 func TestHookScopeAndDirectionRuleIDsExist(t *testing.T) {
-	registry, _, _, err := configuredRegistry("", true, nil)
+	registry, _, _, err := configuredRegistry("", true, nil, &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("configuredRegistry: %v", err)
 	}
@@ -431,6 +443,7 @@ func TestHookScopeAndDirectionRuleIDsExist(t *testing.T) {
 
 // TestHookDiffUnstagedBaseIsIndexNotHead verifies --diff unstaged measures new-only against the index, the working tree's true base, not HEAD.
 // An unstaged edit that newly crosses a file-level threshold surfaces, while a crossing already staged into the index does not resurface.
+// Returns no value.
 func TestHookDiffUnstagedBaseIsIndexNotHead(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -467,6 +480,7 @@ func TestHookDiffUnstagedBaseIsIndexNotHead(t *testing.T) {
 
 // TestHookDiffNoHeadDegradesToJSON proves a git repository with no commits still gets hook JSON and exit 0 under --diff HEAD.
 // stderr must explain that the run went without diff or new-only filtering, so the agent consumes findings instead of the hook failing first.
+// Returns no value.
 func TestHookDiffNoHeadDegradesToJSON(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -486,6 +500,7 @@ func TestHookDiffNoHeadDegradesToJSON(t *testing.T) {
 }
 
 // TestExportGitTreeScopesToRequestedPackageContext proves base export for an explicit Go file in a subdirectory stays within its package context.
+// Returns no value.
 func TestExportGitTreeScopesToRequestedPackageContext(t *testing.T) {
 	root := t.TempDir()
 	hookRunGit(t, root, "init", "-q")
@@ -514,6 +529,7 @@ func TestExportGitTreeScopesToRequestedPackageContext(t *testing.T) {
 }
 
 // TestExportGitTreeIgnoresExportIgnoreAttributes proves committed files under .gitattributes export-ignore (such as .github/workflows) stay exported.
+// Returns no value.
 func TestExportGitTreeIgnoresExportIgnoreAttributes(t *testing.T) {
 	root := t.TempDir()
 	hookRunGit(t, root, "init", "-q")
@@ -531,5 +547,244 @@ func TestExportGitTreeIgnoresExportIgnoreAttributes(t *testing.T) {
 	defer cleanup()
 	if _, err := os.Stat(filepath.Join(baseRoot, ".github/workflows/ci.yml")); err != nil {
 		t.Fatalf("export-ignored workflow missing from base export: %v", err)
+	}
+}
+
+// openRedirectHandler returns a handler file for package web whose one handler, called name, runs body.
+// body is spliced verbatim with w and r in scope, and isAllowedDestination is declared for the guarded journey.
+func openRedirectHandler(name string, body string) string {
+	return "// Package web serves the redirects a visitor asks for.\npackage web\n\nimport \"net/http\"\n\n" +
+		"// isAllowedDestination reports whether target is on the site's allowlist.\nfunc isAllowedDestination(target string) bool { return target == \"/home\" }\n\n" +
+		"// " + name + " redirects the visitor.\nfunc " + name + "(w http.ResponseWriter, r *http.Request) {\n\t" + body + "\n}\n"
+}
+
+// TestOpenRedirectReportsByDefaultInScanAndHook checks that both entry points use the default rule pack.
+//
+// Both report the submitted destination. The advisory finding makes analyse exit 1.
+// The hook keeps gruff.hook.v2 and its exit rule: exit 0 by default, exit 1 with --fail-on advisory.
+// The HTTPS upgrade, safe relative prefix and allowlist guard the rule recognises stay quiet in both. Returns no value.
+func TestOpenRedirectReportsByDefaultInScanAndHook(t *testing.T) {
+	root := t.TempDir()
+	const ruleID = "security.open-redirect-candidate"
+	writeFile(t, root, "next.go", openRedirectHandler("Next", `http.Redirect(w, r, r.FormValue("next"), http.StatusFound)`))
+	writeFile(t, root, "upgrade.go", openRedirectHandler("Upgrade", `http.Redirect(w, r, "https://"+r.Host+r.URL.RequestURI(), http.StatusMovedPermanently)`))
+	writeFile(t, root, "relative.go", openRedirectHandler("Account", `http.Redirect(w, r, "/account/"+r.FormValue("page"), http.StatusFound)`))
+	writeFile(t, root, "guarded.go", openRedirectHandler("Guarded", "target := r.FormValue(\"next\")\n\tif !isAllowedDestination(target) {\n\t\treturn\n\t}\n\thttp.Redirect(w, r, target, http.StatusFound)"))
+	t.Chdir(root)
+	var stdout, stderr bytes.Buffer
+	if code := Main([]string{"analyse", "--format", "json", "."}, &stdout, &stderr); code != 1 {
+		t.Fatalf("analyse exit = %d, want 1 from the advisory gate; stderr = %s", code, stderr.String())
+	}
+	var analysed struct {
+		Findings []struct {
+			RuleID string `json:"ruleId"`
+			File   string `json:"file"`
+		} `json:"findings"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &analysed); err != nil {
+		t.Fatalf("decode analyse report: %v\n%s", err, stdout.String())
+	}
+	analyseFiles := []string{}
+	for _, item := range analysed.Findings {
+		if item.RuleID == ruleID {
+			analyseFiles = append(analyseFiles, item.File)
+		}
+	}
+	if len(analyseFiles) != 1 || analyseFiles[0] != "next.go" {
+		t.Fatalf("analyse %s files = %v, want only next.go", ruleID, analyseFiles)
+	}
+
+	payload, code := runHookReport(t, "hook", "--format", "json", "next.go", "upgrade.go", "relative.go", "guarded.go")
+	if code != 0 || payload.ContractVersion != "gruff.hook.v2" {
+		t.Fatalf("hook exit = %d contract = %q, want advisory exit 0 and gruff.hook.v2", code, payload.ContractVersion)
+	}
+	hookFiles := []string{}
+	for _, item := range payload.Findings {
+		if item.RuleID == ruleID {
+			hookFiles = append(hookFiles, item.File)
+		}
+	}
+	if len(hookFiles) != 1 || hookFiles[0] != "next.go" {
+		t.Fatalf("hook %s files = %v, want only next.go", ruleID, hookFiles)
+	}
+	if _, gated := runHookReport(t, "hook", "--format", "json", "--fail-on", "advisory", "next.go"); gated != 1 {
+		t.Fatalf("hook --fail-on advisory exit = %d, want 1", gated)
+	}
+}
+
+// securityFindingFiles returns four files of package shop, keyed by file name, that each hold one security finding:
+// an open redirect, an HMAC compared with ==, unverified JWT claims and a plaintext http:// request.
+// The plaintext URL carries secret as its password, so a caller can check that no output repeats it.
+func securityFindingFiles(secret string) map[string]string {
+	return map[string]string{
+		"redirect.go": `// Package shop serves a small storefront.
+package shop
+
+import "net/http"
+
+// Next redirects the visitor.
+func Next(w http.ResponseWriter, r *http.Request) {
+	http.Redirect(w, r, r.FormValue("next"), http.StatusFound)
+}
+`,
+		"webhook.go": `package shop
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+)
+
+// validWebhook reports whether signature matches body.
+func validWebhook(body []byte, signature string, key []byte) bool {
+	mac := hmac.New(sha256.New, key)
+	mac.Write(body)
+	return hex.EncodeToString(mac.Sum(nil)) == signature
+}
+`,
+		"session.go": `package shop
+
+import "github.com/golang-jwt/jwt/v5"
+
+// subject returns the token's subject claim.
+func subject(tokenString string) (string, error) {
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(tokenString, claims); err != nil {
+		return "", err
+	}
+	return claims.GetSubject()
+}
+`,
+		"billing.go": "package shop\n\nimport \"net/http\"\n\n// charge asks the billing service.\nfunc charge() (*http.Response, error) {\n" +
+			"\treturn http.Get(\"http://svc:" + secret + "@billing.example.net:8443/charge\")\n}\n",
+	}
+}
+
+// securityScanReport holds the findings and suppression audit rows from analyse JSON reports.
+type securityScanReport struct {
+	Findings []struct {
+		RuleID string `json:"ruleId"`
+		File   string `json:"file"`
+	} `json:"findings"`
+	Suppressions []struct {
+		Rule       string   `json:"rule"`
+		Paths      []string `json:"paths"`
+		Suppressed int      `json:"suppressed"`
+		Source     string   `json:"source"`
+	} `json:"suppressions"`
+}
+
+// runSecretFreeScan runs Main with args and fails the test when stdout or stderr repeats secret.
+// When decode is true it decodes stdout as a JSON report; it returns that report, empty otherwise, and Main's exit code.
+func runSecretFreeScan(t *testing.T, secret string, decode bool, args ...string) (securityScanReport, int) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	code := Main(args, &stdout, &stderr)
+	if strings.Contains(stdout.String(), secret) || strings.Contains(stderr.String(), secret) {
+		t.Fatalf("%v repeats the URL password:\n%s\n%s", args, stdout.String(), stderr.String())
+	}
+	var report securityScanReport
+	if decode {
+		if err := json.Unmarshal(stdout.Bytes(), &report); err != nil {
+			t.Fatalf("decode %v: %v\n%s", args, err, stdout.String())
+		}
+	}
+	return report, code
+}
+
+// TestDefaultSecurityRulesFollowBaselineSkipAndRedaction checks the defaults and explicit project opt-outs.
+//
+// Each reports once and stays quiet under examples/, where the three rules with no path check of their own leave an audit row.
+// A #nosec comment hides one inline, a generated baseline holds all four and the next run reports none.
+// No report or baseline repeats the URL's password. Returns no value.
+func TestDefaultSecurityRulesFollowBaselineSkipAndRedaction(t *testing.T) {
+	const secret = "sentinel-billing-password"
+	fileByRule := map[string]string{
+		"security.jwt-verify-bypass":           "session.go",
+		"security.open-redirect-candidate":     "redirect.go",
+		"security.plaintext-transport-literal": "billing.go",
+		"security.timing-safe-comparison":      "webhook.go",
+	}
+	root := t.TempDir()
+	for name, source := range securityFindingFiles(secret) {
+		writeFile(t, root, name, source)
+		writeFile(t, root, "examples/"+name, source)
+	}
+	writeFile(t, root, "status.go", "package shop\n\nimport \"net/http\"\n\n// status asks the status page.\nfunc status() (*http.Response, error) {\n"+
+		"\treturn http.Get(\"http://status.example.net/health\") // #nosec\n}\n")
+	t.Chdir(root)
+
+	run := func(decode bool, args ...string) (securityScanReport, int) {
+		t.Helper()
+		return runSecretFreeScan(t, secret, decode, args...)
+	}
+
+	report, _ := run(true, "analyse", "--format", "json", ".")
+	reported := map[string][]string{}
+	for _, item := range report.Findings {
+		reported[item.RuleID] = append(reported[item.RuleID], item.File)
+	}
+	skipped := map[string]int{}
+	for _, row := range report.Suppressions {
+		if len(row.Paths) == 1 {
+			skipped[row.Source+" "+row.Rule+" "+row.Paths[0]] = row.Suppressed
+		}
+	}
+	for ruleID, file := range fileByRule {
+		if files := reported[ruleID]; len(files) != 1 || files[0] != file {
+			t.Errorf("%s reported in %v, want only %s", ruleID, files, file)
+		}
+		// The open-redirect rule leaves example paths out itself, as the older request rules do, so the skip never sees its finding.
+		if ruleID == "security.open-redirect-candidate" {
+			continue
+		}
+		if count := skipped["built-in "+ruleID+" examples/"+file]; count != 1 {
+			t.Errorf("%s built-in test-path row for examples/%s counts %d, want 1; rows = %+v", ruleID, file, count, report.Suppressions)
+		}
+	}
+	if count := skipped["inline security.plaintext-transport-literal status.go"]; count != 1 {
+		t.Errorf("#nosec row for status.go counts %d, want 1; rows = %+v", count, report.Suppressions)
+	}
+	run(false, "analyse", ".")
+
+	if _, code := run(false, "analyse", "--generate-baseline", "baseline.json", "."); code != 0 {
+		t.Fatalf("generate-baseline exit = %d, want 0", code)
+	}
+	baselineText, err := os.ReadFile(filepath.Join(root, "baseline.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(baselineText), secret) {
+		t.Fatalf("baseline repeats the URL password:\n%s", baselineText)
+	}
+	for ruleID := range fileByRule {
+		if !strings.Contains(string(baselineText), ruleID) {
+			t.Errorf("generated baseline has no %s entry", ruleID)
+		}
+	}
+	baselined, code := run(true, "analyse", "--format", "json", "--baseline", "baseline.json", ".")
+	if code != 0 || len(baselined.Findings) != 0 {
+		t.Fatalf("baselined analyse exit = %d with %d findings, want exit 0 and none", code, len(baselined.Findings))
+	}
+
+	writeFile(t, root, ".gruff-go.yaml", `schemaVersion: gruff-go.config.v0.1
+rules:
+  security.jwt-verify-bypass:
+    enabled: false
+  security.open-redirect-candidate:
+    enabled: false
+  security.plaintext-transport-literal:
+    enabled: false
+  security.timing-safe-comparison:
+    enabled: false
+`)
+	disabled, code := run(true, "analyse", "--format", "json", "--fail-on", "none", ".")
+	if code != 0 {
+		t.Fatalf("opt-out analyse exit = %d, want 0", code)
+	}
+	for _, item := range disabled.Findings {
+		if _, optedOut := fileByRule[item.RuleID]; optedOut {
+			t.Errorf("%s reported in %s despite explicit opt-out", item.RuleID, item.File)
+		}
 	}
 }

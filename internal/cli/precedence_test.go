@@ -17,6 +17,7 @@ import (
 //
 // An explicit flag beats config, config beats the default when no flag is given, and the default applies when neither supplies a value.
 // A failing case means resolveFailOn rejected a valid value or chose a different threshold than the expected flag, config entry or default.
+// Returns no value.
 func TestResolveFailOnPrecedence(t *testing.T) {
 	cfg := cfgpkg.Config{
 		FailOn: cfgpkg.CommandThresholds{
@@ -82,6 +83,7 @@ func TestResolveFailOnPrecedence(t *testing.T) {
 //
 // Parse validation is the primary gate and this is the defence in depth: the Config literal slips the legacy medium value past Parse.
 // A failure means resolveFailOn accepted the value or its stderr message stopped naming the unknown threshold.
+// Returns no value.
 func TestResolveFailOnRejectsBadConfigValue(t *testing.T) {
 	cfg := cfgpkg.Config{
 		FailOn: cfgpkg.CommandThresholds{

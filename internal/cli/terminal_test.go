@@ -13,6 +13,7 @@ import (
 
 // TestConfigPromptSkipsNullDevice verifies that null-device stdin produces no generate-config prompt and no bootstrap error.
 // If the prompt-text check fails, a first run with stdin from /dev/null, as in a container, would print the generate-config prompt.
+// Returns no value.
 func TestConfigPromptSkipsNullDevice(t *testing.T) {
 	nullDevice, err := os.Open(os.DevNull)
 	if err != nil {
@@ -44,6 +45,7 @@ func TestConfigPromptSkipsNullDevice(t *testing.T) {
 
 // TestAnsiAutoDetectionRejectsNullDevice verifies that isTerminalWriter rejects the null device.
 // If the isTerminalWriter check fails, output sent to /dev/null passes the terminal gate that automatic colour relies on.
+// Returns no value.
 func TestAnsiAutoDetectionRejectsNullDevice(t *testing.T) {
 	nullDevice, err := os.Open(os.DevNull)
 	if err != nil {

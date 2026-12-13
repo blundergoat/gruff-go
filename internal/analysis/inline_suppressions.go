@@ -5,6 +5,7 @@
 package analysis
 
 import (
+	"fmt"
 	"go/token"
 	"path/filepath"
 	"regexp"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/parser"
+	"github.com/blundergoat/gruff-go/internal/rule"
 )
 
 // SuppressionSourceInline marks an audit row that another tool's suppression comment produced.
@@ -67,6 +69,73 @@ var nolintDirective = regexp.MustCompile(`^//nolint(?::([\w,-]+))?(?:[^\w:,-]|$)
 
 // zizmorDirective matches zizmor's `# zizmor: ignore[...]` directive anchored to the start of a YAML hash comment.
 var zizmorDirective = regexp.MustCompile(`^#\s*zizmor:\s*ignore\[([^\]]*)\]`)
+
+// gruffDirective matches a gruff:disable=, gruff:disable-next= or gruff:disable-file= comment, ignoring case, and captures its rule list.
+var gruffDirective = regexp.MustCompile(`(?i)\bgruff\s*:\s*disable(?:-next|-file)?\s*=([^\r\n]*)`)
+
+// gruffRuleID matches a well-formed rule ID such as size.function-length: lowercase, dot- or dash-separated, with no wildcards.
+var gruffRuleID = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`)
+
+// gruffDirectiveReason matches a trailing reason, started by whitespace and -, -- or #, which is dropped before the rule IDs are read.
+var gruffDirectiveReason = regexp.MustCompile(`\s+(?:--?|#).*$`)
+
+// unknownGruffSuppressions warns about gruff:disable comments in scanned Go files that name a rule ID gruff-go does not know.
+//
+// units hold the scanned source text, files with no findings included; definitions include disabled rules so naming one draws no warning.
+// It returns one nonfatal warning diagnostic per unknown ID and leaves suppression decisions to ApplyInlineSuppressions.
+func unknownGruffSuppressions(units []parser.Unit, definitions []rule.Definition) []Diagnostic {
+	known := make(map[string]bool, len(definitions))
+	for _, definition := range definitions {
+		known[definition.ID] = true
+	}
+	var diagnostics []Diagnostic
+	for _, unit := range units {
+		// Only Go files are checked, so a gruff:disable comment with an unknown ID in a YAML or dotenv file draws no warning.
+		if !strings.EqualFold(filepath.Ext(unit.File.Path), ".go") || !gruffDirective.MatchString(unit.Source) {
+			continue
+		}
+		for line, comments := range suppressionCommentsByLine(unit.File.Path, unit.Source) {
+			for _, comment := range comments {
+				diagnostics = append(diagnostics, unknownGruffCommentIDs(unit.File.Path, line, comment.text, known)...)
+			}
+		}
+	}
+	return diagnostics
+}
+
+// unknownGruffCommentIDs finds the well-formed rule IDs in one gruff:disable comment that no registered rule has.
+//
+// path and line locate the comment for the diagnostic, text is the comment, and known holds the registered rule IDs.
+// It returns one warning per unknown ID, and none for other tools' comments, malformed IDs, or a list with an empty entry.
+func unknownGruffCommentIDs(path string, line int, text string, known map[string]bool) []Diagnostic {
+	match := gruffDirective.FindStringSubmatch(strings.TrimSuffix(text, "*/"))
+	if match == nil {
+		return nil
+	}
+	var diagnostics []Diagnostic
+	ids := strings.Split(gruffDirectiveReason.ReplaceAllString(match[1], ""), ",")
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		// An empty entry, as from a doubled or trailing comma, drops every warning for this comment.
+		if id == "" {
+			return nil
+		}
+		// A malformed ID, such as a wildcard, gets no warning here; only a well-formed ID missing from the registry is reported.
+		if !gruffRuleID.MatchString(id) || known[id] {
+			continue
+		}
+		diagnostics = append(diagnostics, Diagnostic{
+			DiagnosticType: "suppression-unknown-rule",
+			Stage:          "analysis",
+			Message:        fmt.Sprintf("Unknown gruff rule ID %q in suppression comment.", id),
+			File:           path,
+			Location:       &finding.Location{Line: line},
+			Severity:       finding.SeverityWarning,
+			InvalidatesRun: new(bool),
+		})
+	}
+	return diagnostics
+}
 
 // ApplyInlineSuppressions honors supported comments beside a finding or alone on the preceding line.
 //
@@ -148,7 +217,7 @@ type inlineComment struct {
 // A nil or empty result means the file supplies no suppression comments for the findings.
 func suppressionCommentsByLine(path, text string) map[int][]inlineComment {
 	// Most files contain no directive text, so they need no comment scan.
-	if !strings.Contains(text, "#nosec") && !strings.Contains(text, "nolint") && !strings.Contains(text, "zizmor") {
+	if !strings.Contains(text, "#nosec") && !strings.Contains(text, "nolint") && !strings.Contains(text, "zizmor") && !gruffDirective.MatchString(text) {
 		return nil
 	}
 	comments := map[int][]inlineComment{}

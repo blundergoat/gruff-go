@@ -10,7 +10,11 @@ import (
 	"encoding/hex"
 	"net/url"
 	"regexp"
+	"regexp/syntax"
+	"slices"
 	"strings"
+	"sync"
+	"unicode/utf8"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/parser"
@@ -261,6 +265,10 @@ func secretMatchesOnCodeLines(unit parser.Unit, pattern *regexp.Regexp) []secret
 		return nil
 	}
 	matches := []secretLineMatch{}
+	// A file without the text every match contains has no match on any line, so its lines are not split or searched.
+	if required := requiredLiteral(pattern); required != "" && !strings.Contains(unit.Source, required) {
+		return matches
+	}
 	inBlockComment := false
 	sourceOffset := 0
 	for lineNumber, line := range strings.Split(unit.Source, "\n") {
@@ -281,6 +289,58 @@ func secretMatchesOnCodeLines(unit parser.Unit, pattern *regexp.Regexp) []secret
 		}
 	}
 	return matches
+}
+
+// requiredLiterals remembers the requiredLiteral answer for each pattern, keyed by the compiled pattern's pointer.
+var requiredLiterals sync.Map
+
+// requiredLiteral returns text that every match of pattern contains, so a source without it cannot match.
+//
+// The shared cache stores the result by compiled pattern. Workers can compute the same result concurrently on the first lookup.
+// It returns "" when no such text is proven, so the caller scans every eligible line.
+func requiredLiteral(pattern *regexp.Regexp) string {
+	if known, ok := requiredLiterals.Load(pattern); ok {
+		literal, _ := known.(string)
+		return literal
+	}
+	literal := ""
+	// regexp compiles with the same Perl flags, so this tree is the one the pattern matches by.
+	if parsed, err := syntax.Parse(pattern.String(), syntax.Perl); err == nil {
+		literal = longestRequiredLiteral(parsed)
+	}
+	requiredLiterals.Store(pattern, literal)
+	return literal
+}
+
+// longestRequiredLiteral returns the longest literal text that every match of re must contain, or "" when this walk proves none.
+//
+// Only parts that always take part in a match are followed: a literal, a group, a repeat of at least once and each part of a sequence.
+// An alternation, an optional part and a case-insensitive literal each allow more than one text, so they give "".
+// So does a literal holding the Unicode replacement character.
+func longestRequiredLiteral(re *syntax.Regexp) string {
+	switch re.Op {
+	case syntax.OpLiteral:
+		// The replacement character also matches any invalid byte, which the source would not hold as that character.
+		if re.Flags&syntax.FoldCase != 0 || slices.Contains(re.Rune, utf8.RuneError) {
+			return ""
+		}
+		return string(re.Rune)
+	case syntax.OpCapture, syntax.OpPlus:
+		return longestRequiredLiteral(re.Sub[0])
+	case syntax.OpRepeat:
+		if re.Min > 0 {
+			return longestRequiredLiteral(re.Sub[0])
+		}
+	case syntax.OpConcat:
+		longest := ""
+		for _, sub := range re.Sub {
+			if literal := longestRequiredLiteral(sub); len(literal) > len(longest) {
+				longest = literal
+			}
+		}
+		return longest
+	}
+	return ""
 }
 
 // documentedSampleDigests are SHA-256 digests of the 20 values vendors publish as documentation samples, so code that pastes one never reports.

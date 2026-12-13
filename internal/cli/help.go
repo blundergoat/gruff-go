@@ -75,6 +75,7 @@ const optionFlagWidth = 20
 // writer receives the whole screen, including each catalogue command that has a description and every entry in globalOptions.
 // style colours the tool name, headings and names; padding is measured on the plain names, so colour codes do not shift the columns.
 // helpForCommand also sends it to stderr after an unknown command name.
+// Returns no value.
 func usage(writer io.Writer, style ansiStyler) {
 	fmt.Fprintf(writer, "%s %s\n\n", style.bold("gruff-go"), toolVersion)
 	fmt.Fprintln(writer, style.yellow("Usage:"))
@@ -134,6 +135,7 @@ func buildCommandUsages() map[string]string {
 //
 // It intentionally advertises GNU double-dash flags even though Go's flag package also accepts single-dash forms for backward compatibility.
 // It writes one indented line to writer: gruff-go and name, coloured by style, then a space and commandUsage as given.
+// Returns no value.
 func writeCommandHelp(name, commandUsage string, writer io.Writer, style ansiStyler) {
 	fmt.Fprintf(writer, "  %s %s\n", style.green("gruff-go "+name), commandUsage)
 }

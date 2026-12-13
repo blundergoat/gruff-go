@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -431,6 +432,20 @@ func (cfg Config) RuleOptions() rule.Config {
 	return options
 }
 
+// RetiredRuleIDs returns sorted canonical retirement IDs referenced by the config's overrides, selection or exclusions.
+// Each ID appears once even when several sections or spellings name the same rule.
+func (cfg Config) RetiredRuleIDs() []string {
+	retired := map[string]struct{}{}
+	for _, ids := range [][]string{slices.Collect(maps.Keys(cfg.Rules)), cfg.Select, cfg.ExcludeRules} {
+		for _, id := range ids {
+			if canonical := RetiredRuleID(id); canonical != "" {
+				retired[canonical] = struct{}{}
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(retired))
+}
+
 // newRuleOptions seeds registry options with project-wide config knobs.
 //
 // Only the AcceptedAbbreviations slice of cfg is carried over; the Enabled, Thresholds, Severities and Options maps start empty.
@@ -451,6 +466,7 @@ func newRuleOptions(cfg Config) rule.Config {
 //
 // With no pillar selected, listing one rule under select turns every unlisted rule off here; a later enabled: true can turn one back on.
 // Select IDs resolve through byID, the definitions keyed by ID, and unknown IDs are skipped; with no selection, options is left unchanged.
+// Returns no value.
 func applySelectedRules(options *rule.Config, cfg Config, definitions []rule.Definition, byID map[string]rule.Definition) {
 	if len(cfg.Select) > 0 || len(cfg.Selection.Pillars) > 0 {
 		selected := map[string]struct{}{}
@@ -475,9 +491,14 @@ func applySelectedRules(options *rule.Config, cfg Config, definitions []rule.Def
 //
 // Each Rules key in cfg is resolved through byID, the definitions keyed by ID, and its settings are written into options under the canonical ID.
 // A single Threshold value is applied to every threshold name byID lists for that rule; the definitions slice is not read here.
+// Returns no value.
 func applyRuleOverrides(options *rule.Config, cfg Config, definitions []rule.Definition, byID map[string]rule.Definition) {
 	for id, ruleConfig := range cfg.Rules {
-		canonical, _ := canonicalRuleID(id, byID)
+		canonical, ok := canonicalRuleID(id, byID)
+		// A retired ID such as maintainability.defer-in-loop passes validation but has no rule left, so its settings are ignored.
+		if !ok {
+			continue
+		}
 		if ruleConfig.Enabled != nil {
 			options.Enabled[canonical] = *ruleConfig.Enabled
 		}
@@ -505,10 +526,13 @@ func applyRuleOverrides(options *rule.Config, cfg Config, definitions []rule.Def
 //
 // Each ExcludeRules ID in cfg is resolved through byID, the definitions keyed by ID, and disabled in options.
 // Every rule in definitions whose pillar appears in Selection.ExcludePillars is disabled as well.
+// Returns no value.
 func applyExcludedRules(options *rule.Config, cfg Config, definitions []rule.Definition, byID map[string]rule.Definition) {
 	for _, id := range cfg.ExcludeRules {
-		canonical, _ := canonicalRuleID(id, byID)
-		options.Enabled[canonical] = false
+		// A retired ID resolves to no rule, so excluding it changes nothing.
+		if canonical, ok := canonicalRuleID(id, byID); ok {
+			options.Enabled[canonical] = false
+		}
 	}
 	for _, pillar := range cfg.Selection.ExcludePillars {
 		for _, definition := range definitions {

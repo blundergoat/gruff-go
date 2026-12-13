@@ -4,7 +4,7 @@
 **Date:** 2026-05-13
 **Updated:** 2026-05-18
 **Author(s):** Codex
-**Ticket/Context:** `.goat-flow/tasks/0.1`
+**Ticket/Context:** the local 0.1 task set
 
 > Superseded note (2026-05-18): The "narrow, evidence-backed defaults" stance below was reversed in favour of comprehensive default-on coverage with industry-aligned thresholds. See ADR-007 for the new decision, rationale, and current default policy. This ADR is retained as historical record.
 

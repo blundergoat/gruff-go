@@ -8,6 +8,7 @@ import "testing"
 
 // TestUnreachableCodeRule covers same-block unreachable statements and label recovery.
 // It expects two findings in total across the return, panic and label fixtures.
+// Returns no value.
 func TestUnreachableCodeRule(t *testing.T) {
 	unit := parseOne(t, "dead.go", `// Package sample is a test package.
 package sample
@@ -38,6 +39,7 @@ target:
 
 // TestUnreachableCodeRuleBranchTermination covers branch forms where every syntactic path exits.
 // It expects two findings in total across the if/else and switch fixtures.
+// Returns no value.
 func TestUnreachableCodeRuleBranchTermination(t *testing.T) {
 	unit := parseOne(t, "dead.go", `// Package sample is a test package.
 package sample
@@ -69,6 +71,7 @@ func SwitchTerminal(value int) {
 
 // TestUnreachableCodeRuleKeepsReachableBranchShapes confirms partial branches and fallthrough stay out of scope.
 // A failure means users would see unreachable-code findings on statements that still run.
+// Returns no value.
 func TestUnreachableCodeRuleKeepsReachableBranchShapes(t *testing.T) {
 	unit := parseOne(t, "reachable.go", `// Package sample is a test package.
 package sample

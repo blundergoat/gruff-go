@@ -11,10 +11,12 @@ import (
 	"testing"
 
 	"github.com/blundergoat/gruff-go/internal/parser"
+	"github.com/blundergoat/gruff-go/internal/source"
 )
 
 // TestHelperMissingTHelperRule covers helpers that fail tests without t.Helper.
 // A helper that already calls t.Helper and a Test function that fails directly stay silent, so only requireNoError is reported.
+// Returns no value.
 func TestHelperMissingTHelperRule(t *testing.T) {
 	unit := parseOne(t, "helpers_test.go", `package sample
 
@@ -45,6 +47,7 @@ func TestReal(t *testing.T) {
 
 // TestParallelRangeCaptureRule covers unsafe table-test captures and explicit shadow copies.
 // Both fixtures sit in a Go 1.21 module, so the captured tc yields one finding and the tc := tc copy yields none.
+// Returns no value.
 func TestParallelRangeCaptureRule(t *testing.T) {
 	captured := parseOne(t, "parallel_test.go", `package sample
 
@@ -94,6 +97,7 @@ func TestTable(t *testing.T) {
 
 // TestParallelRangeCaptureRuleRequiresLegacyGoVersion checks that a Go 1.25 module yields no capture finding.
 // Without a go.mod the rule stays silent, while a go.mod with no go directive yields one capture finding.
+// Returns no value.
 func TestParallelRangeCaptureRuleRequiresLegacyGoVersion(t *testing.T) {
 	unit := parseOne(t, "parallel_test.go", parallelRangeCaptureFixture())
 	root := writeGoModForUnit(t, unit, ".", "module sample\n\ngo 1.25.0\n")
@@ -115,6 +119,7 @@ func TestParallelRangeCaptureRuleRequiresLegacyGoVersion(t *testing.T) {
 
 // TestParallelRangeCaptureRuleUsesNearestGoMod ensures nested modules use their own directive.
 // The root go.mod says Go 1.25 but legacy/go.mod says Go 1.21, so the fixture under legacy/pkg still yields one finding.
+// Returns no value.
 func TestParallelRangeCaptureRuleUsesNearestGoMod(t *testing.T) {
 	unit := parseOne(t, "legacy/pkg/parallel_test.go", parallelRangeCaptureFixture())
 	root := unitRoot(t, unit)
@@ -159,6 +164,7 @@ func writeGoModForUnit(t *testing.T, unit parser.Unit, relDir string, contents s
 // writeGoMod writes one module file for version-sensitive rule tests.
 // path is the module file to write, with any missing parent directories created first, and contents replaces whatever the file held.
 // The test fails through t.Fatal when the directories or the file cannot be written.
+// Returns no value.
 func writeGoMod(t *testing.T, path string, contents string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -186,6 +192,7 @@ func unitRoot(t *testing.T, unit parser.Unit) string {
 //
 // Benchmark bodies with a b.N or b.Loop timing loop and long parameterized bodies named like a test are skipped.
 // So are a Helper call reached through an interface assertion and failures raised only through a subtest's own handle.
+// Returns no value.
 func TestHelperMissingTHelperRuleSkipsTestBodies(t *testing.T) {
 	longBody := strings.Repeat("\t_ = mode\n", 30)
 	cases := map[string]string{
@@ -240,6 +247,7 @@ func callOrderAssert(t *testing.T, want string) {
 
 // TestHelperMissingTHelperRuleKeepsHelpers keeps each skipped shape's near miss reported.
 // Every case must yield one finding, so a silent case means a skip in TestHelperMissingTHelperRuleSkipsTestBodies has grown too wide.
+// Returns no value.
 func TestHelperMissingTHelperRuleKeepsHelpers(t *testing.T) {
 	longBody := strings.Repeat("\t_ = mode\n", 30)
 	cases := map[string]string{
@@ -276,5 +284,53 @@ func checkMarked(t *testing.T, m marker) {
 				t.Fatalf("findings = %#v, want one", got)
 			}
 		})
+	}
+}
+
+// TestNearestGoModVersionReadsEachGoModOncePerRun checks nested modules resolve as before and one run reads each go.mod once.
+//
+// A go.mod rewritten or added during a run does not change that run's answers, which shows the file was not read again.
+// A new run, and a Context with no shared facts, both read the changed files.
+// Returns no value.
+func TestNearestGoModVersionReadsEachGoModOncePerRun(t *testing.T) {
+	root := t.TempDir()
+	writeGoMod(t, filepath.Join(root, "go.mod"), "module example.test/outer\n\ngo 1.21\n")
+	writeGoMod(t, filepath.Join(root, "nested", "go.mod"), "module example.test/nested\n\ngo 1.22\n")
+	version := func(ctx Context, rel string) [2]int {
+		t.Helper()
+		unit := parser.Unit{File: source.File{Path: rel, AbsPath: filepath.Join(root, filepath.FromSlash(rel)), Type: source.FileTypeGo}}
+		major, minor, ok := nearestGoModVersion(unit, ctx)
+		if !ok {
+			t.Fatalf("no go.mod version found for %s", rel)
+		}
+		return [2]int{major, minor}
+	}
+	files := []string{"a/x.go", "nested/z.go", "nested/deep/y.go"}
+	before := map[string][2]int{"a/x.go": {1, 21}, "nested/z.go": {1, 22}, "nested/deep/y.go": {1, 22}}
+	run := Context{Root: root, runFacts: newRunFacts()}
+	unshared := Context{Root: root}
+	for _, rel := range files {
+		if got := version(run, rel); got != before[rel] {
+			t.Errorf("run: %s uses go %v, want %v", rel, got, before[rel])
+		}
+		if got := version(unshared, rel); got != before[rel] {
+			t.Errorf("no shared facts: %s uses go %v, want %v", rel, got, before[rel])
+		}
+	}
+
+	writeGoMod(t, filepath.Join(root, "nested", "go.mod"), "module example.test/nested\n\ngo 1.19\n")
+	writeGoMod(t, filepath.Join(root, "a", "go.mod"), "module example.test/a\n\ngo 1.18\n")
+	after := map[string][2]int{"a/x.go": {1, 18}, "nested/z.go": {1, 19}, "nested/deep/y.go": {1, 19}}
+	nextRun := Context{Root: root, runFacts: newRunFacts()}
+	for _, rel := range files {
+		if got := version(run, rel); got != before[rel] {
+			t.Errorf("same run after the files changed: %s uses go %v, want the remembered %v", rel, got, before[rel])
+		}
+		if got := version(nextRun, rel); got != after[rel] {
+			t.Errorf("next run: %s uses go %v, want %v", rel, got, after[rel])
+		}
+		if got := version(unshared, rel); got != after[rel] {
+			t.Errorf("no shared facts after the files changed: %s uses go %v, want %v", rel, got, after[rel])
+		}
 	}
 }

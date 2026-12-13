@@ -12,6 +12,7 @@ import (
 
 // TestCommentRubricRuleMinWordsBeyondSymbolDefaultUnchanged confirms the fixture's comment passes with MinWordsBeyondSymbol unset.
 // With MinWordsBeyondSymbol left at zero, existing paraphrase behaviour is still accepted and the fixture's paraphrase gets no finding.
+// Returns no value.
 func TestCommentRubricRuleMinWordsBeyondSymbolDefaultUnchanged(t *testing.T) {
 	unit := parseOne(t, "fns.go", `package sample
 
@@ -26,6 +27,7 @@ func Documented() {}
 
 // TestCommentRubricRuleMinWordsBeyondSymbolRejectsRestatement confirms the substantive-token threshold rejects sparse comments.
 // A comment whose non-symbol token count falls below MinWordsBeyondSymbol 3 gets one finding, reported on FooRule.Definition.
+// Returns no value.
 func TestCommentRubricRuleMinWordsBeyondSymbolRejectsRestatement(t *testing.T) {
 	// Comment yields only {is} beyond the qualified symbol token set {foo, rule, definition}.
 	unit := parseOne(t, "fns.go", `package sample
@@ -48,6 +50,7 @@ func (FooRule) Definition() string { return "" }
 
 // TestCommentRubricRuleMinWordsBeyondSymbolAcceptsSubstantive confirms a substantive comment on a
 // short symbol still passes at N=3 because it adds many non-symbol tokens.
+// Returns no value.
 func TestCommentRubricRuleMinWordsBeyondSymbolAcceptsSubstantive(t *testing.T) {
 	unit := parseOne(t, "fns.go", `package sample
 
@@ -65,6 +68,7 @@ func Parse() {}
 
 // TestCommentRubricRuleMinWordsBeyondSymbolUniformAcrossDecls confirms the option fires uniformly
 // for functions, methods, named types, package-scope const, and package-scope var declarations.
+// Returns no value.
 func TestCommentRubricRuleMinWordsBeyondSymbolUniformAcrossDecls(t *testing.T) {
 	// Each comment is intentionally sparse: normalises differently from the symbol but carries
 	// fewer than 3 unique tokens that are not part of the symbol's identifier token set.
@@ -107,6 +111,7 @@ func (Worker) Method() {}
 
 // TestCommentRubricRuleMinWordsBeyondSymbolAcceptsGroupComments confirms substantive group-level
 // const/var comments still pass at N=3 for every spec inside the group.
+// Returns no value.
 func TestCommentRubricRuleMinWordsBeyondSymbolAcceptsGroupComments(t *testing.T) {
 	unit := parseOne(t, "groups.go", `package sample
 
@@ -134,6 +139,7 @@ var (
 
 // TestCommentRubricRuleMinWordsBeyondSymbolStopwordsRejectParaphrase confirms common English fillers do not count as substantive tokens.
 // The fillers the and for cannot make Definition returns the rule metadata for FooRule pass at N=3; one FooRule.Definition finding is expected.
+// Returns no value.
 func TestCommentRubricRuleMinWordsBeyondSymbolStopwordsRejectParaphrase(t *testing.T) {
 	// Only two substantive tokens survive, so N=3 rejects the comment.
 	//
@@ -193,6 +199,7 @@ var productionVar = 2
 
 // TestCommentRubricRuleTestFileConstVarSkippedByDefault confirms const and var enforcement is skipped on _test.go files.
 // That holds even when IgnoreTests is false; the production fixture is required to produce two findings.
+// Returns no value.
 func TestCommentRubricRuleTestFileConstVarSkippedByDefault(t *testing.T) {
 	rule := CommentRubricRule{
 		RequireConstComments: true,
@@ -209,6 +216,7 @@ func TestCommentRubricRuleTestFileConstVarSkippedByDefault(t *testing.T) {
 }
 
 // TestCommentRubricRuleTestFileFunctionCheckStillFires confirms function comment enforcement on test files survives the const/var exemption.
+// Returns no value.
 func TestCommentRubricRuleTestFileFunctionCheckStillFires(t *testing.T) {
 	rule := CommentRubricRule{
 		RequireFunctionComments: true,
@@ -221,6 +229,7 @@ func TestCommentRubricRuleTestFileFunctionCheckStillFires(t *testing.T) {
 }
 
 // TestCommentRubricRuleTestFileTypeCheckStillFires confirms named-type enforcement on test files survives the const/var exemption.
+// Returns no value.
 func TestCommentRubricRuleTestFileTypeCheckStillFires(t *testing.T) {
 	rule := CommentRubricRule{
 		RequireNamedTypeComments: true,
@@ -233,6 +242,7 @@ func TestCommentRubricRuleTestFileTypeCheckStillFires(t *testing.T) {
 }
 
 // TestCommentRubricRuleIgnoreTestsStillExemptsEverything confirms the test fixture yields no findings with IgnoreTests enabled.
+// Returns no value.
 func TestCommentRubricRuleIgnoreTestsStillExemptsEverything(t *testing.T) {
 	rule := CommentRubricRule{
 		RequireFunctionComments:  true,
@@ -248,6 +258,7 @@ func TestCommentRubricRuleIgnoreTestsStillExemptsEverything(t *testing.T) {
 
 // TestCommentRubricRuleDefaultPackageSummaryOneLine covers the default package-summary threshold.
 // A single-line summary passes and a missing summary still gets a finding, while an explicit MinPackageCommentLines of 2 rejects the one-liner.
+// Returns no value.
 func TestCommentRubricRuleDefaultPackageSummaryOneLine(t *testing.T) {
 	rule := CommentRubricRule{RequirePackageSummary: true}
 

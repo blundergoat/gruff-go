@@ -17,6 +17,7 @@ import (
 
 // TestParseStdinDistinguishesEmptyChangesFromInvalidInput protects the result developers see after piping a patch into Gruff.
 // An empty Git diff can pass. Unrelated text and unusable hunk headers must stop the changed-code scan.
+// Returns no value.
 func TestParseStdinDistinguishesEmptyChangesFromInvalidInput(t *testing.T) {
 	const headers = "--- a/main.go\n+++ b/main.go\n"
 	cases := []struct {
@@ -52,6 +53,7 @@ func TestParseStdinDistinguishesEmptyChangesFromInvalidInput(t *testing.T) {
 
 // TestParseAndFilterChangedLines verifies hunk parsing and filtering against changed lines.
 // It expects sorted a.go and b.go paths, one kept finding and two filtered findings.
+// Returns no value.
 func TestParseAndFilterChangedLines(t *testing.T) {
 	changed := Parse("main", []byte(`diff --git a/a.go b/a.go
 --- a/a.go
@@ -82,6 +84,7 @@ diff --git a/b.go b/b.go
 
 // TestParseIgnoresDeletedOnlyFiles verifies fully deleted files yield no changed entries.
 // A failure means a file the diff removes, shown as +++ /dev/null, would still be listed as changed with nothing left to scan.
+// Returns no value.
 func TestParseIgnoresDeletedOnlyFiles(t *testing.T) {
 	changed := Parse("main", []byte(`diff --git a/deleted.go b/deleted.go
 --- a/deleted.go
@@ -95,6 +98,7 @@ func TestParseIgnoresDeletedOnlyFiles(t *testing.T) {
 }
 
 // TestParseMarksNewFilesWholeFileChanged checks that a new-file diff retains a finding on line 99, beyond its added hunk.
+// Returns no value.
 func TestParseMarksNewFilesWholeFileChanged(t *testing.T) {
 	changed := Parse("main", []byte(`diff --git a/new.go b/new.go
 new file mode 100644
@@ -116,6 +120,7 @@ new file mode 100644
 //
 // The hunk adds zero lines, so without the anchor the file's line map would hold no changed lines.
 // Without that anchor, a finding on line 3 would be suppressed; the test checks that it is retained.
+// Returns no value.
 func TestParseAnchorsDeletionOnlyHunk(t *testing.T) {
 	changed := Parse("main", []byte(`diff --git a/a.go b/a.go
 --- a/a.go
@@ -136,6 +141,7 @@ func TestParseAnchorsDeletionOnlyHunk(t *testing.T) {
 }
 
 // TestExplicitRangesApplyToFiles checks that explicit ranges are applied per file: a line inside a range counts as changed and one outside does not.
+// Returns no value.
 func TestExplicitRangesApplyToFiles(t *testing.T) {
 	changed, err := ExplicitRanges("explicit", "3-3,8-10", []string{"a.go"})
 	if err != nil {
@@ -148,6 +154,7 @@ func TestExplicitRangesApplyToFiles(t *testing.T) {
 
 // TestFromGitReportsWorkingTreeBaseRef shells out to git and confirms changed line detection.
 // It commits main.go, edits it without committing, and expects FromGit against HEAD to report the uncommitted line 4.
+// Returns no value.
 func TestFromGitReportsWorkingTreeBaseRef(t *testing.T) {
 	root := t.TempDir()
 	runGit(t, root, "init", "-q")
@@ -172,6 +179,7 @@ func TestFromGitReportsWorkingTreeBaseRef(t *testing.T) {
 
 // TestFromModeWorkingTreeIncludesUntrackedWholeFiles checks that working-tree mode counts an untracked file as wholly changed.
 // Edits to tracked files are not enough; a failure means a file the user has not yet added to git would escape a working-tree run.
+// Returns no value.
 func TestFromModeWorkingTreeIncludesUntrackedWholeFiles(t *testing.T) {
 	root := t.TempDir()
 	runGit(t, root, "init", "-q")
@@ -193,6 +201,7 @@ func TestFromModeWorkingTreeIncludesUntrackedWholeFiles(t *testing.T) {
 
 // TestFromGitReportsNonGitDiagnostics ensures non-repo invocations return an error.
 // A failure means FromGit on a directory that is not a git repository returns no error, leaving the user with no diagnostic.
+// Returns no value.
 func TestFromGitReportsNonGitDiagnostics(t *testing.T) {
 	_, err := FromGit(context.Background(), t.TempDir(), "HEAD", []string{"."})
 	if err == nil {
@@ -201,6 +210,7 @@ func TestFromGitReportsNonGitDiagnostics(t *testing.T) {
 }
 
 // TestFromGitRejectsLeadingDashBase blocks git option injection such as --output=<file> or --ext-diff.
+// Returns no value.
 func TestFromGitRejectsLeadingDashBase(t *testing.T) {
 	root := t.TempDir()
 	clobber := filepath.Join(root, "clobbered.txt")
@@ -214,6 +224,7 @@ func TestFromGitRejectsLeadingDashBase(t *testing.T) {
 }
 
 // TestParseTracksHunkContextBlocksHeaderHijackAndStripsTimestamps pins -U3 context precision, "++ " body protection, diff -u timestamps, and CRLF.
+// Returns no value.
 func TestParseTracksHunkContextBlocksHeaderHijackAndStripsTimestamps(t *testing.T) {
 	patch := "diff --git a/a.go b/a.go\r\n" +
 		"--- a/a.go\t2026-11-25 00:00:00 +0000\r\n" +
@@ -273,6 +284,7 @@ func TestParseTracksHunkContextBlocksHeaderHijackAndStripsTimestamps(t *testing.
 }
 
 // TestFromModeWorkingTreeKeepsStagedLinesAlignedAfterUnstagedShift verifies working-tree diffs align shifted staged edits with disk lines.
+// Returns no value.
 func TestFromModeWorkingTreeKeepsStagedLinesAlignedAfterUnstagedShift(t *testing.T) {
 	root := t.TempDir()
 	runGit(t, root, "init", "-q")
@@ -297,6 +309,7 @@ func TestFromModeWorkingTreeKeepsStagedLinesAlignedAfterUnstagedShift(t *testing
 }
 
 // TestParseAnchorsShiftedDeletionLinesAndMixedHunks verifies -U0 shifted deletion anchors, -U3 multi-edit deletions, and ./ path cleanup.
+// Returns no value.
 func TestParseAnchorsShiftedDeletionLinesAndMixedHunks(t *testing.T) {
 	u0Delete := "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -4,1 +3,0 @@\n-// deleted doc\n"
 	changed := Parse("HEAD", []byte(u0Delete))
@@ -316,6 +329,7 @@ func TestParseAnchorsShiftedDeletionLinesAndMixedHunks(t *testing.T) {
 }
 
 // TestFromGitHandlesMnemonicPrefixColorAndNonASCIIPaths ensures user git config cannot drop changed-region findings.
+// Returns no value.
 func TestFromGitHandlesMnemonicPrefixColorAndNonASCIIPaths(t *testing.T) {
 	root := t.TempDir()
 	runGit(t, root, "init", "-q")
@@ -338,6 +352,7 @@ func TestFromGitHandlesMnemonicPrefixColorAndNonASCIIPaths(t *testing.T) {
 }
 
 // TestParseStdinHandlesMnemonicQuotedPathsAndRejectsTruncatedHunks covers piped git patches with mnemonic/quoted headers and truncated hunks.
+// Returns no value.
 func TestParseStdinHandlesMnemonicQuotedPathsAndRejectsTruncatedHunks(t *testing.T) {
 	mnemonic := "diff --git i/pkg/a.go w/pkg/a.go\n--- i/pkg/a.go\n+++ w/pkg/a.go\n@@ -1 +1 @@\n-old\n+new\n"
 	changed, err := ParseStdin([]byte(mnemonic))
@@ -383,6 +398,7 @@ func TestParseStdinHandlesMnemonicQuotedPathsAndRejectsTruncatedHunks(t *testing
 }
 
 // TestFromModeStagedFailsClosedWhenStagedFileHasUnstagedEdits ensures --diff staged never checks stale disk bytes when index and disk diverge.
+// Returns no value.
 func TestFromModeStagedFailsClosedWhenStagedFileHasUnstagedEdits(t *testing.T) {
 	root := t.TempDir()
 	runGit(t, root, "init", "-q")
@@ -406,6 +422,7 @@ func TestFromModeStagedFailsClosedWhenStagedFileHasUnstagedEdits(t *testing.T) {
 
 // runGit executes a git command inside root and fails the test on errors.
 // The args are passed to git unchanged as its arguments, and the failure message shows them with the error and the combined output.
+// Returns no value.
 func runGit(t *testing.T, root string, args ...string) {
 	t.Helper()
 	command := exec.Command("git", args...)
@@ -418,6 +435,7 @@ func runGit(t *testing.T, root string, args ...string) {
 
 // writeFile writes contents to root/rel, creating parent directories as needed.
 // It fails the test if directory creation or writing fails.
+// Returns no value.
 func writeFile(t *testing.T, root, rel, contents string) {
 	t.Helper()
 	path := filepath.Join(root, rel)

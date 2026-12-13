@@ -15,6 +15,7 @@ import (
 //
 // Commented-out assignments, even a ; comment with a real-looking token, and your-, changeme- or replace-me- placeholders must not flag.
 // A real uncommented credential still gives one finding; secretPatternFixtureValue() keeps the dogfood scan from flagging this file.
+// Returns no value.
 func TestSensitiveDataRuleSkipsConfigCommentsAndPlaceholders(t *testing.T) {
 	skip := []struct{ name, line string }{
 		{"toml comment placeholder", `# api_key = "your-minimax-api-key"`},
@@ -50,6 +51,7 @@ func TestSensitiveDataRuleSkipsConfigCommentsAndPlaceholders(t *testing.T) {
 //
 // A real secret that merely contains a placeholder word such as dummy mid-value still gives one finding.
 // The value is built across literals so the dogfood scan never reads this file as a credential.
+// Returns no value.
 func TestSensitiveDataRuleFlagsSecretContainingPlaceholderSubstring(t *testing.T) {
 	value := "aB3xK9" + "dummy" + "Qz7Mn4Pl2Vr8Wt6Yh"
 	unit := parser.Unit{

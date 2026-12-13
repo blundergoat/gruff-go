@@ -7,6 +7,7 @@ package rule
 import "testing"
 
 // TestShellCommandRule covers shell-routed exec calls and direct executable non-findings.
+// Returns no value.
 func TestShellCommandRule(t *testing.T) {
 	tests := []struct {
 		name string
@@ -124,6 +125,7 @@ func sample() {
 
 // TestShellCommandRuleGradesGoExecutionEvidence pins three exec.Command shapes: a fixed executable and a dynamic executable name stay quiet.
 // Only the sh -c call gives one warning; the test also pins its message and the rule's severity, remediation and false-positive guidance.
+// Returns no value.
 func TestShellCommandRuleGradesGoExecutionEvidence(t *testing.T) {
 	unit := parseOne(t, "process.go", `// Package sample contains command examples.
 package sample
@@ -170,6 +172,7 @@ func run(dir string) { exec.Command("gofmt", "-l", dir) }
 }
 
 // TestTLSInsecureConfigRule covers concrete insecure tls.Config literals and safe lookalikes.
+// Returns no value.
 func TestTLSInsecureConfigRule(t *testing.T) {
 	tests := []struct {
 		name string

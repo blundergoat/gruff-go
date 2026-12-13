@@ -13,6 +13,7 @@ import (
 // TestAnalyseDuplicateYAMLConfigErrorIsSanitized verifies analyse keeps the parser's key and original line evidence without echoing source text.
 //
 // A failure means a duplicate key in --config lost its line numbers or leaked the secret-shaped value or raw line to stderr.
+// Returns no value.
 func TestAnalyseDuplicateYAMLConfigErrorIsSanitized(t *testing.T) {
 	root := t.TempDir()
 	hiddenValue := configYAMLFixtureValue()

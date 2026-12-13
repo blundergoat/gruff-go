@@ -1,4 +1,4 @@
-// Package rule tests the parser-only runtime-pitfall rules: defer in a loop, fatal exits in library code and addresses of loop variables.
+// Package rule tests fatal exits in library code and addresses of loop variables.
 //
 // Each test parses an inline fixture and counts the findings the rule reports for it.
 // The loop-variable tests also write go.mod files: from Go 1.22 a := range loop gets fresh variables, so only = loops still report.
@@ -10,37 +10,8 @@ import (
 	"github.com/blundergoat/gruff-go/internal/finding"
 )
 
-// TestDeferInLoopRule covers loop defers and helper-scope alternatives.
-func TestDeferInLoopRule(t *testing.T) {
-	unit := parseOne(t, "loops.go", `// Package sample is a test package.
-package sample
-
-func bad(files []File) {
-	for _, file := range files {
-		defer file.Close()
-	}
-	for i := 0; i < 3; i++ {
-		if i > 0 {
-			defer cleanup(i)
-		}
-	}
-}
-
-func ok(files []File) {
-	for _, file := range files {
-		func() {
-			defer file.Close()
-		}()
-	}
-}
-`)
-	findings := DeferInLoopRule{}.AnalyzeUnit(unit, Context{})
-	if len(findings) != 2 {
-		t.Fatalf("findings = %#v, want two loop defers", findings)
-	}
-}
-
 // TestLogFatalLibraryRule covers fatal exits in reusable code and command exemptions.
+// Returns no value.
 func TestLogFatalLibraryRule(t *testing.T) {
 	library := parseOne(t, "pkg/service.go", `// Package sample is a test package.
 package sample
@@ -75,6 +46,7 @@ func main() {
 
 // TestLoopVariableAddressRuleLegacyEscapesAndSafeAlternatives expects three findings across escaping and safe-address fixtures.
 // The fixture has append, return and field-store escapes under a go 1.21 module; only the total is asserted, not which lines report.
+// Returns no value.
 func TestLoopVariableAddressRuleLegacyEscapesAndSafeAlternatives(t *testing.T) {
 	unit := parseOne(t, "range.go", `// Package sample is a test package.
 package sample
@@ -124,6 +96,7 @@ func Safe(values []int) []*int {
 
 // TestLoopVariableAddressRuleSyntaxVersionMatrix checks := and = loops with legacy, modern, missing and implicit module versions.
 // It also checks nested module overrides for := loops.
+// Returns no value.
 func TestLoopVariableAddressRuleSyntaxVersionMatrix(t *testing.T) {
 	tests := []struct {
 		name                 string
@@ -180,6 +153,7 @@ func TestLoopVariableAddressRuleSyntaxVersionMatrix(t *testing.T) {
 
 // TestLoopVariableAddressRuleGatesEachRangeStatement proves the Go version gate applies to each range statement, not the whole file.
 // Under a go 1.22 module the := loop is suppressed while the = loop in the same unit still reports assignedIndex and assignedValue.
+// Returns no value.
 func TestLoopVariableAddressRuleGatesEachRangeStatement(t *testing.T) {
 	unit := parseOne(t, "pkg/range.go", `// Package sample is a test package.
 package sample
@@ -233,6 +207,7 @@ func loopVariableAddressGoMod(module string, version string) string {
 
 // assertLoopVariableAddressVariables checks each key or value name in variables is the variable metadata of exactly one entry in findings.
 // It calls t.Fatalf for the first name not seen exactly once; other names, and findings without variable metadata, go unchecked.
+// Returns no value.
 func assertLoopVariableAddressVariables(t *testing.T, findings []finding.Finding, variables ...string) {
 	t.Helper()
 	seen := map[string]int{}

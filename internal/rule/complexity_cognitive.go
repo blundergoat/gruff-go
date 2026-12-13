@@ -63,7 +63,7 @@ func (r CognitiveComplexityRule) Definition() Definition {
 //
 // Each finding spans the function's first to last line and reads function cognitive complexity is N, above threshold M.
 func (r CognitiveComplexityRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
-	// A test's branches are its assertion sequence, which M14's measurement found not worth splitting.
+	// A test's branches are its assertion sequence, which corpus measurement found not worth splitting.
 	if unit.AST == nil || unit.FileSet == nil || isGoTestFile(unit.File.Path) {
 		return nil
 	}

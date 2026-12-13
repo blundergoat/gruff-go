@@ -29,7 +29,7 @@ var builtInTestPathDirectories = map[string]bool{
 }
 
 // builtInTestFileName matches a whole base name that marks a test file in any family language, e.g. `keys_test.go` or `login.spec.ts`.
-var builtInTestFileName = regexp.MustCompile(`^(?:.*_test\.go|test_.*\.py|.*_test\.py|.*Test\.php|.*\.(?:test|spec)\.(?:js|jsx|ts|tsx|mjs|cjs))$`)
+var builtInTestFileName = regexp.MustCompile(`^(?:.*_test\.go|test_.*\.py|.*_test\.py|.*Test\.php|.*\.(?:test|spec)\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts))$`)
 
 // SuppressionSourceBuiltIn marks an audit row the family's built-in test-path skip produced (section 13a).
 const SuppressionSourceBuiltIn = "built-in"
@@ -153,7 +153,7 @@ func ApplyBuiltInTestPathSkip(findings []finding.Finding, summaries []Suppressio
 
 // isSkippedOnTestPaths reports whether the test-path skip covers item, judging only its Pillar and RuleID; IsBuiltInTestPath checks the path.
 //
-// It covers every sensitive-data rule except the fixture-PII rule, and every security-pillar rule, dependency.go-mod-local-replace included.
+// It covers every sensitive-data rule except the fixture-PII rule, and every security-pillar rule.
 // A false result means this skip leaves the finding in place, even when it sits in test code.
 func isSkippedOnTestPaths(item finding.Finding) bool {
 	if item.Pillar == finding.PillarSecurity {

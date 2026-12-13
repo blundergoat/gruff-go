@@ -9,6 +9,7 @@ import (
 // TestAnalyseExplicitAllSkippedInputReportsDiagnostic verifies that scanning only a generated file reports a diagnostic and exits 2.
 //
 // Without it, a user who scans a skipped file directly could read a clean zero-file report as a pass.
+// Returns no value.
 func TestAnalyseExplicitAllSkippedInputReportsDiagnostic(t *testing.T) {
 	root := t.TempDir()
 	// The generated-code header is what makes discovery skip this file before parsing.

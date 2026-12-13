@@ -10,8 +10,11 @@ import (
 	"github.com/blundergoat/gruff-go/internal/parser"
 )
 
-// TestHeldOutRetiredRulesLeaveRegistryAndDispatch covers the two rules precision-floor M09 retired on held-out code:
-// right on 0 of 25 and 12 of 50 judged findings. Neither may stay in the catalogue or emit on code each reported.
+// TestHeldOutRetiredRulesLeaveRegistryAndDispatch checks design.hotspot-file and maintainability.production-panic stay retired.
+//
+// Neither may appear in the catalogue or report a finding on code it used to flag.
+// They were right on only 0 of 25 and 12 of 50 judged findings on held-out code.
+// Returns no value.
 func TestHeldOutRetiredRulesLeaveRegistryAndDispatch(t *testing.T) {
 	retired := map[string]bool{"design.hotspot-file": true, "maintainability.production-panic": true}
 	registry := Defaults()
@@ -38,6 +41,7 @@ func Crash() {
 //
 // It covers both catalogue membership and runtime execution on code each retired detector reported.
 // A failure means the catalogue still lists one of them, or an analyse run still reports its finding.
+// Returns no value.
 func TestRetiredLowPrecisionRulesLeaveRegistryAndDispatch(t *testing.T) {
 	retired := map[string]bool{
 		"naming.negated-boolean":       true,
@@ -83,7 +87,6 @@ func defaultRuleIDsThroughNaming() []string {
 		"dead-code.unused-private-function",
 		"dead-code.unused-private-type",
 		"dead-code.unused-private-var",
-		"dependency.go-mod-local-replace",
 		"dependency.go-mod-remote-replace",
 		"docs.comment-rubric",
 		"docs.config-field-comment",
@@ -92,8 +95,8 @@ func defaultRuleIDsThroughNaming() []string {
 		"docs.missing-return-doc",
 		"docs.package-comment",
 		"docs.suppression-without-rationale",
+		"docs.unexported-function-comment",
 		"maintainability.context-todo-production",
-		"maintainability.defer-in-loop",
 		"maintainability.ignored-error",
 		"maintainability.log-fatal-library",
 		"maintainability.loop-variable-address",
@@ -121,14 +124,16 @@ func defaultRuleIDsSecurityOnward() []string {
 		"security.github-actions-unpinned-action",
 		"security.http-client-no-timeout",
 		"security.http-server-no-timeout",
-		"security.insecure-random-secret",
+		"security.jwt-verify-bypass",
 		"security.open-redirect-candidate",
 		"security.path-traversal-file-access",
 		"security.permissive-file-mode",
+		"security.plaintext-transport-literal",
 		"security.request-body-without-limit",
 		"security.request-controlled-url",
 		"security.shell-command",
 		"security.template-injection-xss",
+		"security.timing-safe-comparison",
 		"security.tls-insecure-config",
 		"security.unsafe-deserialization",
 		"security.weak-crypto",
@@ -167,18 +172,10 @@ func defaultRuleIDsSecurityOnward() []string {
 // They enforce house-style conventions or are candidate checks that still need calibration.
 // An ID absent from the map reads as false, which means the rule must be on by default.
 func defaultDisabledRuleIDs() map[string]bool {
-	// Precision-floor M19 added seven rules on 2026-10-04: each was right less than half the time
-	// on fewer than ten findings, so it is off by default rather than deleted (ADR-021).
+	// The 0.6.0 precision review moved five sensitive-data rules to opt-in based on small samples (ADR-021).
 	return map[string]bool{
-		// Precision-floor M14 turned it off on 2026-10-09: after its repair its upper band was right on 23 of 40.
-		"complexity.cyclomatic":           true,
-		"dependency.go-mod-local-replace": true,
-		// Precision-floor M13 builds the parameter- and return-prose rules off by default until their own measurement passes.
-		"security.insecure-random-secret": true,
-		// Precision-floor M02 turned it off on 2026-10-14: fewer than ten findings remain after its repair.
-		"security.open-redirect-candidate": true,
-		// Precision-floor M02 turned it off on 2026-10-14: fewer than ten findings remain after its repair.
-		"security.request-body-without-limit":         true,
+		// Calibration turned it off on 2026-10-09: after its repair its upper band was right on 23 of 40.
+		"complexity.cyclomatic":                       true,
 		"sensitive-data.aws-access-key":               true,
 		"sensitive-data.connection-string":            true,
 		"sensitive-data.gcp-service-account":          true,

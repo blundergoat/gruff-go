@@ -6,9 +6,17 @@
 // The gates count code lines only; test files stay quiet, and generated files are checked only when the run includes ignored files.
 package rule
 
-import "testing"
+import (
+	"maps"
+	"reflect"
+	"testing"
+
+	"github.com/blundergoat/gruff-go/internal/finding"
+	"github.com/blundergoat/gruff-go/internal/parser"
+)
 
 // TestContextualGenericIgnoresShortGenericRange confirms generic range names are tolerated in short loops.
+// Returns no value.
 func TestContextualGenericIgnoresShortGenericRange(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -26,6 +34,7 @@ func Render(users []string) {
 
 // TestContextualGenericFlagsLongGenericRange checks that a six-line loop body over a five-line gate flags item.
 // The finding's range metadata must name users, the collection the loop variable could be named after.
+// Returns no value.
 func TestContextualGenericFlagsLongGenericRange(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -50,6 +59,7 @@ func Render(users []string) {
 }
 
 // TestContextualGenericHonoursConfiguredGenericNames checks that record is flagged when configured and unflagged with the default names.
+// Returns no value.
 func TestContextualGenericHonoursConfiguredGenericNames(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -75,6 +85,7 @@ func Render(records []string) {
 
 // TestContextualGenericFlagsAccumulatorsOnlyWhenGatesPass checks that out and result are the only reported symbols with MinFunctionLines set to 3.
 // With RequireMultiple false, it checks for three findings.
+// Returns no value.
 func TestContextualGenericFlagsAccumulatorsOnlyWhenGatesPass(t *testing.T) {
 	unit := parseOne(t, "pkg/file.go", `package pkg
 
@@ -118,6 +129,7 @@ func Single(users []string) []string {
 //
 // Comments and blank lines in the body are free, and a body one code line over the gate still reports with bodyLines 6 in its metadata.
 // The rule comes from FAMILY-CONTRACT section 12; search for "Code lines in every line count".
+// Returns no value.
 func TestContextualGenericCountsCodeLinesInLoopBody(t *testing.T) {
 	padded := parseOne(t, "pkg/file.go", `package pkg
 
@@ -163,6 +175,7 @@ func Render(users []string) {
 
 // TestContextualGenericCountsCodeLinesInFunction checks the function gate counts code lines only: the doc comment,
 // body comments and blank lines are free, and a function one code line over the gate still reports.
+// Returns no value.
 func TestContextualGenericCountsCodeLinesInFunction(t *testing.T) {
 	padded := parseOne(t, "pkg/file.go", `package pkg
 
@@ -200,6 +213,7 @@ func Build(users []string) []string {
 
 // TestContextualGenericSkipsTestAndGeneratedFiles ensures the rule ignores test and machine-generated files.
 // A generated file is still analysed when the run includes ignored files, so it must then report its one finding.
+// Returns no value.
 func TestContextualGenericSkipsTestAndGeneratedFiles(t *testing.T) {
 	testUnit := parseOne(t, "pkg/file_test.go", `package pkg
 
@@ -234,6 +248,7 @@ func Render(users []string) {
 }
 
 // TestContextualGenericIsDefaultEnabled asserts the rule ships on by default and runs at parser capability.
+// Returns no value.
 func TestContextualGenericIsDefaultEnabled(t *testing.T) {
 	definition := ContextualGenericRule{}.Definition()
 	if !definition.DefaultEnabled {
@@ -241,5 +256,75 @@ func TestContextualGenericIsDefaultEnabled(t *testing.T) {
 	}
 	if definition.Capability != CapabilityParser {
 		t.Error("naming.contextual-generic must be parser-capability")
+	}
+}
+
+// TestFunctionLengthAndContextualNamingComputeCodeLinesOnce counts the code-line computations for a file both rules measure.
+//
+// With shared facts in the Context the two rules compute the lines once between them, and each still reports what it reports alone.
+// Returns no value.
+func TestFunctionLengthAndContextualNamingComputeCodeLinesOnce(t *testing.T) {
+	unit := parseOne(t, "pkg/file.go", `package pkg
+
+func Render(users []string) {
+	for _, item := range users {
+		// Each user prints on its own line.
+		println(item)
+
+		println(item)
+		println(item)
+		println(item)
+		println(item)
+		println(item)
+	}
+}
+`)
+	length := FunctionLengthRule{MaxLines: 3}
+	naming := ContextualGenericRule{MinBodyLines: 5}
+	lengthAlone := length.AnalyzeUnit(unit, Context{})
+	namingAlone := naming.AnalyzeUnit(unit, Context{})
+	if len(lengthAlone) != 1 || len(namingAlone) != 1 {
+		t.Fatalf("the fixture must trip both rules, got %d function-length and %d naming findings", len(lengthAlone), len(namingAlone))
+	}
+
+	// Each rule goes first once, so a rule that computed its own lines would leave the count at zero after its turn.
+	for _, lengthFirst := range []bool{true, false} {
+		computations := 0
+		shared := Context{unitFacts: newUnitFacts(unit.Source, func(src string) map[int]bool {
+			computations++
+			return codeBearingLines(src)
+		})}
+		var lengthShared, namingShared []finding.Finding
+		if lengthFirst {
+			lengthShared = length.AnalyzeUnit(unit, shared)
+		} else {
+			namingShared = naming.AnalyzeUnit(unit, shared)
+		}
+		if computations != 1 {
+			t.Fatalf("function-length first = %v: %d computations after the first rule, want 1", lengthFirst, computations)
+		}
+		if lengthFirst {
+			namingShared = naming.AnalyzeUnit(unit, shared)
+		} else {
+			lengthShared = length.AnalyzeUnit(unit, shared)
+		}
+		if computations != 1 {
+			t.Fatalf("function-length first = %v: %d computations after both rules, want 1", lengthFirst, computations)
+		}
+		if !reflect.DeepEqual(lengthShared, lengthAlone) {
+			t.Errorf("function-length findings changed with shared lines: %#v, want %#v", lengthShared, lengthAlone)
+		}
+		if !reflect.DeepEqual(namingShared, namingAlone) {
+			t.Errorf("naming findings changed with shared lines: %#v, want %#v", namingShared, namingAlone)
+		}
+
+		// Facts prepared for one file must never answer for another file's text.
+		other := parser.Unit{Source: "package other\n\nvar total = 1\n"}
+		if got, want := shared.sharedCodeBearingLines(other), codeBearingLines(other.Source); !maps.Equal(got, want) {
+			t.Errorf("lines for another file's text = %v, want %v", got, want)
+		}
+		if computations != 1 {
+			t.Errorf("asking about another file's text ran the shared computation again: %d", computations)
+		}
 	}
 }

@@ -99,6 +99,7 @@ func (i *packageReferenceIndex) group(key packageReferenceKey) *packageReference
 }
 
 // sortGroups orders groups by directory, then package name, so project-rule findings come out in a stable order before callers emit them.
+// Returns no value.
 func (i *packageReferenceIndex) sortGroups() {
 	sort.Slice(i.ordered, func(left, right int) bool {
 		if i.ordered[left].key.dir != i.ordered[right].key.dir {
@@ -112,6 +113,7 @@ func (i *packageReferenceIndex) sortGroups() {
 //
 // file is one unit's syntax tree; each identifier node in it, declaration names included, adds one to identifierCounts for its spelling.
 // Spelling alone counts, so a field, method or local variable sharing a private declaration's name makes that declaration look used.
+// Returns no value.
 func (g *packageReferenceGroup) countIdentifiers(file *ast.File) {
 	ast.Inspect(file, func(node ast.Node) bool {
 		if ident, ok := node.(*ast.Ident); ok {
@@ -123,6 +125,7 @@ func (g *packageReferenceGroup) countIdentifiers(file *ast.File) {
 
 // collectPrivateDeclarations records top-level private declarations that candidate rules may judge.
 // unit is the parsed file whose top-level function and general declarations go to collectPrivateFunc and collectPrivateGenDecl.
+// Returns no value.
 func (g *packageReferenceGroup) collectPrivateDeclarations(unit parser.Unit) {
 	for _, decl := range unit.AST.Decls {
 		switch value := decl.(type) {
@@ -140,6 +143,7 @@ func (g *packageReferenceGroup) collectPrivateDeclarations(unit parser.Unit) {
 //
 // A name that isReservedFuncName reserves is skipped as well.
 // Unlike private types, vars and consts, functions declared in Go test files are recorded too.
+// Returns no value.
 func (g *packageReferenceGroup) collectPrivateFunc(unit parser.Unit, fn *ast.FuncDecl) {
 	if fn.Recv != nil || fn.Name == nil || !startsLowercase(fn.Name.Name) || isReservedFuncName(fn.Name.Name) {
 		return
@@ -151,6 +155,7 @@ func (g *packageReferenceGroup) collectPrivateFunc(unit parser.Unit, fn *ast.Fun
 //
 // unit is the file holding decl, and decl is routed by its token to collectPrivateTypes, collectPrivateVars or collectPrivateConsts.
 // Import declarations match none of those tokens and are ignored.
+// Returns no value.
 func (g *packageReferenceGroup) collectPrivateGenDecl(unit parser.Unit, decl *ast.GenDecl) {
 	switch decl.Tok {
 	case token.TYPE:
@@ -166,6 +171,7 @@ func (g *packageReferenceGroup) collectPrivateGenDecl(unit parser.Unit, decl *as
 //
 // unit is the file holding decl, and nothing is recorded when its path is a Go test file.
 // decl is a type group, and each spec whose name starts lowercase is recorded with its position.
+// Returns no value.
 func (g *packageReferenceGroup) collectPrivateTypes(unit parser.Unit, decl *ast.GenDecl) {
 	if isGoTestFile(unit.File.Path) {
 		return
@@ -183,6 +189,7 @@ func (g *packageReferenceGroup) collectPrivateTypes(unit parser.Unit, decl *ast.
 //
 // unit is the file holding decl, and nothing is recorded when its path is a Go test file.
 // decl is a var group whose specs are skipped when isRegistrationValueSpec matches; blank names and names not starting lowercase are skipped too.
+// Returns no value.
 func (g *packageReferenceGroup) collectPrivateVars(unit parser.Unit, decl *ast.GenDecl) {
 	if isGoTestFile(unit.File.Path) {
 		return
@@ -205,6 +212,7 @@ func (g *packageReferenceGroup) collectPrivateVars(unit parser.Unit, decl *ast.G
 //
 // unit is the file holding decl, and nothing is recorded when its path is a Go test file.
 // decl is a const group, skipped whole when any value uses iota; each single-name spec with a non-blank lowercase name is recorded.
+// Returns no value.
 func (g *packageReferenceGroup) collectPrivateConsts(unit parser.Unit, decl *ast.GenDecl) {
 	// A whole iota group is skipped, so an unused member of an enum-style const block never becomes a dead-code candidate.
 	if isGoTestFile(unit.File.Path) || genDeclUsesIota(decl) {

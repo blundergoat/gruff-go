@@ -337,6 +337,7 @@ func scopedReceiversForFuncType(parent map[string]bool, fnType *ast.FuncType, te
 
 // addTestingFieldNames records named testing receiver parameters in receivers.
 // It adds every name field declares except the blank identifier, without checking field's type; scopedReceiversForFuncType checks that first.
+// Returns no value.
 func addTestingFieldNames(field *ast.Field, receivers map[string]bool) {
 	for _, name := range field.Names {
 		if name.Name != "_" {
@@ -347,6 +348,7 @@ func addTestingFieldNames(field *ast.Field, receivers map[string]bool) {
 
 // removeFieldNames deletes parameter names that shadow inherited receivers.
 // It deletes every name field declares, except the blank identifier, from receivers whatever the type of field is.
+// Returns no value.
 func removeFieldNames(field *ast.Field, receivers map[string]bool) {
 	for _, name := range field.Names {
 		if name.Name != "_" {

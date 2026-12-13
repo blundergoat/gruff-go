@@ -18,6 +18,7 @@ import (
 //
 // SARIF marks a result baselineState:"new" only when a baseline was applied and that finding's BaselineStatus is "new".
 // The load failure must still surface as a baseline-stage diagnostic, so the user learns the baseline was not applied.
+// Returns no value.
 func TestAnalyzeMissingBaselineDoesNotMarkApplied(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "package main\n\nfunc main() {}\n")
@@ -46,6 +47,7 @@ func TestAnalyzeMissingBaselineDoesNotMarkApplied(t *testing.T) {
 
 // TestAnalyzeIsDeterministicExceptStartedAt checks that repeated scans have the same exit code and first scanned path.
 // Only those two fields are compared; a failure means two scans of one unchanged project disagreed on one of them.
+// Returns no value.
 func TestAnalyzeIsDeterministicExceptStartedAt(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "package main\n\nfunc main() {}\n")
@@ -66,6 +68,7 @@ func TestAnalyzeIsDeterministicExceptStartedAt(t *testing.T) {
 
 // TestAnalyzeExitsOneWhenFindingMeetsThreshold checks the threshold-driven exit code.
 // One finding from a warning-severity rule under a warning fail threshold must make the scan exit 1, and that finding must carry a fingerprint.
+// Returns no value.
 func TestAnalyzeExitsOneWhenFindingMeetsThreshold(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "package main\n")
@@ -94,6 +97,7 @@ func TestAnalyzeExitsOneWhenFindingMeetsThreshold(t *testing.T) {
 //
 // With a one-line budget the text-level rule still fires and the function-declaration rule stays silent.
 // The run must exit 0 with one bounded-deep-scan diagnostic that does not invalidate it, so the degradation is visible but not fatal.
+// Returns no value.
 func TestAnalyzeBoundedDeepScanRetainsTextRules(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "package main\n\nfunc main() {}\n")
@@ -125,6 +129,7 @@ func TestAnalyzeBoundedDeepScanRetainsTextRules(t *testing.T) {
 //
 // A composite carries underlyingFingerprints metadata and is dropped and counted when none of those fingerprints survive the diff filter.
 // Without this prune, --diff-base reports would keep composites even when the size or complexity evidence they composed was filtered out.
+// Returns no value.
 func TestPruneOrphanedCompositesDropsCompositesWithoutSurvivingEvidence(t *testing.T) {
 	survivingEvidence := finding.Finding{
 		RuleID:      "size.function-length",
@@ -172,6 +177,7 @@ func TestPruneOrphanedCompositesDropsCompositesWithoutSurvivingEvidence(t *testi
 // TestAnalyzeChangedRangesUseEnclosingFunction checks symbol-scope filtering against a change on line 8, inside changed().
 //
 // The finding for changed() must stay, the finding for the untouched stable() must be suppressed, and the suppressed total must be 1.
+// Returns no value.
 func TestAnalyzeChangedRangesUseEnclosingFunction(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", `package main
@@ -210,6 +216,7 @@ func changed() {
 
 // TestAnalyzeChangedScopeHunkExcludesSignatureFindings checks that hunk scope is line-exact.
 // A finding on the function signature is dropped when only an inner line is in the changed range, unlike the function-wide symbol scope.
+// Returns no value.
 func TestAnalyzeChangedScopeHunkExcludesSignatureFindings(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", `package main
@@ -243,6 +250,7 @@ func changed() {
 //
 // That is the coding-agent hook shape: the file must yield zero findings and appear in Skipped with source=config and the matching glob.
 // A control run without the ignore proves findingRule fires on the same file, and the file must also be listed in IgnoredPaths.
+// Returns no value.
 func TestAnalyzeExplicitIgnoredArgProducesNoFindings(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "ignored/bad.go", "package ignored\n")
@@ -283,6 +291,7 @@ func TestAnalyzeExplicitIgnoredArgProducesNoFindings(t *testing.T) {
 
 // TestAnalyzeDirectoryWalkReportsIgnoredPaths checks that ordinary directory discovery fills the cross-port paths.ignoredPaths list.
 // The config-ignored secret.go must appear in IgnoredPaths and have a source=config record in report.Paths.Skipped.
+// Returns no value.
 func TestAnalyzeDirectoryWalkReportsIgnoredPaths(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "package main\n")
@@ -314,6 +323,7 @@ func TestAnalyzeDirectoryWalkReportsIgnoredPaths(t *testing.T) {
 //
 // A changed-ranges scan over an ignored file must produce zero findings and record the config skip.
 // Otherwise a hook scoping to the agent's diff could surface a file the user excluded.
+// Returns no value.
 func TestAnalyzeDiffModeHonorsConfigIgnore(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "ignored/bad.go", "package ignored\n")
@@ -346,6 +356,7 @@ func TestAnalyzeDiffModeHonorsConfigIgnore(t *testing.T) {
 
 // TestAnalyzeIncludeIgnoredKeepsConfigIgnore checks that --include-ignored preserves config paths.ignore.
 // It never overrides config paths.ignore: the ignored file must stay unscanned, config-skipped and listed in IgnoredPaths.
+// Returns no value.
 func TestAnalyzeIncludeIgnoredKeepsConfigIgnore(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "ignored/bad.go", "package ignored\n")
@@ -380,6 +391,7 @@ func TestAnalyzeIncludeIgnoredKeepsConfigIgnore(t *testing.T) {
 //
 // Otherwise dead-code.unused-private-function would falsely flag a private helper in a changed file that an unchanged sibling still calls.
 // The patch touches the helper's own line, so the symbol-scope filter would keep a false finding; parsing the unchanged caller prevents it.
+// Returns no value.
 func TestAnalyzeDiffModeKeepsFullProjectContext(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "used.go", "package svc\n\nfunc helper() string {\n\treturn \"ok\"\n}\n")
@@ -505,6 +517,7 @@ func (functionDeclarationRule) AnalyzeUnit(unit parser.Unit, _ rule.Context) []f
 
 // writeFile writes contents to the file rel under root, creating parent directories as needed.
 // A failed directory or file write stops the test at once through t.Fatal.
+// Returns no value.
 func writeFile(t *testing.T, root, rel, contents string) {
 	t.Helper()
 	path := filepath.Join(root, rel)

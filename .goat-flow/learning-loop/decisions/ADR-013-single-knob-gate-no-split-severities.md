@@ -16,9 +16,9 @@ advisory / warning / error remain as per-rule informational labels and score wei
 
 ## Context
 
-The 1.0.0 team-adoption track (`.goat-flow/tasks/1.0.0/ISSUE.md`) imported a Qodana idea - per-severity count thresholds ("tolerate 200 warnings, fail on 5 errors") - as milestone M25. The maintainer rejected it. gruff's mission (ADR-011) is that a coding agent fixes *everything* - advisory, warning, and error alike - so the gate is binary (any finding fails until fixed) and tiering it by severity is pointless: "having both warning and error is pointless since the agent fixes by the warning point anyway." One severity + one value per rule is also simply easier to understand and operate.
+The 1.0.0 team-adoption track imported a Qodana idea - per-severity count thresholds ("tolerate 200 warnings, fail on 5 errors") - as milestone M25. The maintainer rejected it. gruff's mission (ADR-011) is that a coding agent fixes *everything* - advisory, warning, and error alike - so the gate is binary (any finding fails until fixed) and tiering it by severity is pointless: "having both warning and error is pointless since the agent fixes by the warning point anyway." One severity + one value per rule is also simply easier to understand and operate.
 
-Evidence: the directive deleted `M25` (removed from `.goat-flow/tasks/1.0.0/` on 2026-05-30) and resimplified `M26` to a single-knob new-findings gate. gruff's existing rules already comply - each ships one severity + one threshold (search `internal/rule/`: `Severity:` is one value per `Definition`). ADR-010's `minimumSeverity.<cmd>` (one value per command) is the sanctioned gate shape; M25's `failureConditions` matrix was the proposed violation.
+Evidence: the directive deleted `M25` (removed from the 1.0.0 task set on 2026-05-30) and resimplified `M26` to a single-knob new-findings gate. gruff's existing rules already comply - each ships one severity + one threshold (search `internal/rule/`: `Severity:` is one value per `Definition`). ADR-010's `minimumSeverity.<cmd>` (one value per command) is the sanctioned gate shape; M25's `failureConditions` matrix was the proposed violation.
 
 ## Failure Mode Comparison
 

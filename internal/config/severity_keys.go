@@ -10,9 +10,15 @@ package config
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
 )
+
+// configMigrationHint ends config errors for retired key shapes with the migrate-config command to run.
+// The migrated copy goes to a separate file, so the original YAML stays untouched while the user checks it.
+const configMigrationHint = "To migrate a 0.5 config, run `gruff-go migrate-config --config '.gruff-go.yaml' --output 'gruff-go.migrated.yaml'`. " +
+	"Use your config path for the input and retry analysis with `--config 'gruff-go.migrated.yaml'`."
 
 // SeverityFloor is the lowest severity a report displays, read from the scalar minimumSeverity key.
 //
@@ -29,7 +35,7 @@ type SeverityFloor struct {
 //
 // The data argument is the raw minimumSeverity JSON; a value that decodes as a string is stored in Value without a severity check.
 // JSON null decodes as the empty string, so it sets Value to empty, the same as an absent key.
-// Any shape other than a string or null, such as a per-command map, returns an error that points the reader to failOn for the exit gate.
+// It returns nil for a string or null, a migration error for a per-command map, or a type error for other shapes.
 func (floor *SeverityFloor) UnmarshalJSON(data []byte) error {
 	var scalar string
 
@@ -39,9 +45,14 @@ func (floor *SeverityFloor) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 
-	// A minimumSeverity map, number or list is refused here with an error telling the user to move the exit gate to failOn.
-	return fmt.Errorf("minimumSeverity is the display floor in 0.6.0 and takes one severity, not a per-command map; " +
-		"move the per-command exit gate to failOn, which is the key that gates the exit code")
+	// A per-command map is the old exit-gate form, so the error points to failOn and the migrate-config command.
+	var byCommand map[string]json.RawMessage
+	if err := json.Unmarshal(data, &byCommand); err == nil {
+		return fmt.Errorf("minimumSeverity is the display floor in 0.6.0 and takes one severity. " +
+			"Move the per-command exit gate to failOn. " + configMigrationHint)
+	}
+	// A number, list or boolean is not a severity at all, so the error lists the accepted values.
+	return fmt.Errorf("minimumSeverity takes one severity: advisory, warning, or error")
 }
 
 // MarshalJSON writes the scalar form, so a round-tripped configuration says what the loader will read.
@@ -122,7 +133,7 @@ func validateSeverityFloor(floor SeverityFloor) error {
 // FAMILY-CONTRACT.md section 5 makes markers unconditional and zero-payload, so accepting either key would falsely imply configurable redaction.
 //
 // The data argument is the configuration document as JSON; data that is not an object yields nil, leaving its shape to the strict decoder.
-// It returns an error when allowlists carries secretPreviews or sensitiveData carries previewAllowlist, whatever its value, and nil otherwise.
+// It returns one error naming each present key, allowlists.secretPreviews or sensitiveData.previewAllowlist, whatever its value; otherwise nil.
 func refuseRemovedPreviewKeys(data []byte) error {
 	var sections map[string]json.RawMessage
 	// Anything that is not an object is left for the strict decoder to describe; there is no key to refuse in it.
@@ -130,11 +141,19 @@ func refuseRemovedPreviewKeys(data []byte) error {
 		return nil
 	}
 	// Presence is the test, not content: an empty list reads as configured redaction just as a populated one does.
-	if sectionHasKey(sections["allowlists"], "secretPreviews") || sectionHasKey(sections["sensitiveData"], "previewAllowlist") {
-		return fmt.Errorf("allowlists.secretPreviews is removed in 0.6.0: FAMILY-CONTRACT.md section 5 makes category " +
-			"markers unconditional, so the key authorises nothing; delete it from the configuration")
+	// Both keys are collected, so a config carrying both gets one error naming each instead of a fix-and-retry loop.
+	var removed []string
+	if sectionHasKey(sections["allowlists"], "secretPreviews") {
+		removed = append(removed, "allowlists.secretPreviews")
 	}
-	return nil
+	if sectionHasKey(sections["sensitiveData"], "previewAllowlist") {
+		removed = append(removed, "sensitiveData.previewAllowlist")
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	return fmt.Errorf("Removed in 0.6.0: %s. FAMILY-CONTRACT.md section 5 makes category markers unconditional. %s",
+		strings.Join(removed, ", "), configMigrationHint)
 }
 
 // sectionHasKey reports whether a raw config section is an object carrying the named key, whatever its value.

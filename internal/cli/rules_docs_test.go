@@ -11,6 +11,7 @@ import (
 )
 
 // TestDocsRulesReferenceCoversRegistry catches registry/docs drift when rule IDs are added or renamed without a matching per-rule reference section.
+// Returns no value.
 func TestDocsRulesReferenceCoversRegistry(t *testing.T) {
 	root := repoRootForTest(t)
 	data, err := os.ReadFile(filepath.Join(root, "docs", "rules.md"))
@@ -34,6 +35,7 @@ func TestDocsRulesReferenceCoversRegistry(t *testing.T) {
 // TestDocsRulesPrecisionGuidanceMatchesRegistry keeps docs/rules.md and list-rules catalogue on the same reviewed recognition and mitigation text.
 //
 // A failure names a rule whose docs/rules.md section lacks one of its registry false-positive shapes or that shape's mitigation.
+// Returns no value.
 func TestDocsRulesPrecisionGuidanceMatchesRegistry(t *testing.T) {
 	root := repoRootForTest(t)
 	data, err := os.ReadFile(filepath.Join(root, "docs", "rules.md"))

@@ -226,7 +226,7 @@ scan_owned_prose_file() {
       record_semver_from_line "source-current" "$relative_path" "$line_number" "$line_text"
       continue
     fi
-    # This recognizes the stale pre-M16 contributing wording for migration.
+    # This recognizes the stale legacy contributing wording for migration.
     if [[ "$relative_path" == "CONTRIBUTING.md" && "$line_text" == *'currently on the `'*' line'* ]]; then
       record_series_from_line "source-current" "$relative_path" "$line_number" "$line_text"
       continue

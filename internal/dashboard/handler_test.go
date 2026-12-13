@@ -22,6 +22,7 @@ import (
 
 // TestHandlerServesShellOnRoot verifies the root path returns the dashboard shell HTML.
 // A failure means a user opening the dashboard root no longer gets the page title, controls panel, scan form or report frame.
+// Returns no value.
 func TestHandlerServesShellOnRoot(t *testing.T) {
 	handler := NewHandler(Options{ProjectRoot: "/tmp/proj"})
 	server := httptest.NewServer(handler)
@@ -54,6 +55,7 @@ func TestHandlerServesShellOnRoot(t *testing.T) {
 
 // TestHandlerScanRendersReportWithMetadata asserts /scan returns HTML with embedded metadata.
 // A failure means a scan run from the dashboard form no longer returns a report page carrying the gruff-scan-complete metadata.
+// Returns no value.
 func TestHandlerScanRendersReportWithMetadata(t *testing.T) {
 	tempDir := t.TempDir()
 	handler := NewHandler(Options{ProjectRoot: tempDir, FailOn: "medium"})
@@ -82,6 +84,7 @@ func TestHandlerScanRendersReportWithMetadata(t *testing.T) {
 //
 // The warning threshold makes the fixture's upper-band warning produce exit code 1.
 // A failure means the metadata command text differs from the expected flags and path; it is compared as text, not rerun as a scan.
+// Returns no value.
 func TestHandlerScanMetadataCommandIncludesParityFlags(t *testing.T) {
 	project := t.TempDir()
 	writeFile(t, filepath.Join(project, ".gitignore"), "ignored/\n")
@@ -124,6 +127,7 @@ func TestHandlerScanMetadataCommandIncludesParityFlags(t *testing.T) {
 
 // TestRunScanUsesProjectRootConfigWithoutChangingWorkingDirectory checks runScan reads the project's .gruff-go.yaml and leaves cwd as it was.
 // A failure means the size.file-length finding from maxLines 1 is missing, the report root is not the project, or the cwd moved.
+// Returns no value.
 func TestRunScanUsesProjectRootConfigWithoutChangingWorkingDirectory(t *testing.T) {
 	originalWD, err := os.Getwd()
 	if err != nil {
@@ -178,6 +182,7 @@ func hasFinding(findings []finding.Finding, ruleID string) bool {
 
 // TestRunScanRespectsCanceledContext checks runScan returns context.Canceled on cancel.
 // A failure means runScan ignored the canceled context or wrapped the error, which the direct err != context.Canceled check rejects.
+// Returns no value.
 func TestRunScanRespectsCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -196,6 +201,7 @@ func TestRunScanRespectsCanceledContext(t *testing.T) {
 
 // TestHandlerScanReturnsErrorDocOnInvalidProject ensures invalid projects produce an error page.
 // A failure means a user who enters a missing project path gets something other than the Scan failed page.
+// Returns no value.
 func TestHandlerScanReturnsErrorDocOnInvalidProject(t *testing.T) {
 	handler := NewHandler(Options{})
 	server := httptest.NewServer(handler)
@@ -215,6 +221,7 @@ func TestHandlerScanReturnsErrorDocOnInvalidProject(t *testing.T) {
 
 // writeFile writes a file in the test tree, creating directories as needed.
 // It writes content to path, truncating an existing file, and calls t.Fatalf if parent-directory creation or writing fails.
+// Returns no value.
 func writeFile(t *testing.T, path string, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -226,6 +233,7 @@ func writeFile(t *testing.T, path string, content string) {
 }
 
 // TestHandlerRejectsPostOnRoot ensures the root path returns 405 for POST requests.
+// Returns no value.
 func TestHandlerRejectsPostOnRoot(t *testing.T) {
 	handler := NewHandler(Options{})
 	server := httptest.NewServer(handler)
@@ -242,6 +250,7 @@ func TestHandlerRejectsPostOnRoot(t *testing.T) {
 }
 
 // TestHandlerUnknownPathIs404 ensures unrecognised routes return a 404 response.
+// Returns no value.
 func TestHandlerUnknownPathIs404(t *testing.T) {
 	handler := NewHandler(Options{})
 	server := httptest.NewServer(handler)
@@ -259,6 +268,7 @@ func TestHandlerUnknownPathIs404(t *testing.T) {
 
 // TestStateFromQueryAppliesDefaults verifies missing query keys fall back to option defaults.
 // A failure means a dashboard opened without query parameters no longer pre-fills the project, paths and failOn it was started with.
+// Returns no value.
 func TestStateFromQueryAppliesDefaults(t *testing.T) {
 	opts := Options{
 		ProjectRoot:  "/repo",
@@ -282,6 +292,7 @@ func TestStateFromQueryAppliesDefaults(t *testing.T) {
 
 // TestStateFromQueryOverridesDefaults verifies explicit query values override defaults.
 // A failure means a scan request that sets project, failOn or reportInteractive would get the server defaults instead.
+// Returns no value.
 func TestStateFromQueryOverridesDefaults(t *testing.T) {
 	opts := Options{ProjectRoot: "/repo", FailOn: "advisory"}
 	values := map[string][]string{
@@ -303,6 +314,7 @@ func TestStateFromQueryOverridesDefaults(t *testing.T) {
 
 // TestBuildScanOptionsIncludeIgnoredFromQuery checks query state propagates IncludeIgnored.
 // A failure means includeIgnored=1 from the form would not reach the scan, so gitignored files would stay skipped.
+// Returns no value.
 func TestBuildScanOptionsIncludeIgnoredFromQuery(t *testing.T) {
 	state := report.DashboardState{
 		Project:        "/repo",
@@ -317,6 +329,7 @@ func TestBuildScanOptionsIncludeIgnoredFromQuery(t *testing.T) {
 
 // TestBuildScanOptionsIncludeIgnoredFromOptionsDefault checks an unset state falls back to Options.IncludeIgnored.
 // A failure means a server started with IncludeIgnored on would skip gitignored files whenever the form leaves includeIgnored unset.
+// Returns no value.
 func TestBuildScanOptionsIncludeIgnoredFromOptionsDefault(t *testing.T) {
 	state := report.DashboardState{Project: "/repo", FailOn: "warning"}
 	scan := buildScanOptions(Options{IncludeIgnored: true}, state)
@@ -326,6 +339,7 @@ func TestBuildScanOptionsIncludeIgnoredFromOptionsDefault(t *testing.T) {
 }
 
 // TestStateFromQueryIncludeIgnoredOverride verifies includeIgnored=1 round-trips.
+// Returns no value.
 func TestStateFromQueryIncludeIgnoredOverride(t *testing.T) {
 	values := map[string][]string{"includeIgnored": {"1"}}
 	state := stateFromQuery(Options{}, values)
@@ -337,6 +351,7 @@ func TestStateFromQueryIncludeIgnoredOverride(t *testing.T) {
 // TestDefaultStatePicksUpFailOnFromConfig asserts ADR-010 precedence when the dashboard starts without a --fail-on flag.
 //
 // defaultState then reads failOn.dashboard from the project config, so the form shows the committed level, not the binary default.
+// Returns no value.
 func TestDefaultStatePicksUpFailOnFromConfig(t *testing.T) {
 	project := t.TempDir()
 	writeFile(t, filepath.Join(project, ".gruff-go.yaml"), `
@@ -352,6 +367,7 @@ failOn:
 
 // TestDefaultStateFallsBackToBinaryDefaultWithoutConfig asserts failOn falls back to the binary default none when the project has no config.
 // Per the user philosophy that viewing commands are artifact generators, findings never fail a dashboard scan by default; run errors still can.
+// Returns no value.
 func TestDefaultStateFallsBackToBinaryDefaultWithoutConfig(t *testing.T) {
 	project := t.TempDir()
 	// No .gruff-go.yaml in project.
@@ -363,6 +379,7 @@ func TestDefaultStateFallsBackToBinaryDefaultWithoutConfig(t *testing.T) {
 
 // TestDefaultStateServerFlagBeatsConfig asserts opts.FailOn, the --fail-on flag given when starting the dashboard, wins over failOn.dashboard.
 // That is the flag over config over default precedence; a failure means a committed config would override the user's --fail-on flag.
+// Returns no value.
 func TestDefaultStateServerFlagBeatsConfig(t *testing.T) {
 	project := t.TempDir()
 	writeFile(t, filepath.Join(project, ".gruff-go.yaml"), `
@@ -380,6 +397,7 @@ failOn:
 //
 // ScanScope diff must render as --diff-base HEAD, and the editor link comes from the server Options.
 // A failure means a checked flag or path is missing from the display string, which is compared as text, not run.
+// Returns no value.
 func TestDisplayCommandIncludesKeyFlags(t *testing.T) {
 	command := displayCommand(report.DashboardState{
 		Project:           "/repo",
@@ -455,6 +473,7 @@ func dashboardComplexFixture() string {
 
 // TestSplitPaths exercises comma-separated path normalisation cases.
 // A failure means stray commas or spaces in a paths value would leave blank or space-padded entries in the result.
+// Returns no value.
 func TestSplitPaths(t *testing.T) {
 	cases := []struct {
 		input string
@@ -489,6 +508,7 @@ func equalSlices(a, b []string) bool {
 }
 
 // TestHandlerRelativeProjectResolvesAbsoluteEditorLinks ensures relative --project . yields absolute vscode:// editor URIs.
+// Returns no value.
 func TestHandlerRelativeProjectResolvesAbsoluteEditorLinks(t *testing.T) {
 	project := t.TempDir()
 	if err := os.WriteFile(filepath.Join(project, "main.go"), []byte("package main\nfunc main() {}\n"), 0o600); err != nil {
@@ -519,6 +539,7 @@ func TestHandlerRelativeProjectResolvesAbsoluteEditorLinks(t *testing.T) {
 }
 
 // TestHandlerEnforcesLoopbackHostAndFramingHeaders blocks DNS-rebinding Host headers on local-only dashboards and sets framing headers.
+// Returns no value.
 func TestHandlerEnforcesLoopbackHostAndFramingHeaders(t *testing.T) {
 	handler := NewHandler(Options{ProjectRoot: t.TempDir()})
 	req := httptest.NewRequest(http.MethodGet, "http://evil.example:8765/", nil)
@@ -543,6 +564,7 @@ func TestHandlerEnforcesLoopbackHostAndFramingHeaders(t *testing.T) {
 }
 
 // TestDashboardErrorMetadataNoBaselineCommandAndQueryFailOn covers error metadata injection, --no-baseline display, and query failOn resolution.
+// Returns no value.
 func TestDashboardErrorMetadataNoBaselineCommandAndQueryFailOn(t *testing.T) {
 	project := t.TempDir()
 	writeFile(t, filepath.Join(project, ".gruff-go.yaml"), "schemaVersion: gruff-go.config.v0.1\nfailOn:\n  dashboard: error\n")

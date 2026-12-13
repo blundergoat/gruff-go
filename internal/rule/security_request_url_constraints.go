@@ -402,6 +402,7 @@ func assignedRootName(target ast.Expr) (string, bool) {
 //
 // Only != comparisons in condition, alone or joined by ||, are read, and recordParsedDestinationComparison handles each one.
 // Only a comparison of Scheme, Host or Hostname() on a local in parsedURLNames against a quoted literal updates evidenceByName.
+// Returns no value.
 func collectParsedDestinationEvidence(condition ast.Expr, parsedURLNames map[string]bool, evidenceByName map[string]parsedDestinationEvidence) {
 	condition = unwrapRequestExprParens(condition)
 	binaryCondition, isBinary := condition.(*ast.BinaryExpr)
@@ -426,6 +427,7 @@ func collectParsedDestinationEvidence(condition ast.Expr, parsedURLNames map[str
 //
 // The comparison may put the string literal on either side; it must test a Scheme, Host or Hostname of a local in parsedURLNames.
 // An http or https scheme or a non-empty host literal sets the matching flag on that local's entry in evidenceByName.
+// Returns no value.
 func recordParsedDestinationComparison(comparison *ast.BinaryExpr, parsedURLNames map[string]bool, evidenceByName map[string]parsedDestinationEvidence) {
 	parsedURLName, fieldName, allowedLiteral, isURLComparison := parsedURLLiteralComparison(comparison.X, comparison.Y, parsedURLNames)
 	// Users may write the literal on the left, so inspect the reverse order too.

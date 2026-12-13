@@ -11,6 +11,7 @@ import (
 
 // TestValidateContract checks representative accepted patterns and rejected forms in the repository-relative path-pattern grammar.
 // A failure means a valid pattern was rejected, an invalid one was accepted, or an error lost the phrase that tells the user what to fix.
+// Returns no value.
 func TestValidateContract(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -51,6 +52,7 @@ func TestValidateContract(t *testing.T) {
 
 // TestMatchesContract pins segment boundaries, normalisation, exact matching, and the two equivalent recursive-directory spellings.
 // A failure means a file would be matched or missed against what its pattern says.
+// Returns no value.
 func TestMatchesContract(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -88,6 +90,7 @@ func TestMatchesContract(t *testing.T) {
 }
 
 // TestFirstMatchContract verifies ordering, verbatim return values, duplicate handling, empty inputs, and agreement with MatchesAny.
+// Returns no value.
 func TestFirstMatchContract(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -129,6 +132,7 @@ func TestFirstMatchContract(t *testing.T) {
 
 // FuzzPathfilterNoPanic sends arbitrary patterns and paths through every public entry point.
 // Callers are not guaranteed to validate first, so malformed patterns must stay safe.
+// Returns no value.
 func FuzzPathfilterNoPanic(f *testing.F) {
 	f.Add("ignored/", "ignored/main.go")
 	f.Add("[", "./nested/file.go")
@@ -145,6 +149,7 @@ func FuzzPathfilterNoPanic(f *testing.F) {
 }
 
 // FuzzFirstMatchAgreement proves that valid candidate lists return the earliest matching pattern and that MatchesAny reports the same boolean.
+// Returns no value.
 func FuzzFirstMatchAgreement(f *testing.F) {
 	f.Add("*.go", "docs/**", "main.go")
 	f.Add("ignored/", "ignored/**", "ignored/nested/main.go")

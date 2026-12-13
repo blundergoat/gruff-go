@@ -1,7 +1,8 @@
 // Package cli tests migrate-config upgrades from 0.5 configurations to the 0.6 schema.
 //
-// Each test verifies real legacy shapes: renaming minimumSeverity maps to failOn, stripping retired rules and
-// preview allowlists, adding missing schemaVersion, preserving untouched settings, and refusing existing outputs.
+// Each test feeds a real legacy shape: minimumSeverity becomes failOn, and retired rules and preview allowlists are removed.
+// A missing schemaVersion is added, untouched settings pass through, and an existing output file is refused.
+// An explicit selection containing only rules retired in 0.7.0 must still select no active rules after migration.
 package cli
 
 import (
@@ -48,6 +49,7 @@ rules:
 `
 
 // TestMigrateConfigRewritesLegacyKeysAndRetiredRules checks dry-run and write paths on a 0.5-style config.
+// Returns no value.
 func TestMigrateConfigRewritesLegacyKeysAndRetiredRules(t *testing.T) {
 	root := t.TempDir()
 	srcPath := filepath.Join(root, "legacy.yaml")
@@ -103,6 +105,7 @@ func TestMigrateConfigRewritesLegacyKeysAndRetiredRules(t *testing.T) {
 }
 
 // TestMigrateConfigReportsCurrentConfigWithoutChanges confirms an already-valid 0.6 config passes through unchanged.
+// Returns no value.
 func TestMigrateConfigReportsCurrentConfigWithoutChanges(t *testing.T) {
 	root := t.TempDir()
 	current := "schemaVersion: \"" + config.SchemaVersion + "\"\n\nfailOn:\n  summary: advisory\n"
@@ -117,5 +120,61 @@ func TestMigrateConfigReportsCurrentConfigWithoutChanges(t *testing.T) {
 	}
 	if !strings.Contains(out.String(), "is already current; no changes.") {
 		t.Fatalf("expected already-current message; got:\n%s", out.String())
+	}
+}
+
+// TestMigrateConfigPreservesRetiredOnlySelection checks that migration preserves a selection of one rule retired in 0.7.0.
+// Both the inline rules list and the select block list must survive, or the migrated config would turn the default rules on.
+// Returns no value.
+func TestMigrateConfigPreservesRetiredOnlySelection(t *testing.T) {
+	for name, selection := range map[string]string{
+		"defer":         "selection:\n  rules: [maintainability.defer-in-loop]\n",
+		"local replace": "select:\n  - dependency-go-mod-local-replace\n",
+		"random":        "selection:\n  rules: [security.insecure-random-secret]\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			srcPath := filepath.Join(root, "old.yaml")
+			outPath := filepath.Join(root, "migrated.yaml")
+			legacy := "minimumSeverity:\n  analyse: advisory\n" + selection
+			if err := os.WriteFile(srcPath, []byte(legacy), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var stdout, stderr bytes.Buffer
+			if code := Main([]string{"migrate-config", "--config", srcPath, "--output", outPath}, &stdout, &stderr); code != 0 {
+				t.Fatalf("migrate-config exit = %d; stderr = %s", code, &stderr)
+			}
+			migrated, err := os.ReadFile(outPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(string(migrated), selection) {
+				t.Fatalf("migration dropped the explicit selection and would enable the defaults:\n%s", migrated)
+			}
+		})
+	}
+}
+
+// TestMigrateConfigKeepsOneIDOfAnAllRetiredSelection checks a selection that names only rules retired in 0.7.0, in both spellings.
+// Migration keeps the first retired ID in canonical form and removes the rest; an emptied list would turn the default rules on.
+// Returns no value.
+func TestMigrateConfigKeepsOneIDOfAnAllRetiredSelection(t *testing.T) {
+	root := t.TempDir()
+	srcPath := filepath.Join(root, "old.yaml")
+	outPath := filepath.Join(root, "migrated.yaml")
+	legacy := "minimumSeverity:\n  analyse: advisory\nselection:\n  rules: [maintainability-defer-in-loop, security.insecure-random-secret]\n"
+	if err := os.WriteFile(srcPath, []byte(legacy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := Main([]string{"migrate-config", "--config", srcPath, "--output", outPath}, &stdout, &stderr); code != 0 {
+		t.Fatalf("migrate-config exit = %d; stderr = %s", code, &stderr)
+	}
+	migrated, err := os.ReadFile(outPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(migrated), "  rules: [maintainability.defer-in-loop]\n") || strings.Contains(string(migrated), "insecure-random-secret") {
+		t.Fatalf("migration should keep only the first retired ID so the selection stays explicit:\n%s", migrated)
 	}
 }

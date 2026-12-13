@@ -15,6 +15,7 @@ import (
 //
 // Each discovery, parse, baseline and diff stage, under every --fail-on threshold including the disabled gate, must exit 2.
 // A failure names the stage and threshold whose run let the finding gate decide the exit code instead.
+// Returns no value.
 func TestDiagnosticExitContractAcrossStagesAndThresholds(t *testing.T) {
 	stages := []string{"discovery", "parse", "baseline", "diff"}
 	thresholds := []finding.FailThreshold{
@@ -45,6 +46,7 @@ func TestDiagnosticExitContractAcrossStagesAndThresholds(t *testing.T) {
 //
 // Clean, gate-disabled and below-threshold runs exit 0; runs with a finding at or above the threshold exit 1.
 // A failure means findings alone set the wrong exit code, for example a disabled gate that still fails CI.
+// Returns no value.
 func TestDiagnosticExitContractKeepsFindingGateSeparate(t *testing.T) {
 	tests := []struct {
 		name      string

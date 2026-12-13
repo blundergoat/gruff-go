@@ -7,6 +7,7 @@ package rule
 import "testing"
 
 // TestTemplateInjectionXSSRule covers unescaped HTML response shapes and the auto-escaped or escaped cases that must not fire.
+// Returns no value.
 func TestTemplateInjectionXSSRule(t *testing.T) {
 	tests := []struct {
 		name string

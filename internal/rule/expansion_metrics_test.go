@@ -5,6 +5,7 @@
 package rule
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
@@ -13,6 +14,7 @@ import (
 
 // TestParameterCountRule verifies the parameter-count threshold and metadata payload.
 // Only the nine-parameter Wide reports, with parameters=9 in its metadata, and size.parameter-count must be on by default.
+// Returns no value.
 func TestParameterCountRule(t *testing.T) {
 	unit := parseOne(t, "sample.go", `package sample
 
@@ -46,6 +48,7 @@ func (Builder) Many(a, b, c, d, e int) {}
 
 // TestParameterCountHandlesNestedSignatureSyntax checks generic, function-typed and grouped parameters count four on Transform.
 // It also checks an options struct for y, z and value clears the finding, and the catalogue's first false-positive shape has a mitigation.
+// Returns no value.
 func TestParameterCountHandlesNestedSignatureSyntax(t *testing.T) {
 	driftUnit := parseOne(t, "signature.go", `package sample
 
@@ -85,6 +88,7 @@ func Transform[T ~int](x func(int) error, options TransformOptions[T]) error {
 
 // TestNestingDepthRule checks Deep, six blocks deep, reports depth=6 while Shallow stays quiet, and that the rule is on by default.
 // Five nested ifs in a function literal inside Outer also produce no findings with the default rule.
+// Returns no value.
 func TestNestingDepthRule(t *testing.T) {
 	deep := parseOne(t, "deep.go", `package sample
 
@@ -157,6 +161,7 @@ func Outer() {
 
 // TestExportedSymbolCommentRule checks undocumented exported funcs, types, consts, vars and methods on exported types are reported.
 // Documented or unexported symbols, methods on unexported types and exports in a _test.go file must stay quiet; the rule runs by default.
+// Returns no value.
 func TestExportedSymbolCommentRule(t *testing.T) {
 	unit := parseOne(t, "sample.go", `package sample
 
@@ -231,6 +236,7 @@ func ExportedTestHelper() {}
 //
 // Undocumented methods on an exported generic type are reported, and those on an unexported generic type are not.
 // A nesting-depth finding inside a generic method names it Stack.Deep, never the bare method name.
+// Returns no value.
 func TestGenericMethodsCarryTheirBaseTypeSymbol(t *testing.T) {
 	unit := parseOne(t, "stack.go", `package sample
 
@@ -285,6 +291,7 @@ func (s *Stack[T]) Deep(a, b, c bool) {
 
 // TestExportedSymbolCommentRuleCanIgnoreInternalPackages sets ignoreInternalPackages to true in the rule options.
 // The findings omit VisibleInsideModule under internal/service and contain only the symbol VisibleOutsideModule under pkg/api.
+// Returns no value.
 func TestExportedSymbolCommentRuleCanIgnoreInternalPackages(t *testing.T) {
 	internalUnit := parseOne(t, "internal/service/service.go", `package service
 
@@ -318,6 +325,7 @@ func VisibleOutsideModule() {}
 
 // TestExportedSymbolCommentRuleCanIncludeInternalPackages sets ignoreInternalPackages to false in the rule options.
 // An undocumented export under internal/service must then report docs.exported-symbol-comment.
+// Returns no value.
 func TestExportedSymbolCommentRuleCanIncludeInternalPackages(t *testing.T) {
 	internalUnit := parseOne(t, "internal/service/service.go", `package service
 
@@ -340,6 +348,7 @@ func VisibleInsideModule() {}
 
 // TestExportedSymbolCommentRuleInternalPackagesCoverGenericCallables checks generic exports with ignoreInternalPackages explicitly true and false.
 // With true, the default, it reports nothing under internal/; with false it reports exactly Box.Get, Pair.Len and Map.
+// Returns no value.
 func TestExportedSymbolCommentRuleInternalPackagesCoverGenericCallables(t *testing.T) {
 	unit := parseOne(t, "internal/service/service.go", `package service
 
@@ -415,6 +424,7 @@ func exportedFuncMessages(t *testing.T, src string) map[string]string {
 
 // assertExportedFuncMessages fails the test when got and want differ in symbol count or in the message got holds for a symbol in want.
 // It reports each mismatch with t.Errorf, so the test keeps running, and a symbol missing from got reads as an empty message.
+// Returns no value.
 func assertExportedFuncMessages(t *testing.T, got map[string]string, want map[string]string) {
 	t.Helper()
 	if len(got) != len(want) {
@@ -427,8 +437,53 @@ func assertExportedFuncMessages(t *testing.T, got map[string]string, want map[st
 	}
 }
 
+// TestCallablePlaceholders checks name-only comments on functions and methods at both visibilities.
+// Returns no value.
+func TestCallablePlaceholders(t *testing.T) {
+	unit := parseOne(t, "declarations.go", `package p
+// Writer writes entries.
+type Writer struct{}
+// Save ...
+func (Writer) Save(name string) error { return nil }
+// put ...
+func put(name string) error { return nil }
+`)
+	for _, result := range [][]finding.Finding{
+		(ExportedSymbolCommentRule{}).AnalyzeUnit(unit, Context{}),
+		(UnexportedFunctionCommentRule{}).AnalyzeUnit(unit, Context{}),
+	} {
+		if len(result) != 1 || !strings.Contains(result[0].Message, `describe parameter "name"; say when an error is returned`) {
+			t.Errorf("findings = %#v, want one request for the parameter and error docs", result)
+		}
+	}
+}
+
+// TestMarkerOnlyDeclarations checks that generator metadata can accompany prose but cannot replace it.
+// Returns no value.
+func TestMarkerOnlyDeclarations(t *testing.T) {
+	got := exportedFuncMessages(t, `package p
+// +kubebuilder:object:root=true
+type Widget struct{}
+// +kubebuilder:object:root=true
+// Record holds the saved data.
+type Record struct{}
+// +optional
+func Read() {}
+/*
+ * +optional
+ */
+type Annotated struct{}
+`)
+	assertExportedFuncMessages(t, got, map[string]string{
+		"Widget":    `exported type "Widget" has no doc comment`,
+		"Annotated": `exported type "Annotated" has no doc comment`,
+		"Read":      `exported function "Read" has no doc comment`,
+	})
+}
+
 // TestExportedFuncMessageNamesEachParameter pins that the default-on message names every parameter of an
 // undocumented callable, skipping blank parameters and context, HTTP and testing handles.
+// Returns no value.
 func TestExportedFuncMessageNamesEachParameter(t *testing.T) {
 	got := exportedFuncMessages(t, `package sample
 
@@ -456,6 +511,7 @@ func Check(t *testing.T) {}
 
 // TestExportedFuncMessageAsksForReturnValueOnlyWhenOneExists pins that the message asks for the returned
 // value(s) only when the signature has a non-error result.
+// Returns no value.
 func TestExportedFuncMessageAsksForReturnValueOnlyWhenOneExists(t *testing.T) {
 	got := exportedFuncMessages(t, `package sample
 
@@ -477,6 +533,7 @@ func Reset() {}
 
 // TestExportedFuncMessageAsksForErrorsOnlyWhenCallableCanFail pins that the message asks when an error is
 // returned only when a result has the type error.
+// Returns no value.
 func TestExportedFuncMessageAsksForErrorsOnlyWhenCallableCanFail(t *testing.T) {
 	got := exportedFuncMessages(t, `package sample
 
