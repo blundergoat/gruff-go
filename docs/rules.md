@@ -729,6 +729,8 @@ rules:
 
 Flags Go files that import `archive/zip` or `archive/tar` and join an archive entry `Name` into an extraction destination with `filepath.Join` or `path.Join` without containment evidence. An entry name is the `Name` of a tar header read with `Next` from a tar reader, of a zip entry ranged or indexed from a `File` list, or of a value declared as `*tar.Header`, `*zip.File` or `zip.FileHeader`, including locals assigned from it. A tar reader is one made by `tar.NewReader`, one returned by a function in the same file, or a struct field declared `*tar.Reader`. Any other `Name` field, such as a configured stream name, is not an entry name. Function literals are checked too, together with the guards of the bodies around them. Evidence is `filepath.IsLocal`, `Localize` or a `".."` test on the entry name, a checked `filepath.Rel` result over the joined path, `os.OpenInRoot` or `os.OpenRoot`, or `strings.HasPrefix` over the joined path against a base that ends in a path separator, such as `filepath.Clean(dest)+string(os.PathSeparator)`. A same-package helper counts when the entry or joined path is passed to the parameter its body checks and the helper uses the result. Production scans look up helpers in production source. A bare prefix test lets a sibling such as `/dest-evil` through, and a `".."` test on the joined path sees nothing because `Join` has already removed the dots, so neither suppresses.
 
+**Known limitation.** The rule can miss ZIP entries passed around as slices, including `[]*zip.File` parameters.
+
 Each finding's metadata carries the archive entry expression and the missing check kind.
 
 **Remediation.** Clean the joined path and verify it remains inside the extraction root before creating files.

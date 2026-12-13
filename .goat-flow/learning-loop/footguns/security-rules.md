@@ -1,6 +1,6 @@
 ---
 category: security-rules
-last_reviewed: 2026-12-09
+last_reviewed: 2026-12-13
 ---
 
 # Security-Rule Footguns
@@ -170,6 +170,17 @@ In 0.7.0 review probes this cut both ways. A `const serviceURL = "http://…"` i
 How to avoid:
 - Read same-package declarations through `samePackageSiblings` (`internal/rule/security_timing_compare.go`, search: `func samePackageSiblings`). It skips `_test.go` siblings when the scanned file is production code and keeps them for a test file.
 - Give a new sibling-reading rule one fixture whose sibling is a `_test.go` file. `internal/rule/security_path_traversal_test.go` (search: `helper declared only in a test file reports`) and `internal/rule/security_plaintext_transport_test.go` (search: `constant in a test file stays quiet`) pin the two directions.
+
+## Footgun: an assignment map misses callback parameters
+
+**Status:** active | **Created:** 2026-12-13 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Check what a call refers to before looking up a package function by name.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Check the identifier's binding even when the function body never assigns to it. A callback parameter has a binding as soon as it's declared. A function in a sibling file can be unresolved in the current file.
+
+At `106551b`, a callback named `digest` inherited a package function's classification. Renaming just the parameter to `callback` took the finding count from one to zero. Both names now give zero. See `internal/rule/security_timing_compare.go` (search: `func (b *timingBody) digestCall`) and `internal/rule/security_timing_compare_test.go` (search: `callback shadows sibling helper`).
 
 ## Resolved Entries
 

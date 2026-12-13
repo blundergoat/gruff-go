@@ -449,6 +449,7 @@ func passwordSum(password string) string {
 		want     int
 	}{
 		{"sibling hash helper reports", []parser.Unit{helper}, "package sample\n\nfunc check(password, given string) bool { return passwordSum(password) == given }\n", 1},
+		{"callback shadows sibling helper", []parser.Unit{helper}, "package sample\n\nfunc check(passwordSum func(string) string, password, given string) bool { return passwordSum(password) == given }\n", 0},
 		{"sibling constant stays quiet", []parser.Unit{helper}, "package sample\n\nfunc check(password string) bool { return passwordSum(password) == pinnedDigest }\n", 0},
 		{"helper in another package stays quiet", []parser.Unit{otherPackage}, "package sample\n\nfunc check(password, given string) bool { return passwordSum(password) == given }\n", 0},
 		{"helper of another package in the same directory stays quiet", []parser.Unit{externalTestPackage}, "package sample\n\nfunc check(password, given string) bool { return passwordSum(password) == given }\n", 0},

@@ -5,6 +5,7 @@
 ### Fixed
 
 - Scans through a directory symlink now honour `paths.ignore` entries for files under the link, including during `hook --diff` comparisons. If the link points to the project root, these exclusions no longer count unread baseline findings as resolved.
+- `security.timing-safe-comparison` no longer flags a callback just because it shares a name with a package function that returns a digest.
 
 ## v0.7.0 - 2026-12-12
 

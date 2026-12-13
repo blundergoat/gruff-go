@@ -454,7 +454,8 @@ func (b *timingBody) digestCall(call *ast.CallExpr) digestKind {
 		if fun.Name == "string" && len(call.Args) == 1 {
 			return b.digestOf(call.Args[0])
 		}
-		if _, local := b.defs[fun.Obj]; b.scan != nil && !local {
+		// A callback parameter has a binding even without an assignment. A sibling function can be unresolved in this file.
+		if b.scan != nil && (fun.Obj == nil || fun.Obj.Kind == ast.Fun) {
 			return b.scan.helperKind(fun.Name)
 		}
 	case *ast.ArrayType:
