@@ -1,6 +1,6 @@
 # AGENTS.md - gruff-go
 
-<!-- goat-flow version: 1.20.0 -->
+<!-- goat-flow version: 1.21.0 -->
 
 Go code-quality scanner. Guidance revision v1.13.1 (2026-07-13).
 
@@ -19,12 +19,12 @@ This checkout is the target project. Installed GOAT Flow package templates under
 ## Autonomy Tiers
 **Always:** Read relevant project files before changing them. Run `make check` after touching Go source. Preserve existing user edits.
 
-**Ask First:** Before changing `package.json`, `package-lock.json`, `.goat-flow/hooks/`, `.codex/config.toml`, `.codex/hooks.json`, `.goat-flow/config.yaml`, schema versions (`SchemaVersion` constants, `gruff-go.*.v0.1`), the rule registry's `Defaults()` policy, or anything that flips the dogfood `go run ./cmd/gruff-go analyse .` from grade A. State the intended edit, the files read, any matching footgun/lesson entries, and the rollback command. For breaking CLI/schema changes, also note the `CHANGELOG.md` entry that will record the break.
+**Ask First:** Before changing `package.json`, `package-lock.json`, `.goat-flow/hooks/`, `.agents/hooks.json`, `.codex/config.toml`, `.codex/hooks.json`, `.goat-flow/config.yaml`, schema versions (`SchemaVersion` constants, `gruff-go.*.v0.1`), the rule registry's `Defaults()` policy, or anything that flips the dogfood `go run ./cmd/gruff-go analyse .` from grade A. State the intended edit, the files read, any matching footgun/lesson entries, and the rollback command. For breaking CLI/schema changes, also note the `CHANGELOG.md` entry that will record the break.
 
 **Never:** Do not edit `node_modules/`, `.idea/`, `.git/`, or other agents' instruction surfaces (`CLAUDE.md`, `.claude/`, `GEMINI.md`, `.gemini/`) unless the user explicitly widens scope. Do not bypass safety hooks (`--no-verify`, `--no-gpg-sign`).
 
 ## Hard Rules
-- `AGENTS.md` is the Codex root instruction file; do not defer to `CLAUDE.md`.
+- `AGENTS.md` is the Codex and Antigravity root instruction file; do not defer to `CLAUDE.md`.
 - Skills in `.agents/skills/` are installed verbatim; project-specific knowledge belongs in `.goat-flow/`.
 - Keep `AGENTS.md` concise; move domain and architecture detail to cold-path docs.
 - Use `rg`/`rg --files` for search. Open matching learning-loop entries before acting.
@@ -47,8 +47,8 @@ Use conventional commits (`type(scope): subject` or `type: subject`); no ticket 
 - `go run ./cmd/gruff-go analyse .` — dogfood scan; must return grade A with zero findings on `main`.
 - `UPDATE_GOLDEN=1 go test ./internal/cli/...` — regenerate CLI golden snapshots after a rendered-format change. Always review the diff.
 - `scripts/bump-version.sh <new-version>` — update every in-tree version literal in one shot and regenerate goldens.
-- `node .goat-flow/hooks/deny-dangerous.mjs --self-test && node .goat-flow/hooks/gruff-code-quality.mjs --self-test=smoke` — verify installed safety and code-quality hooks.
-- `node node_modules/@blundergoat/goat-flow/dist/cli/cli.js audit . --agent codex` — GOAT Flow setup audit.
+- `node .goat-flow/hooks/deny-dangerous.mjs --self-test && node .goat-flow/hooks/deny-git-mutations.mjs --self-test && node .goat-flow/hooks/gruff-code-quality.mjs --self-test=smoke` — verify installed safety and code-quality hooks.
+- `node node_modules/@blundergoat/goat-flow/dist/cli/cli.js audit . --agent codex` — GOAT Flow setup audit (use `--agent antigravity` for Antigravity).
 
 ## Execution Loop: READ → SCOPE → ACT → VERIFY
 
@@ -102,7 +102,7 @@ Every line in this hot-path file must be a behavioral rule, scope boundary, comm
 | Skill reference (meta) | `.goat-flow/skill-docs/` |
 | Security policy (optional; read by `goat-security`) | `.goat-flow/security-policy.md` |
 | Tool playbooks (README index for CLI/MCP availability checks; examples: browser-use, page-capture, skill-quality-testing) | `.goat-flow/skill-docs/playbooks/` — read BEFORE declaring a tool unavailable |
-| Codex skills/config | `.agents/skills/`, `.codex/config.toml`, `.codex/hooks.json`, `.goat-flow/hooks/` |
+| Codex & Antigravity skills/config | `.agents/skills/`, `.agents/hooks.json`, `.codex/config.toml`, `.codex/hooks.json`, `.goat-flow/hooks/` |
 | Application entrypoint | `cmd/gruff-go/main.go` |
 | Application packages | `internal/{cli,source,parser,rule,config,baseline,diff,finding,scoring,analysis,report,dashboard,pathfilter}/` |
 | Dogfood scanner config | `.gruff-go.yaml` |
