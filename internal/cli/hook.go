@@ -122,7 +122,7 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 	}
 	// Compare only eligible paths. If all explicit operands were ignored, an empty list must never trigger a whole-project Git scan.
 	operands := scanFlags.paths
-	scanFlags.paths = pathsRelativeToProject(projectRoot, operands, analysisReport.Paths.Skipped)
+	scanFlags.paths, hookScan.baseAliases = pathsRelativeToProject(projectRoot, operands, analysisReport.Paths.Skipped)
 	scanFlags.allPathsExcluded = len(operands) != 0 && len(scanFlags.paths) == 0
 	scanContext := context.Background()
 	gitBaseWarningWritten := false

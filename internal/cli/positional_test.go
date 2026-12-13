@@ -690,6 +690,33 @@ func TestLinkedModuleExclusions(t *testing.T) {
 	}
 }
 
+// TestLinkedDirectoryWithinProject checks that a same-project link preserves descendant exclusions in both hook trees.
+// The malformed file must never reach the parser, even when Git exports only the real directory.
+// Returns no value.
+func TestLinkedDirectoryWithinProject(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\npaths:\n  ignore: [alias/hidden.go]\n")
+	writeFile(t, root, "real/app.go", "package sample\n")
+	writeFile(t, root, "real/hidden.go", "package (\n")
+	hookRunGit(t, root, "init", "-q")
+	hookRunGit(t, root, "add", ".")
+	hookRunGit(t, root, "-c", "user.name=Tests", "-c", "user.email=tests@example.invalid", "commit", "-qm", "base")
+	if err := os.Symlink("real", "alias"); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	assertAnalyseConfigSkip(t, []string{"alias"}, "alias/hidden.go", "alias/hidden.go", 0)
+	// The first input drops out before Git export. The remaining directory must keep its alias.
+	report, code := runHookReport(t, "hook", "--config", ".gruff-go.yaml", "--diff", "HEAD", "alias/hidden.go", "alias")
+	if code != 0 || !report.Run.Baseline.Applied || report.Run.AnalysedFiles != 1 {
+		t.Fatalf("hook through link: exit %d, run=%+v, diagnostics=%+v", code, report.Run, report.Diagnostics)
+	}
+	want := hookIgnoredPath{Path: "alias/hidden.go", Source: "config", Pattern: "alias/hidden.go"}
+	if got := report.Ignored.Paths; len(got) != 1 || got[0] != want {
+		t.Fatalf("ignored = %+v, want only %+v", got, want)
+	}
+}
+
 // TestHookBaseRetainsIgnoredAlias keeps an excluded link and an implicit ignored target out of Git analysis.
 // Returns no value.
 func TestHookBaseRetainsIgnoredAlias(t *testing.T) {

@@ -137,6 +137,8 @@ type hookBaseScan struct {
 	registry rule.Registry
 	// ignoredPathPatterns are the discovery ignore globs both runs apply.
 	ignoredPathPatterns []string
+	// baseAliases keeps the original name of each linked input when the export contains only regular files.
+	baseAliases map[int]string
 	// sensitiveExclusions are the section 13a scopes both runs suppress.
 	sensitiveExclusions []analysis.SensitiveExclusion
 	// deepScanBudget keeps base-tree and current-tree analysis under identical cost policy.
@@ -174,6 +176,7 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 	baseAnalysisReport, err := analysis.Analyze(analysis.Options{
 		Root:                baseProjectRoot,
 		Paths:               hookFlags.paths,
+		PathAliases:         scan.baseAliases,
 		Format:              "json",
 		FailOn:              finding.FailThresholdNone,
 		Registry:            scan.registry,
@@ -202,8 +205,9 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 // pathsRelativeToProject keeps the hook operands usable in both root and its exported Git base.
 //
 // skipped lists live exclusions. An ignored symlink and its target must stay out of the comparison.
-// It returns paths outside root as absolute names so discovery can report the original input.
-func pathsRelativeToProject(root string, paths []string, skipped []analysis.SkippedPath) []string {
+// It returns the surviving paths and their link names by output index. Two inputs can resolve to the same path.
+// Paths outside root stay absolute so discovery can report the original input.
+func pathsRelativeToProject(root string, paths []string, skipped []analysis.SkippedPath) ([]string, map[int]string) {
 	excluded := make(map[string]bool)
 	// Carry the scan’s explicit config exclusions into the Git comparison.
 	for _, entry := range skipped {
@@ -213,10 +217,12 @@ func pathsRelativeToProject(root string, paths []string, skipped []analysis.Skip
 		}
 	}
 	var relative []string
+	aliases := make(map[int]string)
 	// Translate each requested path for use in the exported revision.
 	for _, path := range paths {
 		// An ignored alias must stay excluded even when the file it points to would be eligible.
-		if excluded[checkIgnoreRel(root, path)] {
+		typed := checkIgnoreRel(root, path)
+		if excluded[typed] {
 			continue
 		}
 		path = source.ResolveTarget(root, path)
@@ -228,11 +234,16 @@ func pathsRelativeToProject(root string, paths []string, skipped []analysis.Skip
 			}
 		}
 		// An allowed alias can also point at a file the project explicitly excludes.
-		if !excluded[filepath.ToSlash(filepath.Clean(path))] {
-			relative = append(relative, path)
+		physical := filepath.ToSlash(filepath.Clean(path))
+		if excluded[physical] {
+			continue
 		}
+		if typed != physical && filepath.IsLocal(typed) {
+			aliases[len(relative)] = typed
+		}
+		relative = append(relative, path)
 	}
-	return relative
+	return relative, aliases
 }
 
 // hookFindingBaselineFromFile loads baselinePath for the agent hook and resolves a relative path against projectRoot.

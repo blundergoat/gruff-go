@@ -34,6 +34,8 @@ type Options struct {
 	Root string
 	// Paths limits discovery to these explicit roots under Root; empty means scan the whole project.
 	Paths []string
+	// PathAliases supplies link names by Paths index so an exported Git tree honours the working tree's exclusions.
+	PathAliases map[int]string
 	// Format selects the report renderer ("text", "json", "html", "sarif", "github"); empty defaults to "text".
 	Format string
 	// FailOn is the threshold at or above which a finding triggers exit code 1.
@@ -118,6 +120,7 @@ func Analyze(opts Options) (Report, error) {
 		Context:        ctx,
 		Root:           root,
 		Paths:          opts.Paths,
+		PathAliases:    opts.PathAliases,
 		IgnorePatterns: opts.IgnorePaths,
 		IncludeIgnored: opts.IncludeIgnored,
 	})

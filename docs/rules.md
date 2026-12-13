@@ -852,6 +852,8 @@ Flags JWT code that uses a token without checking its signature. Two shapes repo
 
 A decode-only call stays quiet when a verifying call in the same function uses the same token input or go-jose receiver. It also stays quiet when the decoded claims reach only logging calls: `log`, `slog`, `fmt.Print*`, `fmt.Fprint*`, `fmt.Errorf`, or a method whose name starts with a logger word such as `Info` or `Debugf` and that is a statement of its own. A logger-named method whose result the function uses, as in `user, err := users.Info(claims["sub"])`, counts as a use. Directly returned claims also stay quiet. The rule reads one function at a time, so it cannot see whether a caller verifies or trusts the returned claims. Files that import none of `golang-jwt/jwt`, `dgrijalva/jwt-go`, `form3tech-oss/jwt-go`, `lestrrat-go/jwx` or `go-jose` are not checked.
 
+The rule cannot establish that verification succeeded before the function relied on a claim. Check that ordering and the error handling during review.
+
 Each finding's metadata names the API (`api`), never a token or claim value.
 
 **Remediation.** Verify the token's signature with the library's verifying parser and an expected key and algorithm before using any claim; keep unverified decoding for logging only.
@@ -888,6 +890,8 @@ Each finding's metadata carries the redirect sink and request source label, neve
 
 Flags request-derived values passed to filesystem sinks (`os.Open`, `os.ReadFile`, `os.OpenFile`, `os.Create`, `os.WriteFile`, `os.Remove`, `ioutil.ReadFile`, …) or `http.ServeFile` unless `filepath.Base`, `filepath.IsLocal`, `filepath.Localize`, `filepath.Rel` or `path.Base` is applied to the same value inline or before the sink, or inside a same-package helper that checks the parameter receiving that value and uses the result. Checks on paths derived from that parameter, such as `filepath.Join(absRoot, name)`, also count. A helper's name proves nothing: a `safePath` or `validatePath` that checks nothing still reports, so does one that calls `filepath.IsLocal` and ignores the result, and a helper that delegates the check to a second helper is not followed. A helper declared only in a `_test.go` file is not read for production code. `filepath.Clean` / `path.Clean` preserve request taint because normalising a path does not prove it stayed under the intended base directory. Taint propagates through `filepath.Join`/`path.Join`, `filepath.Clean`/`path.Clean`, and string concatenation but not into a local assigned from another function's result, so such a local goes unchecked whatever the function does. Candidate wording.
 
+When a helper returns a new path, check that the caller actually uses it. The rule can recognise the transformation inside the helper without confirming which path the caller opens.
+
 Each finding's metadata carries the filesystem sink and request source label.
 
 **Remediation.** Constrain request-derived paths with `filepath.Clean` plus a containment check (`filepath.Rel`/`IsLocal`) or reduce them to a basename before opening files.
@@ -916,9 +920,11 @@ Flags literal file and directory modes in `os.OpenFile`, `os.Chmod`, `os.Mkdir`,
 - **Capability:** parser
 - **Tags:** `http`, `security`, `transport`
 
-Flags an `http://` URL that names a remote host and is passed to a `net/http` client: `http.Get`, `http.Head`, `http.Post`, `http.PostForm`, `http.NewRequest`, `http.NewRequestWithContext`, or `Get`, `Head`, `Post` or `PostForm` on `http.DefaultClient` or on an `http.Client` the same function creates. The URL can be a string literal, a `+` concatenation or `fmt.Sprintf` format that starts with one, a local string known at the call, or a package-level constant or variable of the same package. For production code, constants and variables declared only in `_test.go` files are not read, because a production build never compiles them.
+Flags remote `http://` URLs passed to the `net/http` functions `Get`, `Head`, `Post`, `PostForm`, `NewRequest` and `NewRequestWithContext`. It also checks `Get`, `Head`, `Post` and `PostForm` on `http.DefaultClient` or an `http.Client` the same function creates. The rule doesn't recognise clients passed as parameters or stored in struct fields.
 
-The host must be written in the literal. `"http://" + host` and `"http://%s/status"` stay quiet because the rule cannot tell whether that host is local. Loopback hosts (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), the unspecified addresses `0.0.0.0` and `::`, link-local addresses (`169.254.0.0/16`, `fe80::/10`), their IPv4-mapped forms, and the cloud metadata names `metadata` and `metadata.google.internal` stay quiet too. A DNS name that only starts like an address, such as `127.api.example`, reports. URLs in comments, struct tags, log text and constants that are never passed to a client are not checked. A client reached through a struct field or a parameter is not recognised. A placeholder host used with a Unix-socket transport, such as `http://unix/`, reports like any other host.
+The URL can be a string literal, a `+` concatenation or `fmt.Sprintf` format that starts with one, a local string known at the call, or a package-level constant or variable of the same package. For production code, constants and variables declared only in `_test.go` files are not read, because a production build never compiles them.
+
+The host must be written in the literal. `"http://" + host` and `"http://%s/status"` stay quiet because the rule cannot tell whether that host is local. Loopback hosts (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), the unspecified addresses `0.0.0.0` and `::`, link-local addresses (`169.254.0.0/16`, `fe80::/10`), their IPv4-mapped forms, and the cloud metadata names `metadata` and `metadata.google.internal` stay quiet too. A DNS name that only starts like an address, such as `127.api.example`, reports. URLs in comments, struct tags, log text and constants that are never passed to a client are not checked. A placeholder host used with a Unix-socket transport, such as `http://unix/`, reports like any other host.
 
 Each finding's metadata carries the host (`host`) and the client call (`sink`).
 

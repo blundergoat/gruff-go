@@ -1,9 +1,24 @@
 ---
 category: cli
-last_reviewed: 2026-12-04
+last_reviewed: 2026-12-13
 ---
 
 # CLI Argument Footguns
+
+## Footgun: a directory symlink loses its name during discovery and Git comparison
+
+**Status:** active | **Created:** 2026-12-13 | **Evidence:** ACTUAL_MEASURED
+**Decision changed:** Check descendant exclusions through a same-project link as well as a linked module. Keep each input's original name alongside its resolved path.
+**Trigger phase:** ACT
+**Caught at:** VERIFY
+
+**Prevention:** Compare `check-ignore alias/hidden.go`, `analyse alias` and `hook --diff HEAD alias` with a visible sibling and an excluded file. Name the real file separately too. An exclusion written only for the alias must stay local to that walk.
+
+If the link points to the project root, check baseline counts too. A walk that skips a file only under the link name is partial. Before this check, the scan marked one unread finding resolved and stale. See `internal/analysis/runner_baseline_test.go` (search: `TestIgnoredLinkDoesNotCountAsAWholeProjectScan`).
+
+At `8e0e8a0`, `alias` pointed to `real` in the same project. The config excluded `alias/hidden.go`. Naming the file honoured the exclusion, but walking `alias` reported three findings in `real/hidden.go`. Adding a nested `go.mod` changed the root and hid the bug. After the live walk was fixed, the hook still failed on a parse error in the excluded file because the Git export contained only the real directory.
+
+**Evidence:** `internal/source/source.go` (search: `func (w *discoveryWalker) walkDirectory`) checks both names. `internal/cli/hook_base.go` (search: `func pathsRelativeToProject`) keeps aliases by surviving input index. `internal/source/source_test.go` (search: `TestDiscoverLinkedDirectoryExclusions`) covers overlapping inputs. `internal/cli/positional_test.go` (search: `TestLinkedDirectoryWithinProject`) checks the Git comparison.
 
 ## Footgun: Go's `flag` package stops parsing at the first operand
 

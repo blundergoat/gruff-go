@@ -131,6 +131,8 @@ Config validation rejects empty or escaping patterns, POSIX-absolute paths, Wind
 
 `paths.ignore` is authoritative for every analyse shape: directory walks, explicit file operands, and changed-region scans such as `--diff`, `--since`, and `--changed-ranges`. `--include-ignored` opts into gitignored and non-VCS fallback skips only; it never overrides config `paths.ignore` or the VCS-internals boundary.
 
+When you name a directory symlink within a project, the scan checks both the link name and the real path. For example, if `alias` points to `real`, ignoring `alias/hidden.go` skips that file during `analyse alias`. You can still scan `real/hidden.go` directly. Ignore `real/hidden.go` to exclude it through either path.
+
 In `analyse --format json`, config-ignored paths appear as bare strings under `paths.ignoredPaths` and as detailed objects under `paths.details` with `reason: "config-ignore"`, `source: "config"`, and the matching `pattern`. Both live under `paths`, the shape every port shares; `paths.ignoredPaths` is the ordered path projection of the detail rows.
 
 ### `allowlists.acceptedAbbreviations`

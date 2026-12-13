@@ -153,24 +153,32 @@ func TestFullScanReportsRemovedReviewedFindingResolved(t *testing.T) {
 	}
 }
 
-// TestIgnoredLinkDoesNotCountAsAWholeProjectScan checks that scanning an ignored link to the project root resolves no reviewed finding.
+// TestIgnoredLinkDoesNotCountAsAWholeProjectScan checks exclusions on the root link itself and its descendants.
 //
-// A failure means an ignored alias of the root counted as a whole-project scan and reported unread reviewed findings as resolved.
+// A scan through the link must leave unread findings unresolved.
 // Returns no value.
 func TestIgnoredLinkDoesNotCountAsAWholeProjectScan(t *testing.T) {
 	root, registry, basePath := writeTwoFileBaselineProject(t)
 	if err := os.Symlink(".", filepath.Join(root, "alias")); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	report, err := Analyze(Options{
-		Root: root, Registry: registry, BaselinePath: basePath, FailOn: finding.FailThresholdNone,
-		Paths: []string{"alias"}, IgnorePaths: []string{"alias"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(report.Paths.Scanned) != 0 || !report.Baseline.Applied || report.Baseline.ResolvedFindings != 0 {
-		t.Fatalf("scanned = %v, baseline = %#v, want a partial scan with no resolutions", report.Paths.Scanned, report.Baseline)
+	for _, test := range []struct {
+		ignore        string
+		wantUnchanged int
+	}{
+		{"alias", 0},
+		{"alias/b.go", 1},
+	} {
+		report, err := Analyze(Options{
+			Root: root, Registry: registry, BaselinePath: basePath, FailOn: finding.FailThresholdNone,
+			Paths: []string{"alias"}, IgnorePaths: []string{test.ignore},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !report.Baseline.Applied || report.Baseline.UnchangedFindings != test.wantUnchanged || report.Baseline.ResolvedFindings != 0 || report.Baseline.StaleEntries != 0 {
+			t.Fatalf("ignore %q: scanned = %v, baseline = %#v, want a partial scan with no resolutions", test.ignore, report.Paths.Scanned, report.Baseline)
+		}
 	}
 }
 

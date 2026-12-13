@@ -634,6 +634,33 @@ func TestCheckIgnoreJudgesNamedFilesAsExplicitInputs(t *testing.T) {
 	}
 }
 
+// TestDiscoverLinkedDirectoryExclusions checks both names during a walk and keeps alias globs local to that operand.
+// Returns no value.
+func TestDiscoverLinkedDirectoryExclusions(t *testing.T) {
+	root := t.TempDir()
+	for _, file := range []string{"live.go", "hidden.go", "generated/bad.go", "private.go"} {
+		writeFile(t, root, "real/"+file, "package sample\n")
+	}
+	if err := os.Symlink("real", filepath.Join(root, "alias")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	result, err := Discover(Options{
+		Root:           root,
+		Paths:          []string{"alias", "real/hidden.go"},
+		IgnorePatterns: []string{"alias/hid*.go", "alias/generated/**", "real/private.go"},
+		IncludeIgnored: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertConfigSkip(t, result, "alias/hidden.go", "alias/hid*.go")
+	assertConfigSkip(t, result, "alias/generated", "alias/generated/**")
+	assertConfigSkip(t, result, "real/private.go", "real/private.go")
+	if got := paths(result.Files); !equal(got, []string{"real/hidden.go", "real/live.go"}) {
+		t.Fatalf("files = %v, want the explicit file and the visible sibling", got)
+	}
+}
+
 // TestDiscoverSkipsWalkedSymlinks verifies directory walks do not follow symlinks pointing outside the project root.
 // Returns no value.
 func TestDiscoverSkipsWalkedSymlinks(t *testing.T) {

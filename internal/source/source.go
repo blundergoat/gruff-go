@@ -119,7 +119,7 @@ type Result struct {
 	Missing []string `json:"missing"`
 	// Skipped lists paths excluded from analysis with their reasons.
 	Skipped []SkippedPath `json:"skipped"`
-	// WholeProject is true when an input resolves to the discovery root, including the default when Paths is empty; JSON output omits it.
+	// WholeProject is true when a walk covers the root without extra exclusions imposed by a link name.
 	WholeProject bool `json:"-"`
 }
 
@@ -131,6 +131,8 @@ type Options struct {
 	Root string
 	// Paths lists the input files and directories, relative ones joined to Root; empty means scan everything under Root.
 	Paths []string
+	// PathAliases preserves project-relative link names by Paths index when scanning an export without symlinks.
+	PathAliases map[int]string
 	// IncludeIgnored, when true, disables every skip except config globs and VCS internals, including generated-file detection.
 	IncludeIgnored bool
 	// IgnorePatterns are the config paths.ignore globs; they win over every other layer, even for files the user names directly.
@@ -191,11 +193,11 @@ func Discover(options Options) (Result, error) {
 	// The root is link-resolved like each input in visitInput.
 	// A symlinked root then still equals the resolved "." input, and discovered files display relative to it.
 	walker := newDiscoveryWalker(ctx, ResolveLinks(rootAbs), options)
-	for _, input := range paths {
+	for index, input := range paths {
 		if err := ctx.Err(); err != nil {
 			return Result{}, err
 		}
-		if err := walker.visitInput(input); err != nil {
+		if err := walker.visitInput(input, options.PathAliases[index]); err != nil {
 			return Result{}, err
 		}
 	}
@@ -254,12 +256,11 @@ func parentSlashDir(rel string) string {
 // visitInput processes a single user-provided input path, file or directory.
 //
 // A relative input is joined to rootAbs and any links are resolved; a missing input is recorded in Missing, and a file is visited as explicit.
-// An input reached through a symlink is recorded in Skipped, not followed, when a config glob or VCS internals exclude the name the user gave.
+// In a Git export, alias supplies the link name from the working tree. A live link supplies its own name.
 //
-// An input naming the root sets Result.WholeProject; an ignored non-root directory is recorded in Skipped and returns nil without walking.
-// Other directories, including the root, are walked.
+// An ignored input is recorded in Skipped and returns nil without walking.
 // The error is non-nil when the context is done, os.Stat fails with anything but not-exist, or the directory walk fails.
-func (w *discoveryWalker) visitInput(input string) error {
+func (w *discoveryWalker) visitInput(input, alias string) error {
 	if err := w.ctx.Err(); err != nil {
 		return err
 	}
@@ -279,26 +280,37 @@ func (w *discoveryWalker) visitInput(input string) error {
 	}
 	resolved := ResolveLinks(path)
 	if resolved != filepath.Clean(path) {
-		// Config globs and VCS internals are checked against the name the user gave, not just the link target.
-		// A link matched by a paths.ignore glob is listed in Skipped even when its target would be scanned.
-		rel := displayPath(w.rootAbs, path)
-		if decision := w.decideIgnore(rel, info.IsDir(), true); decision.Ignored {
-			w.result.Skipped = append(w.result.Skipped, decision.skippedPath(rel))
-			return nil
-		}
+		alias = displayPath(w.rootAbs, path)
 	}
-	path = resolved
-	// A file the user names directly bypasses .gitignore, third-party, minified and fallback skips; config globs and VCS internals still apply.
-	if !info.IsDir() {
-		w.visitFile(path, true)
+	if alias != "" && w.skipAlias(alias, info.IsDir()) {
 		return nil
 	}
-	path = filepath.Clean(path)
-	// An input naming the root sets Result.WholeProject and is walked without a directory ignore check.
-	// A directory input other than the root is checked like any walked directory, so naming a gitignored directory still skips it.
-	if path == w.rootAbs {
-		w.result.WholeProject = true
-	} else {
+	// A file the user names directly bypasses .gitignore, third-party, minified and fallback skips; config globs and VCS internals still apply.
+	if !info.IsDir() {
+		w.visitFile(resolved, true)
+		return nil
+	}
+	return w.walkDirectory(filepath.Clean(resolved), alias)
+}
+
+// skipAlias records a skip under the name the user supplied, including descendants of a named directory link.
+// It returns true when config or VCS rules exclude rel, with isDir selecting directory rules.
+// The physical path owns .gitignore and default skips.
+func (w *discoveryWalker) skipAlias(rel string, isDir bool) bool {
+	decision := w.decideIgnore(rel, isDir, true)
+	if decision.Ignored {
+		w.result.Skipped = append(w.result.Skipped, decision.skippedPath(rel))
+	}
+	return decision.Ignored
+}
+
+// walkDirectory visits the resolved path, checking descendants under alias as well when the user named a link.
+// Each walk keeps its own alias so exclusions cannot spread to another operand naming the same directory.
+// Returns a walk or cancellation error, or nil when the walk completes or the directory is excluded.
+func (w *discoveryWalker) walkDirectory(path, alias string) error {
+	// Only the root bypasses the usual directory ignore check.
+	wholeProject := path == w.rootAbs
+	if !wholeProject {
 		if err := w.visitDir(path); err != nil {
 			if err == filepath.SkipDir {
 				return nil
@@ -306,7 +318,9 @@ func (w *discoveryWalker) visitInput(input string) error {
 			return err
 		}
 	}
-	return filepath.WalkDir(path, func(current string, entry os.DirEntry, walkErr error) error {
+	// Links outside this project's root have no project-relative name to match against local globs.
+	checkAlias := repoRelative(alias) && len(w.options.IgnorePatterns) > 0
+	err := filepath.WalkDir(path, func(current string, entry os.DirEntry, walkErr error) error {
 		if err := w.ctx.Err(); err != nil {
 			return err
 		}
@@ -314,19 +328,28 @@ func (w *discoveryWalker) visitInput(input string) error {
 		if walkErr != nil {
 			return walkErr
 		}
-		if entry.IsDir() {
-			if current == path {
-				return nil
-			}
-			return w.visitDir(current)
-		}
 		// Skip walked symlinks, named pipes, sockets, and device nodes so walks stay inside root and never block on FIFOs.
-		if !entry.Type().IsRegular() {
+		if current == path || (!entry.IsDir() && !entry.Type().IsRegular()) {
 			return nil
+		}
+		if checkAlias && w.skipAlias(alias+"/"+displayPath(path, current), entry.IsDir()) {
+			// A link to the root can hide files a normal project scan would read. Keep their baseline entries unresolved.
+			if wholeProject && !w.decideIgnore(displayPath(path, current), entry.IsDir(), false).Ignored {
+				wholeProject = false
+			}
+			if entry.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if entry.IsDir() {
+			return w.visitDir(current)
 		}
 		w.visitFile(current, false)
 		return nil
 	})
+	w.result.WholeProject = w.result.WholeProject || wholeProject
+	return err
 }
 
 // visitDir decides whether to prune or descend into a directory.
