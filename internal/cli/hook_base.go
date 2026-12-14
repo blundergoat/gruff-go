@@ -111,7 +111,7 @@ func resolveHookChanged(scanContext context.Context, projectRoot string, scanned
 		changedLines, err := diff.ExplicitRanges("explicit", hookFlags.changedRanges, scannedPaths)
 		return changedLines, err == nil, err
 	case hookFlags.diffMode == "-":
-		changedLines, err := diff.ParseStdin(hookFlags.diffPatch)
+		changedLines, err := diff.ParseStdinInRoot(scanContext, projectRoot, hookFlags.diffPatch)
 		return changedLines, err == nil, err
 	case hookFlags.diffMode != "" && hookFlags.allPathsExcluded:
 		// Validate the comparison independently of an explicit findings baseline.
@@ -184,6 +184,8 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 		SensitiveExclusions: scan.sensitiveExclusions,
 		DeepScanBudget:      scan.deepScanBudget,
 		IncludeIgnored:      hookFlags.includeIgnored,
+		ScopeFilesActive:    hookFlags.scopeFilesActive,
+		ScopeFiles:          hookFlags.scopeFiles,
 	})
 	if err != nil {
 		return hookFindingBaseline{}, err

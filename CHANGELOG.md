@@ -8,6 +8,7 @@
 
 ### Fixed
 
+- `analyse --diff -` and `hook --diff -` now accept nested relative and repo-relative patches, pure renames, and zero-match directory runs without parsing unrelated broken files, and report diff-scoped `analysedFiles`.
 - Scans through a directory symlink now honour `paths.ignore` entries for files under the link, including during `hook --diff` comparisons. If the link points to the project root, these exclusions no longer count unread baseline findings as resolved.
 - `security.timing-safe-comparison` no longer flags a callback just because it shares a name with a package function that returns a digest.
 
