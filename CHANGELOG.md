@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `gruff-go init` now seeds `paths.ignore` with local agent-tooling globs (`.agents/**`, `.antigravitycli/**`, `.claude/**`, `.codex/**`, `.goat-flow/**`), leaving `.github/**` unignored so workflow security rules run. Existing `paths.ignore` entries stay preserved on `init --force`.
+
 ### Fixed
 
 - Scans through a directory symlink now honour `paths.ignore` entries for files under the link, including during `hook --diff` comparisons. If the link points to the project root, these exclusions no longer count unread baseline findings as resolved.

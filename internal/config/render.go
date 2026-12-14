@@ -27,7 +27,7 @@ import (
 // Setting Existing writes the loaded tuning and selection back out.
 type RenderOptions struct {
 	// Existing carries previously-tuned config to splice into the new file.
-	// When nil, scaffolds use their defaults, including the accepted-abbreviation seed list, and rule blocks use registry defaults.
+	// When nil, scaffolds use their defaults, including the agent-harness ignore globs and accepted-abbreviation seed list, and rule blocks use registry defaults.
 	Existing *Config
 }
 
@@ -135,10 +135,10 @@ func writeRenderHeader(buf *bytes.Buffer) {
 
 // writeRenderScaffolds writes to buf the paths, allowlists, sensitiveExclusions and selection sections, in that order.
 //
-// When opts.Existing is set, its paths.ignore and acceptedAbbreviations replace the defaults of no ignore paths and the seed abbreviations.
+// When opts.Existing is set, its paths.ignore and acceptedAbbreviations replace the defaults of the agent-harness ignore globs and the seed abbreviations.
 //
-// That keeps project-wide allowlists through a regenerate-with-merge; selection lists are always written empty.
-// A non-nil Existing in opts is used even when its lists are empty, so a config that cleared acceptedAbbreviations stays cleared.
+// That keeps project-wide allowlists and ignore rules through a regenerate-with-merge; selection lists come from opts.Existing or start empty.
+// A non-nil Existing in opts is used even when its lists are empty, so a config that cleared paths.ignore or acceptedAbbreviations stays cleared.
 // Returns no value.
 func writeRenderScaffolds(buf *bytes.Buffer, opts RenderOptions) {
 	fmt.Fprintln(buf, "# Discovery reads .gitignore first. paths.ignore is only for committed")
@@ -225,11 +225,24 @@ func preservedSensitiveExclusions(opts RenderOptions) []SensitiveExclusion {
 	return opts.Existing.SensitiveExclusions
 }
 
-// preservedIgnorePaths returns the existing config's paths.ignore, canonically folded into IgnorePaths by Normalized.
-// It reads IgnorePaths from the Existing config in opts, so nil comes back when opts carries no Existing config.
+// defaultIgnoredPaths seeds fresh configs with the cross-port agent-harness directories.
+//
+// .github/** is omitted so GitHub Actions workflow security rules run on newly initialized projects.
+var defaultIgnoredPaths = []string{
+	".agents/**",
+	".antigravitycli/**",
+	".claude/**",
+	".codex/**",
+	".goat-flow/**",
+}
+
+// preservedIgnorePaths returns the existing config's paths.ignore, or the agent-harness seed list for a fresh project.
+//
+// The seed is defaultIgnoredPaths, which aligns fresh init output across ports while leaving .github/** scannable for workflow rules.
+// A non-nil Existing in opts comes back as is, even when empty, so an explicit empty paths.ignore stays cleared across init --force.
 func preservedIgnorePaths(opts RenderOptions) []string {
 	if opts.Existing == nil {
-		return nil
+		return defaultIgnoredPaths
 	}
 	return opts.Existing.IgnorePaths
 }

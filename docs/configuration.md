@@ -37,7 +37,12 @@ failOn:             # per-command exit-code gate; see ADR-010
 minimumSeverity: advisory   # display floor: lowest severity a report shows; never gates the exit code
 
 paths:
-  ignore: []          # extra path prefixes/globs to skip; merged with built-in ignores
+  ignore:             # extra path prefixes/globs to skip; `gruff-go init` seeds local agent-tooling directories
+    - ".agents/**"
+    - ".antigravitycli/**"
+    - ".claude/**"
+    - ".codex/**"
+    - ".goat-flow/**"
 
 allowlists:
   acceptedAbbreviations: []   # identifiers naming rules treat as words (e.g. ID, HTTP); case-insensitive
@@ -113,7 +118,7 @@ Additional path prefixes or globs to skip during discovery. Built-in discovery e
 
 - **Always blocked:** VCS internals (`.git/`, `.hg/`, `.svn/`). Neither explicit file operands nor `--include-ignored` bypass these or `paths.ignore`.
 - **Skipped at any depth (even when Git tracks them):** third-party copies (`vendor`, `vendors`, `third_party`, `third-party`, `bower_components`, reason `dependency`), build output (`dist`, reason `build-output`), and minified files with `.min.` before the final extension such as `jquery.min.js` (reason `generated`).
-- **Fallback when no `.gitignore` governs the path:** `.fleet/`, `.idea/`, `.vscode/`, `build/`, `coverage/`, and `node_modules/`. Any `.gitignore` from the scan root to the file's parent takes ownership of these names. Committed control metadata (`.agents/`, `.claude/`, `.codex/`, `.github/`, `.goat-flow/`) remains scannable unless Git or `paths.ignore` excludes it.
+- **Fallback when no `.gitignore` governs the path:** `.fleet/`, `.idea/`, `.vscode/`, `build/`, `coverage/`, and `node_modules/`. Any `.gitignore` from the scan root to the file's parent takes ownership of these names. Committed control metadata (`.agents/`, `.claude/`, `.codex/`, `.github/`, `.goat-flow/`) remains scannable in built-in discovery unless Git or `paths.ignore` excludes it; `gruff-go init` seeds `.agents/**`, `.antigravitycli/**`, `.claude/**`, `.codex/**`, and `.goat-flow/**` into `paths.ignore` while leaving `.github/**` scannable for workflow security rules.
 - **Generated Go files:** skipped when leading comments contain both `generated` and `DO NOT EDIT` (case-insensitive).
 
 Explicit supported file operands and `--include-ignored` bypass Git, third-party, generated, and fallback skips, while `paths.ignore` and VCS internals always apply.
