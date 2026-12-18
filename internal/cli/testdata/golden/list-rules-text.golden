@@ -30,11 +30,11 @@ naming.package-stutter	naming	advisory	parser	Package stutter
 naming.package-underscore	naming	advisory	parser	Package name contains underscore
 naming.receiver-consistency	naming	advisory	parser	Receiver consistency
 security.archive-path-traversal	security	advisory	parser	Archive path traversal
-security.github-actions-broad-permissions	security	advisory	parser	Broad workflow permissions
+security.github-actions-broad-permissions	security	warning	parser	Broad workflow permissions
 security.github-actions-pull-request-target	security	advisory	parser	Risky pull_request_target workflow
-security.github-actions-remote-shell	security	advisory	parser	Remote script piped to shell in workflow
+security.github-actions-remote-shell	security	warning	parser	Remote script piped to shell in workflow
 security.github-actions-secrets-in-pr	security	advisory	parser	Secrets in pull-request workflow
-security.github-actions-unpinned-action	security	advisory	parser	Unpinned GitHub Actions action
+security.github-actions-unpinned-action	security	warning	parser	Unpinned GitHub Actions action
 security.http-client-no-timeout	security	advisory	parser	HTTP client without timeout
 security.http-server-no-timeout	security	advisory	parser	HTTP server without timeout
 security.jwt-verify-bypass	security	advisory	parser	JWT used without signature verification

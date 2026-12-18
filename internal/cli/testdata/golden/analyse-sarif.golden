@@ -964,7 +964,7 @@
               },
               "properties": {
                 "pillar": "security",
-                "defaultSeverity": "advisory",
+                "defaultSeverity": "warning",
                 "confidence": "high",
                 "capability": "parser",
                 "defaultEnabled": true,
@@ -975,7 +975,7 @@
                 ]
               },
               "defaultConfiguration": {
-                "level": "note"
+                "level": "warning"
               }
             },
             {
@@ -1020,7 +1020,7 @@
               },
               "properties": {
                 "pillar": "security",
-                "defaultSeverity": "advisory",
+                "defaultSeverity": "warning",
                 "confidence": "high",
                 "capability": "parser",
                 "defaultEnabled": true,
@@ -1031,7 +1031,7 @@
                 ]
               },
               "defaultConfiguration": {
-                "level": "note"
+                "level": "warning"
               }
             },
             {
@@ -1076,7 +1076,7 @@
               },
               "properties": {
                 "pillar": "security",
-                "defaultSeverity": "advisory",
+                "defaultSeverity": "warning",
                 "confidence": "high",
                 "capability": "parser",
                 "defaultEnabled": true,
@@ -1087,7 +1087,7 @@
                 ]
               },
               "defaultConfiguration": {
-                "level": "note"
+                "level": "warning"
               }
             },
             {

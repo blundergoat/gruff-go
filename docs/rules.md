@@ -50,11 +50,11 @@ Generated Go files are skipped by default when their leading comments contain bo
 | [`naming.package-underscore`](#namingpackage-underscore) | naming | advisory | parser | - | Package names containing underscores. |
 | [`naming.receiver-consistency`](#namingreceiver-consistency) | naming | advisory | parser | - | Methods on the same type with inconsistent receiver names or pointer/value forms. |
 | [`security.archive-path-traversal`](#securityarchive-path-traversal) | security | advisory | parser | - | Archive entry paths joined into extraction destinations without containment evidence. |
-| [`security.github-actions-broad-permissions`](#securitygithub-actions-broad-permissions) | security | advisory | parser | - | Workflows granting blanket write access (permissions: write-all or bare write). |
+| [`security.github-actions-broad-permissions`](#securitygithub-actions-broad-permissions) | security | warning | parser | - | Workflows granting blanket write access (permissions: write-all or bare write). |
 | [`security.github-actions-pull-request-target`](#securitygithub-actions-pull-request-target) | security | advisory | parser | - | pull_request_target jobs that check out the pull request's code and then run it. |
-| [`security.github-actions-remote-shell`](#securitygithub-actions-remote-shell) | security | advisory | parser | - | Workflow run steps piping a remote download into a shell. |
+| [`security.github-actions-remote-shell`](#securitygithub-actions-remote-shell) | security | warning | parser | - | Workflow run steps piping a remote download into a shell. |
 | [`security.github-actions-secrets-in-pr`](#securitygithub-actions-secrets-in-pr) | security | advisory | parser | - | pull_request_target workflows referencing a named secret other than GITHUB_TOKEN. |
-| [`security.github-actions-unpinned-action`](#securitygithub-actions-unpinned-action) | security | advisory | parser | - | Third-party actions pinned to a mutable branch ref instead of a tag or SHA. |
+| [`security.github-actions-unpinned-action`](#securitygithub-actions-unpinned-action) | security | warning | parser | - | Third-party actions pinned to a mutable branch ref instead of a tag or SHA. |
 | [`security.http-client-no-timeout`](#securityhttp-client-no-timeout) | security | advisory | parser | - | `http.Client` literals in production files without `Timeout`. |
 | [`security.http-server-no-timeout`](#securityhttp-server-no-timeout) | security | advisory | parser | - | Production `http.Server` literals and `ListenAndServe` helpers without explicit timeout controls. |
 | [`security.jwt-verify-bypass`](#securityjwt-verify-bypass) | security | advisory | parser | - | JWT parsing with signature verification off, or unverified claims used beyond logging or direct returns. |
@@ -740,7 +740,7 @@ Each finding's metadata carries the archive entry expression and the missing che
 ### `security.github-actions-broad-permissions`
 
 - **Pillar:** security
-- **Default severity:** advisory
+- **Default severity:** warning
 - **Default-enabled:** yes
 - **Confidence:** high
 - **Capability:** parser
@@ -768,7 +768,7 @@ Flags workflows triggered by `pull_request_target` with a job that checks out th
 ### `security.github-actions-remote-shell`
 
 - **Pillar:** security
-- **Default severity:** advisory
+- **Default severity:** warning
 - **Default-enabled:** yes
 - **Confidence:** high
 - **Capability:** parser
@@ -798,7 +798,7 @@ An own job or step `if:` guard can silence a secret reference when exact `github
 ### `security.github-actions-unpinned-action`
 
 - **Pillar:** security
-- **Default severity:** advisory
+- **Default severity:** warning
 - **Default-enabled:** yes
 - **Confidence:** high
 - **Capability:** parser
@@ -1545,6 +1545,7 @@ A rule's confidence follows its measured precision: high at an error-adjusted sc
 | `security.jwt-verify-bypass` | medium | too-few |
 | `security.open-redirect-candidate` | medium | too-few |
 | `security.path-traversal-file-access` | medium | unmeasured |
+| `security.permissive-file-mode` | high | too-few |
 | `security.plaintext-transport-literal` | medium | insufficient |
 | `security.request-body-without-limit` | medium | too-few |
 | `security.request-controlled-url` | medium | unmeasured |
