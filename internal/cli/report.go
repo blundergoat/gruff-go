@@ -85,6 +85,7 @@ func runReport(args []string, stdout, stderr io.Writer, interactive bool) int {
 	noConfig := flags.Bool("no-config", false, "skip auto-loading default gruff config")
 	baselinePath := flags.String("baseline", "", "baseline file to apply")
 	diffBase := flags.String("diff-base", "", "git base ref for changed-line filtering")
+	profile := registerProfile(flags)
 	displayFlags := registerReportDisplayFlags(flags)
 	includeIgnored := flags.Bool("include-ignored", false, "include gitignored and default-ignored files; paths.ignore still applies")
 	deepScanBudgetRaw := flags.String("deep-scan-budget", "", "override both deep-scan bounds as LINES:BYTES, or disable with off")
@@ -109,6 +110,10 @@ func runReport(args []string, stdout, stderr io.Writer, interactive bool) int {
 		fmt.Fprintf(stderr, "config: %v\n", err)
 		return 2
 	}
+	registry, cfg, ok = selectedRegistryFor(analyseFlagValues{profile: *profile}, registry, cfg, stderr)
+	if !ok {
+		return 2
+	}
 	failOn, ok := resolveFailOn(failOnFlag, failOnExplicit, cfg, "report", stderr)
 	if !ok {
 		return 2
@@ -130,6 +135,7 @@ func runReport(args []string, stdout, stderr io.Writer, interactive bool) int {
 		Format:              *format,
 		FailOn:              failOn,
 		Registry:            registry,
+		ScorePillars:        scoredProfilePillars(*profile, registry),
 		IgnorePaths:         ignorePaths,
 		SensitiveExclusions: sensitiveExclusionsFor(cfg),
 		DeepScanBudget:      deepScanBudget,
@@ -229,7 +235,7 @@ func reportFlagHasSeparateValue(flagArgument string) bool {
 		return false
 	}
 	switch strings.TrimLeft(flagArgument, "-") {
-	case "format", "output", "report-editor-link", "fail-on", "min-severity", "config", "baseline", "diff-base",
+	case "profile", "format", "output", "report-editor-link", "fail-on", "min-severity", "config", "baseline", "diff-base",
 		"show-rule", "hide-rule", "show-pillar", "hide-pillar",
 		"include-rules", "exclude-rules", "include-pillars", "exclude-pillars", "deep-scan-budget":
 		return true

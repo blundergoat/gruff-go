@@ -34,7 +34,12 @@ func TestCommandsRejectUnusedPositionalArguments(t *testing.T) {
 		{
 			name:            "list-rules",
 			arguments:       []string{"list-rules", "--no-config", "main.go"},
-			expectedMessage: "list-rules takes no positional arguments",
+			expectedMessage: "unknown rule",
+		},
+		{
+			name:            "extra rule ID",
+			arguments:       []string{"list-rules", "size.file-length", "size.file-length"},
+			expectedMessage: "list-rules takes at most one rule ID",
 		},
 		{
 			// The dashboard names scan targets through flags, so an operand here is a target the
@@ -73,6 +78,52 @@ func TestCommandsRejectUnusedPositionalArguments(t *testing.T) {
 				t.Fatalf("stdout = %q, want empty so machine consumers never receive prose", stdout)
 			}
 		})
+	}
+}
+
+// TestSecurityProfile checks the grade on a clean file and rejects a rule outside the two scored pillars.
+// Returns no value.
+func TestSecurityProfile(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "main.go", "package main\n\nfunc main() {}\n")
+	t.Chdir(root)
+	for _, command := range []string{"analyse", "report"} {
+		code, out, stderr := captureCLIResult([]string{command, "main.go", "--no-config", "--profile", "security", "--format", "json"})
+		var envelope struct {
+			Score struct {
+				ScoredPillars []string `json:"scoredPillars"`
+			} `json:"score"`
+		}
+		if err := json.Unmarshal(out, &envelope); err != nil || code != 0 {
+			t.Fatalf("%s: exit %d, %s (%v)", command, code, stderr, err)
+		}
+		if got := strings.Join(envelope.Score.ScoredPillars, ","); got != "security,sensitive-data" {
+			t.Fatalf("%s scored %s", command, got)
+		}
+	}
+	code, _, stderr := captureCLIResult([]string{"analyse", "--profile", "security", "--include-rule", "size.file-length"})
+	if code != 2 || !strings.Contains(stderr, "--include-rule") {
+		t.Fatalf("incompatible rule: exit %d, %s", code, stderr)
+	}
+}
+
+// TestRuleDetail checks that the operand opens a detailed definition in each output format.
+// Returns no value.
+func TestRuleDetail(t *testing.T) {
+	for _, format := range []string{"text", "json"} {
+		code, out, stderr := captureCLIResult([]string{"list-rules", "size.file-length", "--format", format, "--no-config"})
+		if code != 0 || !strings.Contains(string(out), "size.file-length") {
+			t.Fatalf("detail: %s %s", out, stderr)
+		}
+		if format == "text" && !strings.Contains(string(out), "Default severity:") {
+			t.Fatalf("missing rule detail: %s", out)
+		}
+		if format == "json" {
+			var detail ruleListDefinition
+			if err := json.Unmarshal(out, &detail); err != nil || detail.ID != "size.file-length" || detail.Description == "" {
+				t.Fatalf("rule detail: %s (%v)", out, err)
+			}
+		}
 	}
 }
 

@@ -47,6 +47,8 @@ type Options struct {
 	FailOnNew bool
 	// Registry supplies the rules invoked against parsed units.
 	Registry rule.Registry
+	// ScorePillars restricts grading for an execution profile. Nil uses the catalogue.
+	ScorePillars []finding.Pillar
 	// IgnorePaths lists path patterns suppressed from discovery, merged on top of gitignore handling.
 	IgnorePaths []string
 	// SensitiveExclusions carries the project's validated sensitiveExclusions entries from the config.
@@ -222,6 +224,7 @@ func Analyze(opts Options) (Report, error) {
 		Diagnostics:     diagnostics,
 		Findings:        findings,
 		Definitions:     registry.Definitions(),
+		ScorePillars:    opts.ScorePillars,
 		Baseline:        baselineSummary,
 		Diff:            diffSummary,
 		SuppressedCount: suppressedCountPointer(diffSummary),

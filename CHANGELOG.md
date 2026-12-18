@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- `analyse` and `report` accept `--profile security` to run and score only security and sensitive-data rules. `--profile default` preserves the configured selection.
+- `list-rules <rule-id>` shows details for one rule. An unknown ID exits with code `2`.
+
 ### Changed
 
 - **BREAKING: Three GitHub Actions workflow rules default to `warning`** - `security.github-actions-broad-permissions`, `security.github-actions-remote-shell` and `security.github-actions-unpinned-action` were `advisory`; gruff-py and gruff-rs already ship all three at warning, and gruff-ts ships the remote-shell and unpinned-action rules at warning. Where `.gruff-go.yaml` sets no `severity:` for them, a `--fail-on warning` gate, including the recommended hook preset `--fail-on warning --min-confidence medium`, now fails on their findings, and each finding weighs 4 instead of 1 in the score; `analyse`'s default `--fail-on advisory` and `hook`'s default `--fail-on none` are unchanged. A `.gruff-go.yaml` written by `gruff-go init` 0.6.0 or 0.7.0 sets `severity: advisory` for all three, so it keeps the old behaviour until you change those lines to `warning`.

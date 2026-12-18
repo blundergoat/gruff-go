@@ -21,6 +21,7 @@ import (
 // minSeverityRaw and minSeverityExplicit replace a resolved FailThreshold so runAnalyse can apply ADR-010 precedence after config loads.
 // A threshold typed on the command line beats failOn.analyse in the config, which beats DefaultFailThresholdFor.
 type analyseFlagValues struct {
+	profile              string
 	format               string
 	minSeverityRaw       string
 	minSeverityExplicit  bool
@@ -61,6 +62,7 @@ type analyseFlagValues struct {
 // analyseFlagPointers keeps the registered analyse flag values together so the
 // parser can stay short while preserving Go's standard flag package.
 type analyseFlagPointers struct {
+	profile              *string
 	format               *string
 	minSeverity          *string
 	configPath           *string
@@ -111,7 +113,7 @@ func analyseFlagHasSeparateValue(flagArgument string) bool {
 	}
 	// The help pre-scan reserves the next token for these flags; history-file also takes a value but is omitted here.
 	switch strings.TrimLeft(flagArgument, "-") {
-	case "include-rule", "exclude-rule", "include-pillar", "exclude-pillar",
+	case "profile", "include-rule", "exclude-rule", "include-pillar", "exclude-pillar",
 		"format", "min-severity", "fail-on", "config", "baseline",
 		"generate-baseline", "diff-base", "diff", "since", "changed-ranges",
 		"changed-scope", "include-rules", "exclude-rules", "include-pillars",
@@ -196,6 +198,11 @@ func newAnalyseFlagSet(stderr io.Writer) *flag.FlagSet {
 	return flagSet
 }
 
+// registerProfile returns the execution profile shared by analyse and report on flags.
+func registerProfile(flags *flag.FlagSet) *string {
+	return flags.String("profile", "default", "default keeps the configured rules; security runs and scores security and sensitive-data only")
+}
+
 // registerAnalyseFlags registers every analyse flag and returns their storage.
 // flags is the FlagSet that receives every definition; min-severity and fail-on share one string, so both spellings set the same threshold.
 func registerAnalyseFlags(flags *flag.FlagSet) analyseFlagPointers {
@@ -264,6 +271,7 @@ func registerAnalyseFlags(flags *flag.FlagSet) analyseFlagPointers {
 		failOnNew:            failOnNew,
 		scanTimeout:          scanTimeout,
 		historyFile:          historyFile,
+		profile:              registerProfile(flags),
 		runRules:             runRules,
 		skipRules:            skipRules,
 		runPillars:           runPillars,
@@ -302,6 +310,7 @@ func (values analyseFlagPointers) values(diffPatch []byte, minSeverityExplicit b
 		hideRules:            firstNonEmpty(*values.hideRules, *values.excludeRules),
 		showPillars:          firstNonEmpty(*values.showPillars, *values.includePillars),
 		hidePillars:          firstNonEmpty(*values.hidePillars, *values.excludePillars),
+		profile:              *values.profile,
 		includeRules:         *values.runRules,
 		excludeRules:         *values.skipRules,
 		includePillars:       *values.runPillars,
