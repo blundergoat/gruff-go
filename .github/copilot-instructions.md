@@ -1,4 +1,4 @@
-# gruff-go - Go code-quality scanner (v0.7.0)
+# gruff-go - Go code-quality scanner (v0.8.0)
 
 <!-- goat-flow version: 1.22.0 -->
 

@@ -1,11 +1,7 @@
-// Package cli carries the family flag contract this port implements alongside its own flags.
+// Package cli handles shared flags for rule selection, display and exit codes.
 //
-// Three things live here, because all three are about one shared vocabulary rather than about any one command. The
-// hard break refuses --min-severity, whose meaning inverts at 0.6.0. The plural display selectors keep working and say
-// what to type instead. The family gates that gruff-go never had, --min-confidence and --fail-on-new, are parsed here.
-//
-// The exact refusal text is ratified: gruff-spec/fixtures/cli/locked-v05-min-severity.v1.json records the six runs that
-// justify it and the operator's approval of the wording.
+// Older scripts used --min-severity to decide whether CI failed. Reject it before scanning so the user can set the gate explicitly.
+// Plural display flags still have their original meaning and get a migration warning.
 package cli
 
 import (
@@ -17,14 +13,12 @@ import (
 	"github.com/blundergoat/gruff-go/internal/finding"
 )
 
-// minSeverityBreakMessage is the ratified refusal for a flag whose meaning inverts rather than disappears.
-//
-// Measured at v0.5: `--min-severity error` gated at error and exited 0 on an advisory-only project. Under the family
-// meaning it filters the report and gates at the default, which is advisory, so the same command exits 1 and a passing
-// build starts failing. That is why this is a refusal and not a warning.
-const minSeverityBreakMessage = `--min-severity changed meaning in 0.6.0: it now filters which findings are displayed and no longer sets the exit gate.
-Use --fail-on <severity> to keep gating the exit code, which is what --min-severity did in 0.5.
-To filter the report instead, pass --min-severity in 0.7.0, where it returns with the family meaning.`
+// minSeverityBreakMessage distinguishes the exit threshold from the display floor. The hook only uses the exit threshold.
+const minSeverityBreakMessage = `--min-severity is no longer supported. Use --fail-on <severity> to set the exit threshold.
+To hide lower-severity findings in analyse, summary or report, set minimumSeverity in .gruff-go.yaml (for example, minimumSeverity: warning).`
+
+// minSeverityFlagHelp describes the legacy flag in the registered flag set.
+const minSeverityFlagHelp = "unsupported flag, use --fail-on for the exit threshold"
 
 // supersededSpellings maps each superseded flag name to the family spelling that replaces it.
 //
@@ -38,13 +32,8 @@ var supersededSpellings = map[string]string{
 	"migrate":         "--migrate-baseline",
 }
 
-// refuseMinSeverity reports whether the user passed the one flag whose observable meaning inverts.
-//
-// It writes the ratified message and returns true so the caller can exit 2 before scanning anything, because a run that
-// proceeded would produce a verdict under semantics the user did not ask for.
-//
-// flags is the parsed flag set, and only flags actually passed are visited, looking for min-severity by name.
-// stderr receives minSeverityBreakMessage only when that flag was passed; otherwise nothing is written and it returns false.
+// refuseMinSeverity checks the parsed flags for an explicit --min-severity.
+// It writes migration guidance to stderr and returns true so the caller can exit 2. Otherwise it returns false without writing.
 func refuseMinSeverity(flags *flag.FlagSet, stderr io.Writer) bool {
 	refused := false
 
@@ -73,7 +62,7 @@ func refuseMinSeverity(flags *flag.FlagSet, stderr io.Writer) bool {
 func warnSupersededSpellings(flags *flag.FlagSet, stderr io.Writer) {
 	flags.Visit(func(passed *flag.Flag) {
 		if replacement, superseded := supersededSpellings[passed.Name]; superseded {
-			fmt.Fprintf(stderr, "--%s is now %s; the old name still works and will be removed in 0.7.0.\n", passed.Name, replacement)
+			fmt.Fprintf(stderr, "--%s is now %s. The old name still works.\n", passed.Name, replacement)
 		}
 	})
 }

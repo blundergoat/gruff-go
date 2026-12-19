@@ -9,7 +9,7 @@ The default is `text` if you omit `--format`.
 Compact terminal-friendly output:
 
 ```text
-gruff-go 0.7.0 analyse
+gruff-go 0.8.0 analyse
 Composite: A (99.00 / 100)
 Findings: 1 total · 0 error · 1 warning · 0 advisory
 schema: gruff.analysis.v3
@@ -68,7 +68,7 @@ The important shared shape is:
 ```jsonc
 {
   "schemaVersion": "gruff.analysis.v3",
-  "tool": { "name": "gruff-go", "version": "0.7.0" },
+  "tool": { "name": "gruff-go", "version": "0.8.0" },
   "run": {
     "projectRoot": ".",
     "inputs": ["."],
@@ -352,7 +352,9 @@ The chosen format does **not** change the exit code. All formats use:
 | `1` | At least one finding at or above `--fail-on`. |
 | `2` | Run-invalidating diagnostics (`invalidatesRun: true`: path missing, parse error, config error, baseline error, diff error) **or** invalid CLI input. |
 
-Set `--fail-on` to control where the line falls (default: `advisory`). `--min-severity` is refused in 0.6.0 and returns in 0.7.0 as a display filter.
+Use `--fail-on` to set the exit threshold. The default for `analyse` is `advisory`.
+Passing `--min-severity` exits with code `2`. To hide lower-severity findings without changing the exit code, set [`minimumSeverity`](configuration.md#minimumseverity) in `.gruff-go.yaml`.
+
 The threshold applies only to findings: `--fail-on none` disables exit `1`,
 but it cannot hide a missing path, parse failure, baseline load failure, diff
 failure, invalid configuration, or invalid CLI input. Those failures always exit

@@ -149,11 +149,8 @@ func TestHookFindingFieldsMetadataEnumsAndAdvisoryExit(t *testing.T) {
 	}
 }
 
-// TestHookStableIdentityAndBaselineNewOnly covers B3 for baseline new-only.
-//
-// A growing long file must keep its size.file-length stableIdentity while its fingerprint changes, so its baselined finding stays hidden.
-// A file that newly crosses the 1000-line threshold after its baseline was written must still be reported.
-// Returns no value.
+// TestHookStableIdentityAndBaselineNewOnly checks that a growing file keeps its stableIdentity even when its fingerprint changes.
+// A saved baseline hides the existing size finding. A file crossing 1000 lines for the first time still triggers it. Returns no value.
 func TestHookStableIdentityAndBaselineNewOnly(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -194,11 +191,36 @@ func TestHookStableIdentityAndBaselineNewOnly(t *testing.T) {
 	}
 }
 
-// TestHookDiffNewOnlyUsesStableIdentity covers B3 for git diff new-only.
-//
-// Under hook --diff HEAD, a committed long file that grows must not resurface its size.file-length finding.
-// A committed 1000-line file that grows to 1001 lines newly crosses the threshold, so its finding must be returned.
-// Returns no value.
+// TestDiffPackageReview checks that saved and Git baselines recognize the same missing package comment when a new sibling reports it.
+// A package with the same name in another directory must still fail the gate. Returns no value.
+func TestDiffPackageReview(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	hookRunGit(t, root, "init", "-q")
+	writeFile(t, root, "pkg/a.go", "package pkg\n")
+	hookRunGit(t, root, "add", "pkg")
+	hookRunGit(t, root, "-c", "user.name=test", "-c", "user.email=test@example.test", "commit", "-qm", "base")
+	generateUserBaseline(t, "baseline.json", "pkg")
+	writeFile(t, root, "pkg/b.go", "package pkg\n")
+	report, code := runBaselineGateAnalyse(t, "analyse", "--format", "json", "--diff", "HEAD", "--baseline", "baseline.json", "--fail-on-new", "pkg")
+	if code != 0 || report.Baseline.UnchangedFindings != 1 || report.Summary.AnalysedFiles != 1 {
+		t.Errorf("saved baseline: exit %d, scanned %d, baseline %+v", code, report.Summary.AnalysedFiles, report.Baseline)
+	}
+	for _, target := range []string{"pkg", "pkg/b.go"} {
+		hook, code := runHookReport(t, "hook", "--diff", "HEAD", "--fail-on-new", target)
+		if code != 0 || hook.Run.AnalysedFiles != 1 || len(hook.Findings) != 0 {
+			t.Errorf("git baseline for %s: exit %d, scanned %d, findings %+v", target, code, hook.Run.AnalysedFiles, hook.Findings)
+		}
+	}
+	writeFile(t, root, "other/b.go", "package pkg\n")
+	hook, code := runHookReport(t, "hook", "--diff", "HEAD", "--fail-on-new", "other")
+	if code != 1 || findHookFinding(hook, "docs.package-comment") == nil {
+		t.Fatalf("new package: exit %d, findings %+v", code, hook.Findings)
+	}
+}
+
+// TestHookDiffNewOnlyUsesStableIdentity checks that hook --diff HEAD hides an existing file length finding as the file grows.
+// A change from 1000 to 1001 lines crosses the threshold for the first time and must be reported. Returns no value.
 func TestHookDiffNewOnlyUsesStableIdentity(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -854,7 +876,8 @@ func TestHookDirectoryDiffStdinSkipsBrokenFileWhenDiffSelectsNothing(t *testing.
 
 	deletionPatch := "diff --git a/pkg/removed.go b/pkg/removed.go\ndeleted file mode 100644\n--- a/pkg/removed.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-package pkg\n"
 	outsidePatch := "diff --git a/other/outside.go b/other/outside.go\n--- a/other/outside.go\n+++ b/other/outside.go\n@@ -1 +1 @@\n-package other\n+package other\n"
-	for name, patch := range map[string]string{"empty": "", "deletion": deletionPatch, "outside": outsidePatch} {
+	mnemonicDeletion := strings.NewReplacer("a/pkg/", "i/pkg/", "b/pkg/", "w/pkg/").Replace(deletionPatch)
+	for name, patch := range map[string]string{"empty": "", "deletion": deletionPatch, "mnemonic": mnemonicDeletion, "outside": outsidePatch} {
 		report, code := runHookReportWithStdin(t, patch, "hook", "--no-config", "--diff", "-", "--format", "json", "--fail-on-diagnostics", "pkg")
 		if code != 0 || report.Run.AnalysedFiles != 0 || len(report.Findings) != 0 || len(report.Diagnostics) != 0 {
 			t.Fatalf("%s zero-match hook: code=%d analysed=%d findings=%d diagnostics=%+v", name, code, report.Run.AnalysedFiles, len(report.Findings), report.Diagnostics)

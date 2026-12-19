@@ -8,7 +8,7 @@ and report contracts.
 Run the local check suite before tagging:
 
 ```sh
-scripts/preflight-checks.sh
+scripts/preflight-checks.sh --release
 ```
 
 Preflight is the release gate and runs 12 checks: version metadata, `npm audit`,
@@ -41,8 +41,8 @@ go run ./cmd/gruff-go summary --help
 go run ./cmd/gruff-go list-rules --format json
 ```
 
-`--fail-on` is the exit-gate flag. `--min-severity` is refused in 0.6.0 and
-returns in 0.7.0 as a display filter.
+Check that `analyse`, `summary`, `report` and `hook` reject `--min-severity warning` with exit code `2` and recommend `--fail-on` for the exit threshold.
+The `minimumSeverity` setting in `.gruff-go.yaml` filters displayed findings on `analyse`, `summary` and `report`.
 
 ## Docs
 
@@ -83,6 +83,9 @@ bin/gruff-go --help
 ```
 
 ## Changelog
+
+Before tagging, compare `go run ./cmd/gruff-go --version` with the intended tag and check `git ls-remote --tags origin` for an existing release.
+The release preflight checks local tags, which may lag behind the remote. Date the prepared changelog section when the tag is cut.
 
 Record compatibility-sensitive changes in `CHANGELOG.md`, especially:
 

@@ -7,6 +7,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 
@@ -159,10 +160,11 @@ type hookBaseScan struct {
 
 // resolveHookFindingBaseline loads the baseline file or scans the Git base chosen in hookFlags before a new-only hook run.
 // scanContext controls Git resolution and export in projectRoot. scan reuses the edited tree's rules, ignores, exclusions, and scan budget.
+// current supplies the package context for newly added files.
 //
 // Returns an enabled comparison, a disabled one if none was requested, or an error if the base cannot be loaded, scanned, or turned into reviews.
 // A file missing from the base is expected for a new edit. Other fatal base diagnostics prevent a trustworthy comparison.
-func resolveHookFindingBaseline(scanContext context.Context, projectRoot string, hookFlags hookFlagValues, scan hookBaseScan) (hookFindingBaseline, error) {
+func resolveHookFindingBaseline(scanContext context.Context, projectRoot string, hookFlags hookFlagValues, scan hookBaseScan, current []finding.Finding) (hookFindingBaseline, error) {
 	// An explicit baseline takes precedence over any git-derived hook base.
 	if hookFlags.baselinePath != "" {
 		return hookFindingBaselineFromFile(projectRoot, hookFlags.baselinePath)
@@ -185,6 +187,7 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 		return hookFindingBaseline{}, err
 	}
 	defer cleanupBaseProject()
+	includeBasePackageFiles(baseProjectRoot, &hookFlags, current)
 	baseAnalysisReport, err := analysis.Analyze(analysis.Options{
 		Root:                baseProjectRoot,
 		Paths:               hookFlags.paths,
@@ -218,6 +221,32 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 		prior.sizes = uniqueFunctionSizes(baseAnalysisReport.Findings)
 	}
 	return prior, err
+}
+
+// includeBasePackageFiles lets the hook compare a package finding in current even when the file that reports it is new.
+// It adds one sibling from the exported root to the base scan's flags so discovery can load the package. Returns no value.
+func includeBasePackageFiles(root string, flags *hookFlagValues, current []finding.Finding) {
+	for _, packageFinding := range current {
+		if len(packageFinding.PackageFiles) < 2 || !filepath.IsLocal(packageFinding.File) {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root, packageFinding.File)); !os.IsNotExist(err) {
+			continue
+		}
+		for _, path := range packageFinding.PackageFiles {
+			if path == packageFinding.File || !filepath.IsLocal(path) {
+				continue
+			}
+			if info, err := os.Stat(filepath.Join(root, path)); err == nil && info.Mode().IsRegular() {
+				flags.scopeFiles = append(flags.scopeFiles, path)
+				// An empty path list already covers the whole export. Adding a path would narrow discovery to that file.
+				if len(flags.paths) > 0 {
+					flags.paths = append(flags.paths, path)
+				}
+				break
+			}
+		}
+	}
 }
 
 // pathsRelativeToProject keeps the hook operands usable in both root and its exported Git base.

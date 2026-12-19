@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -56,7 +55,7 @@ var hunkPattern = regexp.MustCompile(`@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 type patchParseState struct {
 	currentFile, renameTarget, headerDest                        string
 	newFile, modeChange, deleted, inHunk, hunkSawBody            bool
-	sourcePrefix                                                 byte // Git source prefix letter (a, c, i, o or w) for the current file, or 0 when the patch has none
+	sourcePrefix                                                 byte // Possible Git path prefix, or 0 when the patch has none.
 	oldRemaining, newRemaining, newLine, hunkStart, hunkNewCount int
 }
 
@@ -94,7 +93,8 @@ func FromGit(ctx context.Context, root string, base string, paths []string) (Cha
 // falling back to staged plus unstaged diffs in an unborn repository. Staged or unstaged gives only that diff, and other modes name a base revision.
 // Untracked files under paths, or all of root when paths is empty, join the working-tree and base-revision results as wholly changed.
 //
-// It returns ChangedLines whose Base is mode, or working-tree when mode is empty. It fails with the first error from a git command run in root.
+// It returns ChangedLines with Base set to mode or, by default, working-tree.
+// It returns an error if a required Git command fails in root or if a file selected by staged mode has unstaged edits.
 func FromMode(ctx context.Context, root string, mode string, paths []string) (ChangedLines, error) {
 	switch mode {
 	case "", "working-tree":
@@ -124,17 +124,8 @@ func FromMode(ctx context.Context, root string, mode string, paths []string) (Ch
 		if err != nil {
 			return ChangedLines{}, err
 		}
-		// Because analysis reads working-tree files from disk, fail closed if any staged file also has unstaged edits that diverge from the index.
-		diverged, err := unstagedOverlap(ctx, root, staged.ChangedFiles)
-		if err != nil {
+		if err := CheckStagedFiles(ctx, root, staged.ChangedFiles); err != nil {
 			return ChangedLines{}, err
-		}
-		// A staged file the user kept editing on disk would be scanned with lines that do not match the staged diff, so the run stops with advice.
-		if len(diverged) > 0 {
-			return ChangedLines{}, fmt.Errorf(
-				"staged diff cannot be checked against working-tree files because %s also has unstaged edits; stage or stash unstaged changes, or use --diff working-tree",
-				strings.Join(diverged, ", "),
-			)
 		}
 		return staged, nil
 	case "unstaged":
@@ -223,11 +214,9 @@ func Parse(base string, patch []byte) ChangedLines {
 	return result
 }
 
-// ParseStdinInRoot reads a piped patch from --diff=- and resolves nested Git paths against root and the current launch directory.
-//
-// Plain unified patches without "diff --git " headers stay relative to root. Git diffs inside a nested directory resolve by matching
-// new-content blob IDs on disk or in Git's index, falling back to surviving destination counts only on 0-vs-0, with any tie choosing repo root.
-// ctx cancels Git lookups; returns the resolved ChangedLines and nil, or a zero ChangedLines and a parse error when patch is malformed.
+// ParseStdinInRoot returns the changed lines in patch relative to root. Plain unified paths already use root. ctx can cancel Git lookups.
+// Git patches can start at the repository root or in a nested directory. Matching blob IDs take priority over filenames. Ties favor the repository.
+// Malformed patches return empty ChangedLines and an error. So do mnemonic Git patches with destinations but no matching project files.
 func ParseStdinInRoot(ctx context.Context, root string, patch []byte) (ChangedLines, error) {
 	changed, err := ParseStdin(patch)
 	if err != nil {
@@ -237,8 +226,9 @@ func ParseStdinInRoot(ctx context.Context, root string, patch []byte) (ChangedLi
 	if len(changed.ChangedFiles) > 0 && len(splitGitDiffSections(patch)) > 0 {
 		resolved = resolveGitStdinRoot(ctx, root, patch, changed)
 	}
-	// Mnemonic-prefix headers (i/, w/, etc.) that resolve to no existing project file must fail closed per FAMILY-CONTRACT.md section 7.
-	if hasMnemonicGitHeader(patch) && countExistingFiles(root, "", resolved.ChangedFiles) == 0 {
+	// With Git prefixes such as i/ and w/, check that at least one destination exists before accepting an empty scan.
+	// A deletion-only patch has no destination to verify.
+	if len(changed.ChangedFiles) > 0 && hasMnemonicGitHeader(patch) && countExistingFiles(root, "", resolved.ChangedFiles) == 0 {
 		return ChangedLines{}, fmt.Errorf("stdin patch uses Git's mnemonic path prefixes (diff.mnemonicPrefix) that match no project path; pipe git diff --src-prefix=a/ --dst-prefix=b/ instead")
 	}
 	return resolved, nil
@@ -375,13 +365,16 @@ func validateStdinHeaderLine(state *stdinValidateState, line string, lineNum int
 		state.hasChange, state.awaitingHunk, state.sectionPending, state.needsContentDiff = true, false, false, false
 		state.afterHunk = oldCount == 0 && newCount == 0
 	case state.hasGitHeader && !state.hasDest && (indexNamesChangedContent(line) || similarityNeedsContentDiff(line)):
-		// Distinct non-zero index blobs or similarity below 100% promise a text diff or binary marker before the section ends.
+		// A content change requires a text diff or binary marker before the section ends.
 		state.needsContentDiff, state.sectionPending, state.afterHunk = true, true, false
 	case state.hasGitHeader && isGitMetadataChange(line):
 		if strings.HasPrefix(line, "Binary files ") || line == "GIT binary patch" {
 			state.needsContentDiff = false
 		}
 		state.hasChange, state.sectionPending, state.afterHunk = true, state.needsContentDiff, false
+	case state.afterHunk && strings.HasPrefix(line, "\\ "):
+		// The no-newline marker consumes no lines. The hunk's declared counts are still exhausted.
+		return nil
 	case state.afterHunk && isSurplusHunkBodyLine(line):
 		// Trailing body lines after a hunk's counts reach zero indicate a malformed or over-counted diff.
 		return fmt.Errorf("stdin patch hunk exceeds its declared line count at line %d", lineNum)
@@ -411,9 +404,24 @@ func similarityNeedsContentDiff(line string) bool {
 // indexNamesChangedContent reports whether a Git index header line promises a content diff or binary marker after metadata lines.
 func indexNamesChangedContent(line string) bool {
 	if match := gitIndexChangedPattern.FindStringSubmatch(line); match != nil {
-		return match[1] != match[2] && strings.Trim(match[1], "0") != "" && strings.Trim(match[2], "0") != ""
+		oldID, newID := match[1], match[2]
+		// Git omits hunks when adding or deleting an empty file. Index IDs can be abbreviated.
+		if strings.Trim(oldID, "0") == "" {
+			return !emptyGitBlob(newID)
+		}
+		if strings.Trim(newID, "0") == "" {
+			return !emptyGitBlob(oldID)
+		}
+		return oldID != newID
 	}
 	return gitPartialIndexPattern.MatchString(line)
+}
+
+// emptyGitBlob reports whether id names the empty blob in a SHA-1 or SHA-256 Git repository.
+// Git abbreviates object names to at least four hex digits.
+func emptyGitBlob(id string) bool {
+	return len(id) >= 4 && (strings.HasPrefix("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", id) ||
+		strings.HasPrefix("473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813", id))
 }
 
 // isMnemonicPair reports whether oldPrefix and newPrefix form a Git diff.mnemonicPrefix pair.
@@ -478,12 +486,27 @@ func splitGitHeaderToken(header string) (string, string) {
 	return token, rest
 }
 
+// sharedGitPath returns the common path of both sides of header, including spaces, or "" for different paths.
+// Without Git prefixes, the identical directory name on both sides belongs to the path.
+func sharedGitPath(header string) string {
+	oldPrefix, newPrefix, shared, ok := samePathGitHeaderPrefixes(header)
+	if !ok {
+		return ""
+	}
+	if oldPrefix == newPrefix {
+		return string(oldPrefix) + "/" + shared
+	}
+	if (oldPrefix == 'a' && newPrefix == 'b') || isMnemonicPair(oldPrefix, newPrefix) {
+		return shared
+	}
+	return ""
+}
+
 // gitHeaderDestPath extracts the normalized destination path from a diff --git header body using sourcePrefix to strip mnemonic prefixes.
 // It returns the cleaned relative destination path, or empty when none is present.
 func gitHeaderDestPath(header string, sourcePrefix byte) string {
 	// Equal-path headers (a/<p> b/<p> or mnemonic i/<p> w/<p>) preserve filenames that contain spaces or " b/".
-	if oldPrefix, newPrefix, shared, ok := samePathGitHeaderPrefixes(header); ok &&
-		((oldPrefix == 'a' && newPrefix == 'b') || isMnemonicPair(oldPrefix, newPrefix)) {
+	if shared := sharedGitPath(header); shared != "" {
 		return cleanHeaderPath(shared)
 	}
 	_, rest := splitGitHeaderToken(header)
@@ -837,9 +860,10 @@ func parseNewFile(line string, sourcePrefix byte) string {
 	return cleanPath
 }
 
-// gitSourcePrefix returns the single-letter Git source prefix (a, i, c, o or w) that path starts with, or 0 when it has none.
+// gitSourcePrefix returns the possible Git prefix at the start of path, or 0 when it has none.
+// A b/ source distinguishes an unprefixed path in a literal b directory from Git's usual a/ and b/ pair.
 func gitSourcePrefix(path string) byte {
-	if len(path) >= 2 && path[1] == '/' && strings.IndexByte("aicow", path[0]) >= 0 {
+	if len(path) >= 2 && path[1] == '/' && strings.IndexByte("abicow", path[0]) >= 0 {
 		return path[0]
 	}
 	return 0
@@ -853,14 +877,12 @@ func gitHeaderSourcePath(header string) string {
 
 // stripGitDestinationPrefix returns path without Git's destination prefix, or path unchanged when none applies.
 //
-// A b/ prefix is always removed; a mnemonic prefix (w/, i/, c/, o/) only when sourcePrefix is a different letter, as in c/ to w/.
-// A --no-prefix patch for a real top-level folder named w/ has the same letter on both sides, so its path is kept intact.
+// A --no-prefix patch for a real folder named b/ or w/ has the same sourcePrefix on both sides.
 func stripGitDestinationPrefix(path string, sourcePrefix byte) string {
-	if strings.HasPrefix(path, "b/") {
+	if sourcePrefix != 'b' && strings.HasPrefix(path, "b/") {
 		return path[2:]
 	}
-	// Strip only a mnemonic pair such as i/ to w/; an a/ source pairs with b/, which is handled above.
-	if sourcePrefix != 0 && sourcePrefix != 'a' && len(path) >= 2 && path[1] == '/' && path[0] != sourcePrefix && strings.IndexByte("wico", path[0]) >= 0 {
+	if len(path) >= 2 && path[1] == '/' && isMnemonicPair(sourcePrefix, path[0]) {
 		return path[2:]
 	}
 	return path
@@ -913,19 +935,25 @@ func appendGitPathArgs(args []string, paths []string) []string {
 	return append(args, paths...)
 }
 
-// unstagedOverlap returns the sorted subset of changedFiles inside root that also have unstaged diffs between the Git index and working tree.
-// It returns nil and nil when changedFiles is empty or clean, or an error when running git diff in root fails.
-func unstagedOverlap(ctx context.Context, root string, changedFiles []string) ([]string, error) {
+// CheckStagedFiles asks Git whether changedFiles under root have unstaged edits. An empty list skips Git, and ctx can cancel the check.
+// Run it before and after parsing to catch edits while the scanner reads from disk. It returns an error on a mismatch or a failed Git check.
+func CheckStagedFiles(ctx context.Context, root string, changedFiles []string) error {
 	if len(changedFiles) == 0 {
-		return nil, nil
+		return nil
 	}
-	output, err := runGitCommand(ctx, root, "git diff", append([]string{"diff", "--name-only", "-z", "--relative", "--"}, changedFiles...))
+	output, err := runGitCommand(ctx, root, "git diff", append([]string{"--literal-pathspecs", "diff", "--name-only", "-z", "--relative", "--"}, changedFiles...))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	overlap := splitNullPaths(output)
+	if len(overlap) == 0 {
+		return nil
+	}
 	slices.Sort(overlap)
-	return overlap, nil
+	return fmt.Errorf(
+		"staged diff cannot be checked against working-tree files because %s also has unstaged edits; stage or stash unstaged changes, or use --diff working-tree",
+		strings.Join(overlap, ", "),
+	)
 }
 
 // gitHasHead reports whether the git repository at root has a resolvable HEAD commit.
@@ -1035,296 +1063,3 @@ var (
 	gitIndexChangedPattern = regexp.MustCompile(`^index ([0-9a-f]+)\.\.([0-9a-f]+)(?: [0-7]+)?$`)
 	gitPartialIndexPattern = regexp.MustCompile(`^index [0-9a-f]*\.{0,2}[0-9a-f]* ?$`)
 )
-
-// resolveGitStdinRoot aligns Git diff paths from patch and parsed against root when invoked at or beneath a Git repository root.
-// ctx cancels Git lookups; returns remapped ChangedLines relative to root, or parsed unchanged outside a checkout or at the repository root.
-func resolveGitStdinRoot(ctx context.Context, root string, patch []byte, parsed ChangedLines) ChangedLines {
-	repoRoot, repoPrefix, ok := gitRepoPrefixFor(ctx, root)
-	if !ok {
-		return parsed
-	}
-	launchPrefix, launchInsideRoot := launchDirectoryPrefix(root)
-	launchFromRepo := repoPrefix + launchPrefix
-	// Nested launch directories may receive either `git diff --relative` or repo-relative patches; let disk/index evidence choose.
-	if launchInsideRoot && launchFromRepo != "" && patchNamesFilesBelow(ctx, repoRoot, launchFromRepo, patch, parsed) {
-		if launchPrefix == "" {
-			return parsed
-		}
-		return remapChangedLines(parsed, func(path string) (string, bool) { return launchPrefix + path, true })
-	}
-	// Repository-root interpretation: at the top level keep paths verbatim; inside a nested root keep only paths under repoPrefix.
-	if repoPrefix == "" {
-		return parsed
-	}
-	return remapChangedLines(parsed, func(path string) (string, bool) { return strings.CutPrefix(path, repoPrefix) })
-}
-
-// gitRepoPrefixFor queries Git for the repository top-level directory and root's slash-terminated prefix inside it.
-// Returns false when root is not inside a Git work tree or git cannot be executed.
-func gitRepoPrefixFor(ctx context.Context, root string) (string, string, bool) {
-	if root == "" {
-		return "", "", false
-	}
-	prefixOut, err := runGitCommand(ctx, root, "git rev-parse", []string{"rev-parse", "--show-prefix"})
-	if err != nil {
-		return "", "", false
-	}
-	topOut, err := runGitCommand(ctx, root, "git rev-parse", []string{"rev-parse", "--show-toplevel"})
-	if err != nil {
-		return "", "", false
-	}
-	return resolvePathLinks(strings.TrimRight(string(topOut), "\r\n")), strings.TrimRight(string(prefixOut), "\r\n"), true
-}
-
-// launchDirectoryPrefix returns the current working directory relative to root (ending in "/" when nested), or false if outside root.
-func launchDirectoryPrefix(root string) (string, bool) {
-	workingDir, err := os.Getwd()
-	if err != nil {
-		return "", false
-	}
-	resolvedRoot, resolvedWorking := resolvePathLinks(root), resolvePathLinks(workingDir)
-	if resolvedWorking == resolvedRoot {
-		return "", true
-	}
-	prefix := resolvedRoot + string(filepath.Separator)
-	if !strings.HasPrefix(resolvedWorking, prefix) {
-		return "", false
-	}
-	return filepath.ToSlash(strings.TrimPrefix(resolvedWorking, prefix)) + "/", true
-}
-
-// resolvePathLinks returns path cleaned and symlink-resolved when possible, falling back to an absolute cleaned path.
-func resolvePathLinks(path string) string {
-	absolute, err := filepath.Abs(path)
-	if err != nil {
-		return filepath.Clean(path)
-	}
-	if resolved, evalErr := filepath.EvalSymlinks(absolute); evalErr == nil {
-		return filepath.Clean(resolved)
-	}
-	return filepath.Clean(absolute)
-}
-
-// patchNamesFilesBelow reports whether patch and parsed name files relative to launchFromRepo instead of repoRoot.
-// ctx cancels Git batch lookups; compares new-content blob matches first, destination counts only on 0 vs 0, and returns false on ties.
-func patchNamesFilesBelow(ctx context.Context, repoRoot string, launchFromRepo string, patch []byte, parsed ChangedLines) bool {
-	if countExistingFiles(repoRoot, launchFromRepo, patchCandidatePaths(patch, parsed)) == 0 {
-		return false
-	}
-	contentIDs := newContentBlobIDs(patch)
-	belowMatches := matchingPatchFilesIn(ctx, repoRoot, launchFromRepo, contentIDs)
-	rootMatches := matchingPatchFilesIn(ctx, repoRoot, "", contentIDs)
-	// New-content blob evidence is authoritative; equal non-zero counts are a tie and resolve directly to repository root.
-	if belowMatches > 0 || rootMatches > 0 {
-		return belowMatches > rootMatches
-	}
-	return countExistingFiles(repoRoot, launchFromRepo, parsed.ChangedFiles) > countExistingFiles(repoRoot, "", parsed.ChangedFiles)
-}
-
-// addUniquePath appends path to out when it is non-empty and not yet present in seen, returning the updated slice.
-func addUniquePath(seen map[string]struct{}, out []string, path string) []string {
-	if _, exists := seen[path]; path == "" || exists {
-		return out
-	}
-	seen[path] = struct{}{}
-	return append(out, path)
-}
-
-// patchCandidatePaths collects deduplicated file paths named across patch sections and parsed ChangedFiles, including deleted paths.
-// Returns a slice of unique non-empty relative path strings in discovery order.
-func patchCandidatePaths(patch []byte, parsed ChangedLines) []string {
-	seen, out := map[string]struct{}{}, make([]string, 0, len(parsed.ChangedFiles))
-	for _, file := range parsed.ChangedFiles {
-		out = addUniquePath(seen, out, file)
-	}
-	sections := splitGitDiffSections(patch)
-	if len(sections) == 0 {
-		sections = [][]string{strings.Split(strings.TrimSuffix(strings.ReplaceAll(string(patch), "\r\n", "\n"), "\n"), "\n")}
-	}
-	for _, section := range sections {
-		for _, path := range sectionHeaderPaths(section) {
-			out = addUniquePath(seen, out, path)
-		}
-	}
-	return out
-}
-
-// splitGitDiffSections splits patch into individual "diff --git " file sections.
-// Returns a slice of line slices, one per section, or an empty slice when no Git diff headers appear.
-func splitGitDiffSections(patch []byte) [][]string {
-	sections := [][]string{}
-	for _, raw := range bytes.Split(bytes.TrimSuffix(patch, []byte("\n")), []byte("\n")) {
-		line := strings.TrimSuffix(string(raw), "\r")
-		if strings.HasPrefix(line, "diff --git ") {
-			sections = append(sections, []string{line})
-		} else if len(sections) > 0 {
-			sections[len(sections)-1] = append(sections[len(sections)-1], line)
-		}
-	}
-	return sections
-}
-
-// sectionHeaderPaths extracts source, destination, and rename/copy paths from headers outside hunk bodies for path safety and root matching.
-// Returns the extracted relative paths from lines, or an empty slice when none appear.
-func sectionHeaderPaths(lines []string) []string {
-	out, sourcePrefix, oldRem, newRem := []string{}, byte(0), 0, 0
-	for _, line := range lines {
-		if oldRem > 0 || newRem > 0 {
-			if consumeStdinHunkLine(line, &oldRem, &newRem) {
-				continue
-			}
-			oldRem, newRem = 0, 0
-		}
-		switch {
-		case strings.HasPrefix(line, "@@"):
-			if oldCount, newCount, ok := parseStdinHunkCounts(line, len(lines)); ok {
-				oldRem, newRem = oldCount, newCount
-			}
-		case strings.HasPrefix(line, "diff --git "):
-			header := strings.TrimPrefix(line, "diff --git ")
-			sourcePrefix = gitSourcePrefix(gitHeaderSourcePath(header))
-			out = appendGitHeaderPaths(out, header, sourcePrefix)
-		case strings.HasPrefix(line, "rename from "), strings.HasPrefix(line, "rename to "), strings.HasPrefix(line, "copy from "), strings.HasPrefix(line, "copy to "):
-			_, raw, _ := strings.Cut(line, " ")
-			_, raw, _ = strings.Cut(raw, " ")
-			if cleaned := cleanHeaderPath(raw); cleaned != "" {
-				out = append(out, cleaned)
-			}
-		case strings.HasPrefix(line, "--- "):
-			rawPath, _, _ := strings.Cut(strings.TrimPrefix(line, "--- "), "\t")
-			cleaned := unquoteGitPath(strings.TrimSpace(rawPath))
-			if cleaned != "/dev/null" {
-				if len(cleaned) >= 2 && cleaned[1] == '/' && gitSourcePrefix(cleaned) != 0 {
-					cleaned = cleaned[2:]
-				}
-				out = append(out, cleaned)
-			}
-		case strings.HasPrefix(line, "+++ "):
-			if dest := parseNewFile(line, sourcePrefix); dest != "" {
-				out = append(out, dest)
-			}
-		}
-	}
-	return out
-}
-
-// appendGitHeaderPaths extracts source and destination paths from a diff --git header tail (using sourcePrefix) and appends them to out.
-// Returns the updated slice of candidate paths for path-safety checks.
-func appendGitHeaderPaths(out []string, header string, sourcePrefix byte) []string {
-	if oldPrefix, newPrefix, shared, ok := samePathGitHeaderPrefixes(header); ok &&
-		((oldPrefix == 'a' && newPrefix == 'b') || isMnemonicPair(oldPrefix, newPrefix)) {
-		return append(out, shared)
-	}
-	trimmed := strings.TrimSpace(header)
-	first, tail := splitGitHeaderToken(trimmed)
-	second, extra := splitGitHeaderToken(strings.TrimLeft(tail, " "))
-	// Unquoted space-bearing rename/copy headers split cleanly on the last " b/" separator so both endpoints are checked.
-	if idx := strings.LastIndex(trimmed, " b/"); strings.TrimSpace(extra) != "" && idx > 0 {
-		first, second = trimmed[:idx], trimmed[idx+1:]
-	}
-	if src := unquoteGitPath(strings.TrimSpace(first)); src != "" && src != "/dev/null" {
-		out = append(out, strings.TrimPrefix(src, string([]byte{gitSourcePrefix(src), '/'})))
-	}
-	if dest := stripGitDestinationPrefix(unquoteGitPath(strings.TrimSpace(second)), sourcePrefix); dest != "" && dest != "/dev/null" {
-		out = append(out, dest)
-	}
-	return out
-}
-
-// newContentBlobIDs pairs each edited or added destination path in patch with the abbreviated new-content blob ID from its index header.
-// Returns a map from relative destination path to hex blob prefix; deleted or headerless sections are omitted.
-func newContentBlobIDs(patch []byte) map[string]string {
-	contentIDs := map[string]string{}
-	for _, section := range splitGitDiffSections(patch) {
-		blobID := ""
-		for _, line := range section {
-			if match := gitIndexBlobPattern.FindStringSubmatch(line); match != nil {
-				blobID = match[1]
-				break
-			}
-		}
-		// Sections without an index line or deleting a file (all-zero new blob ID) supply no content hash to compare.
-		if blobID == "" || strings.Trim(blobID, "0") == "" {
-			continue
-		}
-		for _, file := range Parse("stdin", []byte(strings.Join(section, "\n")+"\n")).ChangedFiles {
-			contentIDs[file] = blobID
-		}
-	}
-	return contentIDs
-}
-
-// matchingPatchFilesIn counts how many paths in contentIDs hold their recorded Git blob ID on disk or in Git's index beneath dirPrefix in repoRoot.
-// ctx cancels Git batch lookups; returns the integer count of matching files (zero when none exist or match).
-func matchingPatchFilesIn(ctx context.Context, repoRoot string, dirPrefix string, contentIDs map[string]string) int {
-	diskQuestions, stagedQuestions, prefixes := []string{}, []string{}, []string{}
-	for path, blobPrefix := range contentIDs {
-		repoRelative := dirPrefix + path
-		if !isSafeRelativePatchPath(path) || strings.Contains(repoRelative, "\n") || strings.HasPrefix(repoRelative, "\"") {
-			continue
-		}
-		if isRegularFile(filepath.Join(repoRoot, filepath.FromSlash(repoRelative))) {
-			diskQuestions, stagedQuestions, prefixes = append(diskQuestions, repoRelative), append(stagedQuestions, ":0:"+repoRelative), append(prefixes, blobPrefix)
-		}
-	}
-	if len(prefixes) == 0 {
-		return 0
-	}
-	onDisk := gitBatchAnswers(ctx, repoRoot, []string{"hash-object", "--no-filters", "--stdin-paths"}, diskQuestions)
-	staged := gitBatchAnswers(ctx, repoRoot, []string{"cat-file", "--batch-check=%(objectname)"}, stagedQuestions)
-	matches := 0
-	for index, blobPrefix := range prefixes {
-		if (index < len(onDisk) && strings.HasPrefix(onDisk[index], blobPrefix)) || (index < len(staged) && strings.HasPrefix(staged[index], blobPrefix)) {
-			matches++
-		}
-	}
-	return matches
-}
-
-// gitBatchAnswers runs a read-only git subcommand with args in repoRoot, feeding questions via stdin and returning stdout lines.
-// ctx cancels the subprocess; returns nil when git fails or produces empty output.
-func gitBatchAnswers(ctx context.Context, repoRoot string, args []string, questions []string) []string {
-	// #nosec G204 -- fixed git subcommands with stdin-fed path operands.
-	command := exec.CommandContext(ctx, "git", args...)
-	command.Dir, command.Stdin = repoRoot, strings.NewReader(strings.Join(questions, "\n")+"\n")
-	output, err := command.Output()
-	if err != nil || strings.TrimSpace(string(output)) == "" {
-		return nil
-	}
-	return strings.Split(strings.ReplaceAll(strings.TrimSpace(string(output)), "\r\n", "\n"), "\n")
-}
-
-// isRegularFile reports whether fullPath exists on disk as a regular (non-symlink) file.
-func isRegularFile(fullPath string) bool {
-	info, err := os.Lstat(fullPath)
-	return err == nil && info.Mode().IsRegular()
-}
-
-// countExistingFiles counts how many relative entries in paths exist as regular files under filepath.Join(repoRoot, dirPrefix).
-// Returns the integer count of existing regular files.
-func countExistingFiles(repoRoot string, dirPrefix string, paths []string) int {
-	count := 0
-	for _, path := range paths {
-		if isSafeRelativePatchPath(path) && isRegularFile(filepath.Join(repoRoot, filepath.FromSlash(dirPrefix+path))) {
-			count++
-		}
-	}
-	return count
-}
-
-// remapChangedLines projects every file key in changed through transform, dropping entries for which transform returns false.
-func remapChangedLines(changed ChangedLines, transform func(string) (string, bool)) ChangedLines {
-	remapped := ChangedLines{Base: changed.Base, LinesByFile: map[string]map[int]struct{}{}, WholeFiles: map[string]struct{}{}}
-	for file := range changed.WholeFiles {
-		if target, ok := transform(file); ok && target != "" {
-			remapped.WholeFiles[target] = struct{}{}
-		}
-	}
-	for file, lines := range changed.LinesByFile {
-		if target, ok := transform(file); ok && target != "" {
-			remapped.LinesByFile[target] = copyLineSet(lines)
-		}
-	}
-	remapped.refreshChangedFiles()
-	return remapped
-}

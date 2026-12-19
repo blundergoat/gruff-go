@@ -51,6 +51,8 @@ type hookFlagValues struct {
 	scopeFilesActive  bool
 	scopeFiles        []string
 	scopeExactOnly    bool
+	// stagedFiles keeps Git's original paths for the post-scan check, before mirroring aliases.
+	stagedFiles []string
 }
 
 // runHook executes the agent-hook JSON contract with advisory finding exits.
@@ -138,7 +140,7 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 		}
 	}
 	gitBaseWarningWritten := false
-	preResolvedChanged, preResolvedEnabled, preResolved, fatalExit := preResolveHookDiff(hookPreDiffInput{
+	initialChanges, initialScopeEnabled, diffHandled, fatalExit := preResolveHookDiff(hookPreDiffInput{
 		scanContext:           scanContext,
 		projectRoot:           projectRoot,
 		scanFlags:             &scanFlags,
@@ -156,13 +158,17 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	// The hook reads files from disk. Check again for unstaged edits that could have shifted line numbers during analysis.
+	if err := diff.CheckStagedFiles(scanContext, projectRoot, scanFlags.stagedFiles); err != nil {
+		return writeHookFatal("changed-region", err, stdout, stderr)
+	}
 	// Compare only eligible paths. If all explicit operands were ignored, an empty list must never trigger a whole-project Git scan.
 	operands := scanFlags.paths
 	scanFlags.paths, hookScan.baseAliases = pathsRelativeToProject(projectRoot, operands, analysisReport.Paths.Skipped)
 	scanFlags.allPathsExcluded = len(operands) != 0 && len(scanFlags.paths) == 0
-	changedLines := preResolvedChanged
-	changedScopeEnabled := preResolvedEnabled
-	if !preResolved {
+	changedLines := initialChanges
+	changedScopeEnabled := initialScopeEnabled
+	if !diffHandled {
 		changedLines, changedScopeEnabled, err = resolveHookChanged(scanContext, projectRoot, analysisReport.Paths.Scanned, scanFlags)
 		// In HEAD, working-tree or staged mode, matching git-base error text disables changed-region filtering here; other errors stay fatal.
 		if err != nil {
@@ -175,7 +181,7 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 			changedScopeEnabled = false
 		}
 	}
-	findingBaseline, err := resolveHookFindingBaseline(scanContext, projectRoot, scanFlags, hookScan)
+	findingBaseline, err := resolveHookFindingBaseline(scanContext, projectRoot, scanFlags, hookScan, analysisReport.Findings)
 	// Ordinary hooks can warn about a missing HEAD. A size comparison needs a usable prior measurement.
 	if err != nil {
 		if scanFlags.sizeCrossings {
@@ -273,8 +279,8 @@ type hookPreDiffInput struct {
 	stderr                io.Writer
 }
 
-// preResolveHookDiff resolves active --diff scopes from input before analyzeHook parses files so zero-match runs skip unrelated broken files.
-// Returns resolved changed lines, whether diff scoping is active, whether resolution ran ahead of analysis, and a non-zero exit code on fatal error.
+// preResolveHookDiff uses input to select reportable files before parsing. An empty diff selects no files.
+// It returns the changed lines, whether to filter findings, whether the caller can skip later resolution, and the fatal exit code or zero.
 func preResolveHookDiff(input hookPreDiffInput) (diff.ChangedLines, bool, bool, int) {
 	if input.scanFlags.changedRangesSet || input.scanFlags.changedRanges != "" || input.scanFlags.diffMode == "" {
 		return diff.ChangedLines{}, false, false, 0
@@ -307,10 +313,14 @@ func preResolveHookDiff(input hookPreDiffInput) (diff.ChangedLines, bool, bool, 
 		if !isDegradableHookGitBaseError(diffFlags.diffMode, err) {
 			return diff.ChangedLines{}, false, true, writeHookFatal("changed-region", err, input.stdout, input.stderr)
 		}
+		// A missing Git base can leave the scan unfiltered. Mark the diff as handled so the caller does not retry it after parsing.
 		writeHookGitBaseWarning(input.stderr, err, input.gitBaseWarningWritten)
 		return diff.ChangedLines{}, false, true, 0
 	}
 	if changedScopeEnabled {
+		if diffFlags.diffMode == "staged" {
+			input.scanFlags.stagedFiles = changedLines.ChangedFiles
+		}
 		changedLines = mirrorAliasedChanges(changedLines, diffPaths, baseAliases)
 		input.scanFlags.scopeFilesActive = true
 		input.scanFlags.scopeFiles = changedLines.ChangedFiles
@@ -457,7 +467,7 @@ func parseHookFlags(commandArguments []string, stderr io.Writer) (hookFlagValues
 	baselinePath := flagSet.String("baseline", "", "baseline file to apply for stable-identity new-only")
 	includeIgnored := flagSet.Bool("include-ignored", false, "include gitignored and default-ignored files; paths.ignore still applies")
 	deepScanBudget := flagSet.String("deep-scan-budget", "", "override both deep-scan bounds as LINES:BYTES, or disable with off")
-	_ = flagSet.String("min-severity", "", "refused in 0.6.0; use --fail-on")
+	_ = flagSet.String("min-severity", "", minSeverityFlagHelp)
 	failOn := flagSet.String("fail-on", string(finding.FailThresholdNone), "lowest severity that exits 1; the hook's default of none keeps findings advisory")
 	minConfidence := flagSet.String("min-confidence", "", "lowest confidence that reaches the exit gate: low, medium or high")
 	failOnNew := flagSet.Bool("fail-on-new", false, "exit 1 when any published finding is new against the applied baseline")

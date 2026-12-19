@@ -397,7 +397,7 @@ func TestParseStdinHandlesMnemonicQuotedPathsAndRejectsTruncatedHunks(t *testing
 	}
 }
 
-// TestFromModeStagedFailsClosedWhenStagedFileHasUnstagedEdits ensures --diff staged never checks stale disk bytes when index and disk diverge.
+// TestFromModeStagedFailsClosedWhenStagedFileHasUnstagedEdits checks for unstaged edits at scope selection and at the post-scan recheck.
 // Returns no value.
 func TestFromModeStagedFailsClosedWhenStagedFileHasUnstagedEdits(t *testing.T) {
 	root := t.TempDir()
@@ -410,17 +410,21 @@ func TestFromModeStagedFailsClosedWhenStagedFileHasUnstagedEdits(t *testing.T) {
 
 	writeFile(t, root, "main.go", "package main\n\nfunc main() {\n\tprintln(\"staged\")\n}\n")
 	runGit(t, root, "add", "main.go")
-	if _, err := FromMode(context.Background(), root, "staged", []string{"."}); err != nil {
+	staged, err := FromMode(context.Background(), root, "staged", []string{"."})
+	if err != nil {
 		t.Fatalf("clean staged FromMode error = %v", err)
 	}
 
 	writeFile(t, root, "main.go", "package main\n\nfunc main() {\n\tprintln(\"unstaged-fix\")\n}\n")
+	if err := CheckStagedFiles(context.Background(), root, staged.ChangedFiles); err == nil {
+		t.Fatal("post-scan check missed an edit after staged scope resolution")
+	}
 	if _, err := FromMode(context.Background(), root, "staged", []string{"."}); err == nil {
 		t.Fatal("expected FromMode(staged) to fail closed when staged file also has unstaged edits")
 	}
 }
 
-// TestParseStdinInRootResolvesNestedPatchesAndTies verifies nested --relative, --no-relative, pure rename-only, blob-match, and tie precedence.
+// TestParseStdinInRootResolvesNestedPatchesAndTies checks which files a nested scan sees when Git paths have two possible roots.
 // Returns no value.
 func TestParseStdinInRootResolvesNestedPatchesAndTies(t *testing.T) {
 	repo := t.TempDir()
@@ -433,6 +437,7 @@ func TestParseStdinInRootResolvesNestedPatchesAndTies(t *testing.T) {
 	writeFile(t, repo, "src/distinct.go", "package distinct\n\nfunc Clean() int { return 0 }\n")
 	writeFile(t, repo, "pkg/src/distinct.go", "package distinct\n\nfunc Base() int { return 1 }\n")
 	runGit(t, repo, "init", "-q")
+	runGit(t, repo, "config", "diff.mnemonicPrefix", "true")
 	runGit(t, repo, "config", "user.email", "test@example.test")
 	runGit(t, repo, "config", "user.name", "test")
 	runGit(t, repo, "add", ".")
@@ -441,10 +446,17 @@ func TestParseStdinInRootResolvesNestedPatchesAndTies(t *testing.T) {
 	t.Chdir(pkg)
 	ctx := context.Background()
 
-	// 1. Nested --relative and --no-relative edits both select edited.go.
+	// Both path formats select edited.go. A patch relative to pkg also works when the caller selects pkg from its parent.
 	writeFile(t, repo, "pkg/edited.go", "package pkg\n\nfunc Base() int { return 1 }\nfunc Added() int { return 3 }\n")
 	relPatch := runGitOutput(t, pkg, "diff", "--relative", "--unified=0", "--", "edited.go")
 	noRelPatch := runGitOutput(t, pkg, "diff", "--no-relative", "--unified=0", "--", "edited.go")
+	t.Run("target from parent", func(t *testing.T) {
+		t.Chdir(repo)
+		changed, err := ParseStdinInRoot(ctx, pkg, relPatch)
+		if err != nil || !slices.Equal(changed.ChangedFiles, []string{"edited.go"}) {
+			t.Fatalf("parent launch: files=%v err=%v, want [edited.go]", changed.ChangedFiles, err)
+		}
+	})
 	for name, patch := range map[string][]byte{"relative": relPatch, "no-relative": noRelPatch} {
 		changed, err := ParseStdinInRoot(ctx, pkg, patch)
 		if err != nil || !slices.Equal(changed.ChangedFiles, []string{"edited.go"}) {
@@ -453,7 +465,7 @@ func TestParseStdinInRootResolvesNestedPatchesAndTies(t *testing.T) {
 	}
 	runGit(t, repo, "reset", "--hard", "-q", "HEAD")
 
-	// 2. Pure rename-only selects rename_new.go whole-file under both --relative and --no-relative.
+	// A pure rename has no hunks, so the entire destination file is in scope with either path format.
 	runGit(t, repo, "mv", "pkg/rename_old.go", "pkg/rename_new.go")
 	renameRel := runGitOutput(t, pkg, "diff", "--cached", "-M100%", "--relative")
 	renameNoRel := runGitOutput(t, pkg, "diff", "--cached", "-M100%", "--no-relative")
@@ -468,7 +480,7 @@ func TestParseStdinInRootResolvesNestedPatchesAndTies(t *testing.T) {
 	}
 	runGit(t, repo, "reset", "--hard", "-q", "HEAD")
 
-	// 3. Collision tie (equal blob matches at repo root and pkg) resolves to repo root (empty inside pkg).
+	// Identical content at both paths favors the repository root. That puts src/twin.go outside the selected project.
 	writeFile(t, repo, "src/twin.go", "package twin\n\nfunc Base() int { return 1 }\nfunc Added() int { return 3 }\n")
 	writeFile(t, repo, "pkg/src/twin.go", "package twin\n\nfunc Base() int { return 1 }\nfunc Added() int { return 3 }\n")
 	tiePatch := runGitOutput(t, pkg, "diff", "--relative", "--unified=0", "--", "src/twin.go")
@@ -477,15 +489,21 @@ func TestParseStdinInRootResolvesNestedPatchesAndTies(t *testing.T) {
 	}
 	runGit(t, repo, "reset", "--hard", "-q", "HEAD")
 
-	// 4. Distinct blob match selects pkg/src/distinct.go.
+	// Only the copy under pkg has the new content.
 	writeFile(t, repo, "pkg/src/distinct.go", "package distinct\n\nfunc Base() int { return 1 }\nfunc Added() int { return 3 }\n")
 	distinctPatch := runGitOutput(t, pkg, "diff", "--relative", "--unified=0", "--", "src/distinct.go")
 	if changed, err := ParseStdinInRoot(ctx, pkg, distinctPatch); err != nil || !slices.Equal(changed.ChangedFiles, []string{"src/distinct.go"}) {
 		t.Fatalf("distinct blob: files=%v err=%v, want [src/distinct.go]", changed.ChangedFiles, err)
 	}
+	// The selected version may still be staged after another save changed the working copy.
+	runGit(t, pkg, "add", "src/distinct.go")
+	writeFile(t, repo, "pkg/src/distinct.go", "package distinct\n")
+	if changed, err := ParseStdinInRoot(ctx, pkg, distinctPatch); err != nil || !slices.Equal(changed.ChangedFiles, []string{"src/distinct.go"}) {
+		t.Fatalf("staged blob: files=%v err=%v, want [src/distinct.go]", changed.ChangedFiles, err)
+	}
 	runGit(t, repo, "reset", "--hard", "-q", "HEAD")
 
-	// 5. Mixed-root tie (1 blob match at root vs 1 below pkg even with 2 pkg paths) resolves to repo root (empty inside pkg).
+	// Each root matches one blob. The extra filename under pkg cannot break a tie on content.
 	writeFile(t, repo, "src/twin.go", "package twin\n\nfunc Base() int { return 1 }\nfunc Added() int { return 3 }\n")
 	writeFile(t, repo, "pkg/edited.go", "package pkg\n\nfunc Base() int { return 1 }\nfunc Added() int { return 3 }\n")
 	mixedPatch := append(
@@ -517,6 +535,9 @@ func TestParseStdinRejectsTraversalAndTruncatedRenameWithEdits(t *testing.T) {
 // runGitOutput executes git with args in dir and returns stdout, failing the test on error.
 func runGitOutput(t *testing.T, dir string, args ...string) []byte {
 	t.Helper()
+	if len(args) > 0 && args[0] == "diff" {
+		args = append([]string{"diff", "--src-prefix=a/", "--dst-prefix=b/"}, args[1:]...)
+	}
 	cmd := exec.Command("git", args...)
 	cmd.Dir = dir
 	out, err := cmd.Output()
@@ -571,6 +592,7 @@ func TestParseStdinHardeningRegressions(t *testing.T) {
 	// Mode-only and empty new-file Git sections must register their surviving destinations.
 	modeAndEmpty := []byte(
 		"diff --git a/script.go b/script.go\nold mode 100644\nnew mode 100755\n" +
+			"diff --git b/my tool.go b/my tool.go\nold mode 100644\nnew mode 100755\n" +
 			"diff --git a/empty.go b/empty.go\nnew file mode 100644\nindex 0000000..e69de29\n",
 	)
 	parsedMode, err := ParseStdin(modeAndEmpty)
@@ -582,6 +604,9 @@ func TestParseStdinHardeningRegressions(t *testing.T) {
 	}
 	if _, whole := parsedMode.WholeFiles["empty.go"]; !whole {
 		t.Fatalf("empty.go not marked WholeFiles: %#v", parsedMode.WholeFiles)
+	}
+	if !FileChanged(parsedMode, "b/my tool.go") || FileChanged(parsedMode, "my tool.go") {
+		t.Errorf("lost literal b/ directory in unprefixed diff: %v", parsedMode.ChangedFiles)
 	}
 
 	// Mnemonic-prefix headers matching no project file must fail closed in ParseStdinInRoot, including paths with spaces.
@@ -598,6 +623,8 @@ func TestParseStdinHardeningRegressions(t *testing.T) {
 
 	// Truncated edited renames, surplus hunk lines, standalone ---, unpaired +++, empty +++ b/, and traversal in rename from must fail closed.
 	invalidPatches := map[string]string{
+		"truncated-addition":                "diff --git a/main.go b/main.go\nnew file mode 100644\nindex 0000000..abc1234\n",
+		"surplus-after-marker":              "--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n\\ No newline at end of file\n+extra\n",
 		"similarity-truncated-before-index": "diff --git a/old.go b/new.go\nsimilarity index 74%\nrename from old.go\nrename to new.go\n",
 		"surplus-hunk-line":                 "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n+extra\n",
 		"trailing-minus-header":             "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old\n+new\n--- a/b.go\n",

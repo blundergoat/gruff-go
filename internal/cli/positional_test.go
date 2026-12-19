@@ -81,8 +81,8 @@ func TestCommandsRejectUnusedPositionalArguments(t *testing.T) {
 	}
 }
 
-// TestSecurityProfile checks the grade on a clean file and rejects a rule outside the two scored pillars.
-// Returns no value.
+// TestSecurityProfile checks which pillars analyse and report score and how the profile overrides project exclusions.
+// CLI selectors can narrow the profile. Including an unrelated rule or excluding every pillar is a usage error. Returns no value.
 func TestSecurityProfile(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "main.go", "package main\n\nfunc main() {}\n")
@@ -104,6 +104,23 @@ func TestSecurityProfile(t *testing.T) {
 	code, _, stderr := captureCLIResult([]string{"analyse", "--profile", "security", "--include-rule", "size.file-length"})
 	if code != 2 || !strings.Contains(stderr, "--include-rule") {
 		t.Fatalf("incompatible rule: exit %d, %s", code, stderr)
+	}
+	writeFile(t, root, ".gruff-go.yaml", `schemaVersion: gruff-go.config.v0.1
+selection:
+  excludePillars: [security]
+rules:
+  security.github-actions-unpinned-action:
+    enabled: false
+`)
+	writeFile(t, root, ".github/workflows/check.yml", "jobs:\n  test:\n    steps:\n      - uses: somevendor/action@main\n")
+	args := []string{"analyse", "--format", "json", "--profile", "security", "--exclude-pillar"}
+	result, code := runBaselineGateAnalyse(t, append(args, "sensitive-data", ".")...)
+	if code != 1 || len(result.Findings) != 1 || result.Findings[0].RuleID != "security.github-actions-unpinned-action" ||
+		len(result.Score.Pillars) != 1 || result.Score.Pillars[0].Pillar != "security" {
+		t.Fatalf("profile overrides: exit %d, findings %+v, pillars %+v", code, result.Findings, result.Score.Pillars)
+	}
+	if code, _, _ := captureCLIResult(append(args, "security,sensitive-data", ".")); code != 2 {
+		t.Fatalf("excluding both profile pillars: exit %d, want 2", code)
 	}
 }
 
@@ -619,14 +636,10 @@ func TestLaunchIgnoresApplyBeforeChangingProject(t *testing.T) {
 	}
 }
 
-// assertLaunchFileScannedBesideExcludedLink runs the hook on own.go and the excluded alias/app.go in the fixture of TestLaunchIgnoresApplyBeforeChangingProject.
-//
-// Every finding must belong to own.go, and alias/app.go must be the only skipped path, matched by the alias/** config pattern.
-// The check runs with the config discovered and again with it passed as --config.
-// Returns no value.
+// assertLaunchFileScannedBesideExcludedLink checks that the hook scans own.go and skips only alias/app.go under the alias/** pattern.
+// It uses t to check both automatic config discovery and an explicit --config. Returns no value.
 func assertLaunchFileScannedBesideExcludedLink(t *testing.T) {
 	t.Helper()
-	// The launch project owns the exclusion whether the CLI discovers its config or the user supplies it.
 	for _, config := range [][]string{nil, {"--config", ".gruff-go.yaml"}} {
 		args := append([]string{"hook", "--format", "json", "own.go", "alias/app.go"}, config...)
 		report, code := runHookReport(t, args...)

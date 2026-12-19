@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v0.8.0
+
 ### Added
 
 - `hook --report-size-crossings` reports oversized functions that reach the upper size band.
@@ -10,13 +12,21 @@
 
 ### Changed
 
-- **BREAKING: Three GitHub Actions workflow rules default to `warning`** - `security.github-actions-broad-permissions`, `security.github-actions-remote-shell` and `security.github-actions-unpinned-action` were `advisory`; gruff-py and gruff-rs already ship all three at warning, and gruff-ts ships the remote-shell and unpinned-action rules at warning. Where `.gruff-go.yaml` sets no `severity:` for them, a `--fail-on warning` gate, including the recommended hook preset `--fail-on warning --min-confidence medium`, now fails on their findings, and each finding weighs 4 instead of 1 in the score; `analyse`'s default `--fail-on advisory` and `hook`'s default `--fail-on none` are unchanged. A `.gruff-go.yaml` written by `gruff-go init` 0.6.0 or 0.7.0 sets `severity: advisory` for all three, so it keeps the old behaviour until you change those lines to `warning`.
+- **BREAKING** Three GitHub Actions rules now default to `warning` and can fail a build that uses `--fail-on warning`. Their severity weight rises from 1 to 4. The affected rules are `security.github-actions-broad-permissions`, `security.github-actions-remote-shell` and `security.github-actions-unpinned-action`.
+  - Existing `severity: advisory` overrides keep the previous behaviour. See [Upgrading](UPGRADING.md) to adopt the new defaults or keep the old ones.
+  - The default exit thresholds remain `advisory` for `analyse` and `none` for `hook`.
 - `gruff-go init` now seeds `paths.ignore` with local agent-tooling globs (`.agents/**`, `.antigravitycli/**`, `.claude/**`, `.codex/**`, `.goat-flow/**`), leaving `.github/**` unignored so workflow security rules run. Existing `paths.ignore` entries stay preserved on `init --force`.
 
 ### Fixed
 
-- `docs.missing-return-doc` now flags incomplete descriptions of grouped results and conversion summaries that leave out the output.
-- `analyse --diff -` and `hook --diff -` now accept nested relative and repo-relative patches, pure renames, and zero-match directory runs without parsing unrelated broken files, and report diff-scoped `analysedFiles`.
+- The `--min-severity` error now points to `--fail-on` for exit codes and the `minimumSeverity` config key for display. Older flag aliases that still work no longer warn of removal in a past release.
+- `docs.missing-return-doc` now accepts grouped results explained by a mix of names and prose. Describing one result twice still leaves the other unexplained. The rule also flags conversion summaries that omit the output.
+- `analyse --diff -` and `hook --diff -` now handle paths relative to a nested project or the repository root, including when you select the project from its parent directory.
+- `analyse --diff -` and `hook --diff -` now include the whole destination file for a pure rename. Directory scans count only selected files in `analysedFiles` and skip parsing when no files match.
+- Piped diffs now accept deletion-only patches with Git's mnemonic prefixes. They reject truncated file additions and extra hunk lines after a `No newline at end of file` marker.
+- Diff scans now keep a missing package comment marked as reviewed when the same finding moves to another file in the package.
+- `--diff staged` now rechecks for unstaged edits after parsing so a save during the scan can invalidate the result.
+- Scans limited by `--profile security` or rule and pillar selectors no longer mark unchecked baseline findings as resolved or stale.
 - Scans through a directory symlink now honour `paths.ignore` entries for files under the link, including during `hook --diff` comparisons. If the link points to the project root, these exclusions no longer count unread baseline findings as resolved.
 - `security.timing-safe-comparison` no longer flags a callback just because it shares a name with a package function that returns a digest.
 
@@ -73,7 +83,7 @@ Coordinated family release: `v3` analysis, summary and baseline schemas, `gruff.
 - **BREAKING: Composite scores have two decimals and are `null` when no Go file was evaluated** - Empty or unparseable targets used to report `100` / `A`.
 - **BREAKING: `score.pillars` lists every rule-backed pillar** - Each row has an `applicable` flag, so count finding-bearing pillars by `findings`.
 - **BREAKING: Rule confidence follows measured precision** - Eight rules change score weight and `--min-confidence` results: `complexity.cognitive` drops to `low`; `docs.exported-symbol-comment`, `docs.suppression-without-rationale` and `naming.identifier-quality` rise to `high`; `security.http-client-no-timeout`, `security.tls-insecure-config`, `test-quality.sleep-in-test` and `test-quality.tempdir-misuse` drop to `medium`.
-- **BREAKING: Exit gates move from a `minimumSeverity:` map to `failOn:`** - A 0.5 map exits `2`, `minimumSeverity` is now only a display floor, and `--min-severity` is refused until it returns in `0.7.0` as a display filter; run `gruff-go migrate-config`.
+- **BREAKING: Exit gates move from a `minimumSeverity:` map to `failOn:`** - A 0.5 map exits `2`. Run `gruff-go migrate-config` to move the thresholds. The scalar `minimumSeverity` key filters the display. The CLI rejects `--min-severity` and directs users to `--fail-on`.
 - **BREAKING: `allowlists.secretPreviews` and `sensitiveData.previewAllowlist` are removed** - Either key exits `2`, including the empty list 0.5 `init` wrote; `gruff-go migrate-config` removes them.
 - **BREAKING: Configs without `schemaVersion` exit `2`** - Run `gruff-go init --force` to add it and keep your tuning.
 - **BREAKING: `summary` exits `0` unless gated** - Pass `--fail-on` or set `failOn.summary` (0.5 `init` configs already set it); `analyse` still gates at `advisory`.

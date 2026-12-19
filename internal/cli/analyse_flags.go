@@ -141,8 +141,7 @@ func parseAnalyseFlags(commandArguments []string, stderr io.Writer) (*flag.FlagS
 	if err := parseCommandArguments(flagSet, normalizedArguments); err != nil {
 		return flagSet, analyseFlagValues{}, false
 	}
-	// --min-severity inverts rather than disappears, so the run stops before producing a verdict under semantics the
-	// user did not ask for. The wording is ratified in gruff-spec/fixtures/cli/locked-v05-min-severity.v1.json.
+	// Check the old spelling before using the shared threshold value, even when the caller also passed --fail-on.
 	if refuseMinSeverity(flagSet, stderr) {
 		return flagSet, analyseFlagValues{}, false
 	}
@@ -204,14 +203,14 @@ func registerProfile(flags *flag.FlagSet) *string {
 }
 
 // registerAnalyseFlags registers every analyse flag and returns their storage.
-// flags is the FlagSet that receives every definition; min-severity and fail-on share one string, so both spellings set the same threshold.
+// The legacy flag is registered on flags so the parser can offer migration guidance before using the threshold.
 func registerAnalyseFlags(flags *flag.FlagSet) analyseFlagPointers {
 	// ADR-009 and ADR-010: the default exit threshold comes from DefaultFailThresholdFor for analyse, which gives advisory.
 	// runAnalyse lets failOn.analyse in .gruff-go.yaml override the default, and a command-line threshold wins over both.
 	format := flags.String("format", "text", "output format: text, json, summary-json, sarif, github, html, or markdown")
 	minSeverity := string(finding.DefaultFailThresholdFor("analyse"))
-	flags.StringVar(&minSeverity, "min-severity", minSeverity, "minimum severity that causes exit 1")
-	flags.StringVar(&minSeverity, "fail-on", minSeverity, "alias for --min-severity")
+	flags.StringVar(&minSeverity, "min-severity", minSeverity, minSeverityFlagHelp)
+	flags.StringVar(&minSeverity, "fail-on", minSeverity, "lowest severity that causes exit 1")
 	configPath := flags.String("config", "", "gruff config file (.gruff-go.yaml)")
 	noConfig := flags.Bool("no-config", false, "skip auto-loading default gruff config")
 	baselinePath := flags.String("baseline", "", "baseline file to apply")

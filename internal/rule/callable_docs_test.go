@@ -436,9 +436,8 @@ func Parse(text string) (string, error) { return text, nil }
 	})
 }
 
-// TestMissingReturnDocGroupedResults checks that removing either result description leaves one request for the pair.
-// A plural such as "the coordinates" or a count such as "both" can describe the whole group, but "two" cannot cover three values.
-// Returns no value.
+// TestMissingReturnDocGroupedResults checks that names and prose can explain a group together. Describing one result twice leaves a gap.
+// A phrase like "both readings" covers a pair, while "two" cannot cover three values. An incomplete group gets one finding. Returns no value.
 func TestMissingReturnDocGroupedResults(t *testing.T) {
 	findings := analyseMissingReturnDoc(t, "orders.go", `package orders
 
@@ -465,6 +464,24 @@ func Counts() (nr, nw int) { return 1, 3 }
 
 // State returns min, max and number of set items.
 func State() (min, max, num uint64) { return 1, 3, 2 }
+
+// Mixed uses low as the lower bound. It returns the upper bound.
+func Mixed() (low, high int) { return 1, 3 }
+
+// Split parses the key and value.
+func Split() (k, v string) { return "a", "b" }
+
+// First returns the first key and the first value.
+func First() (k, v string) { return "a", "b" }
+
+// OneBound returns the value of low.
+func OneBound() (low, high int) { return 1, 3 }
+
+// Repeated returns the minimum reading. The minimum reading is returned unchanged.
+func Repeated() (lo, hi int) { return 1, 3 }
+
+// Partial returns the minimum reading and reports an error if the input is empty.
+func Partial() (lo, hi int, err error) { return 1, 3, nil }
 
 // Floor uses low for the smallest observed reading.
 func Floor() (low, high int) { return 1, 3 }
@@ -509,6 +526,9 @@ func Lowest() (a, b, c int) { return 1, 2, 3 }
 func Health() (code, detail int) { return 1, 2 }
 `)
 	assertReturnDocMessages(t, findings, []string{
+		`doc comment on function "OneBound" does not describe the returned values`,
+		`doc comment on function "Repeated" does not describe the returned values`,
+		`doc comment on function "Partial" does not describe the returned values`,
 		`doc comment on function "Floor" does not describe the returned values`,
 		`doc comment on function "Ceiling" does not describe the returned values`,
 		`doc comment on function "Range" does not describe the returned values`,

@@ -110,7 +110,9 @@ The display floor: the lowest severity a rendered report shows. It takes one sev
 minimumSeverity: warning   # keep advisory findings out of the rendered report
 ```
 
-Through `0.5` this key carried the per-command exit gate as a map. That shape now exits `2` naming `failOn` as the key that gates the exit code; `gruff-go migrate-config` rewrites an older config.
+The display floor applies to `analyse`, `summary` and `report`. Passing `--min-severity` on the command line exits with code `2`. Use `--fail-on` to set the exit threshold.
+
+Through `0.5` this key held a map of per-command exit thresholds. That shape now exits with code `2`. Use `gruff-go migrate-config` to move those thresholds to `failOn`.
 
 ### `paths.ignore`
 

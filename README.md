@@ -24,7 +24,7 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 
 | Field | Value |
 | --- | --- |
-| Release line | `0.6.0` package line |
+| Release line | `0.8.0` source tree |
 | Runtime | Go `1.25+` |
 | Module | `github.com/blundergoat/gruff-go` |
 | Binary | `gruff-go` |
@@ -35,7 +35,7 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 | Severity gate | `--fail-on` with `advisory`, `warning`, `error`, `none` |
 | Dashboard | `127.0.0.1:8765` by default |
 
-[`CHANGELOG.md`](CHANGELOG.md) records every change under `v0.6.0`, and [`UPGRADING.md`](https://github.com/blundergoat/gruff-go/blob/main/UPGRADING.md) states what each breaking change costs and how to go back.
+See the [0.8.0 changes](CHANGELOG.md#v080) and [upgrade guide](UPGRADING.md) before updating CI. Three GitHub Actions rules now default to `warning` and can fail a build that uses `--fail-on warning`.
 
 ## Requirements
 
@@ -47,19 +47,20 @@ gruff-go parses code with the Go it was built with. To scan code that declares g
 
 ## Install
 
-Install as a project-pinned dev tool:
+Once [`v0.8.0`](https://github.com/blundergoat/gruff-go/tags) is available, pin it as a project tool. Until then, use `v0.7.0` for the published version or build this checkout to try 0.8.0.
 
 ```bash
-go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.6.0
+go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0
 go tool gruff-go summary .
 ```
 
-From a source checkout:
+To build from source, clone the repository or start at the build step in an existing checkout.
 
 ```bash
 git clone https://github.com/blundergoat/gruff-go.git
 cd gruff-go
 go build -o ./bin/gruff-go ./cmd/gruff-go
+./bin/gruff-go --version
 ./bin/gruff-go --help
 ```
 
@@ -111,7 +112,17 @@ Subcommands parse flags before, between, or after positional path arguments. Put
 
 Run `go tool gruff-go help <command>` for command-specific flags.
 
-On `analyse` and `report`, `--profile default` keeps the configured rules and score, just like omitting the flag. `--profile security` enables security and sensitive-data rules even when project settings disable them. CLI filters then narrow the selection. Only pillars with active rules count toward the grade. The command exits with code `2` if the filters remove every rule or `--include-rule` names a rule outside the profile.
+### Choosing which rules run
+
+On `analyse` and `report`, omitting `--profile` is the same as using `--profile default`. Both keep the project's rule selection and scoring. Use `--profile security` to run only security and sensitive-data rules, even if project settings disable them. Only pillars with active rules count toward the profile grade.
+
+On `analyse`, `--include-rule`, `--exclude-rule`, `--include-pillar` and `--exclude-pillar` choose which rules run. With `--profile security`, the command exits with code `2` if you include a rule or pillar outside the profile or exclude every rule.
+
+### Choosing which findings to show
+
+On `analyse` and `report`, display filters such as `--show-rule`, `--hide-rule` and `--show-pillar` leave the grade and exit code unchanged. The older plural aliases also filter the display.
+
+For example, `--include-rules docs.package-comment` means `--show-rule docs.package-comment`. On `analyse`, the singular `--include-rule docs.package-comment` selects that rule for execution.
 
 ## Output Formats
 
@@ -139,7 +150,9 @@ On `analyse` and `report`, `--profile default` keeps the configured rules and sc
 
 `--fail-on` defaults per command: `advisory` (every finding fails) for `analyse`, and `none` (never fails on findings) for `summary`, `report`, and `dashboard` — see [configuration](https://github.com/blundergoat/gruff-go/blob/main/docs/configuration.md#failon). Pass `warning` for a moderate gate or `error` for a strict gate.
 
-**`--min-severity` is refused in 0.6.0.** It controlled the exit gate in 0.5 and returns in 0.7.0 as a display-only filter. Passing it to `analyse`, `summary`, `report`, or `hook` exits `2` and points you to `--fail-on`.
+If you used `--min-severity` to set the exit threshold in 0.5, switch to `--fail-on`. Since 0.6.0, `analyse`, `summary`, `report` and `hook` reject `--min-severity` with exit code `2` and point you to `--fail-on`.
+
+To filter displayed findings by severity on `analyse`, `summary` or `report`, set `minimumSeverity` in `.gruff-go.yaml`.
 
 ## CI Usage
 
@@ -229,7 +242,11 @@ go tool gruff-go analyse --baseline gruff-baseline.json .
 
 `analyse` also applies a root `gruff-baseline.json` without `--baseline`; pass `--no-baseline` to see every finding. Matching is count-aware and line-insensitive. `gruff.baseline.v3` records each reviewed finding under a 16-hex SHA-256 `identity` (tool language, rule ID, project-relative path, and symbol plus declaration ordinal or normalized message) and an occurrence `count`. Reviewed findings stay quiet after line or metric shifts, while extra duplicates past the recorded count report as new. Older `0.5` baselines fail closed until migrated with `gruff-go baseline --migrate-baseline`. The agent hook uses the same matcher for baseline and git-base new-only filtering.
 
-Changed-region scans use Git only when requested:
+Scans limited by `--profile security` or by rule or pillar selectors still suppress reviewed findings. They leave unseen entries unresolved because the scan may have skipped the rule that found them.
+
+A diff scan can report a missing package comment on a different file in the same package. The baseline still recognizes the reviewed finding. A package with the same name in another directory needs its own review.
+
+Use `--changed-ranges` to select lines without asking Git for a diff. You can also name a revision or pipe in a patch.
 
 ```bash
 go tool gruff-go analyse --format json --changed-ranges "3-3,8-10" src/foo.go
@@ -237,9 +254,12 @@ go tool gruff-go analyse --format json --since HEAD src/foo.go
 git diff | go tool gruff-go analyse --format json --diff -
 ```
 
-`--diff` also accepts `working-tree`, `staged`, `unstaged`, or a base ref. JSON output keeps the normal `findings` array and reports the filtered count as `diff.filteredFindings` and `summary.suppressedFindings` when changed-region filtering is active. `--diff-base` is the family-canonical spelling of the same base-ref scoping; gruff-go accepts it and `--since` alike.
+Use `--diff working-tree`, `--diff staged`, `--diff unstaged` or `--diff <ref>` to ask Git for changes. For a base revision, `--diff-base <ref>` is the standard spelling across Gruff tools. `--since <ref>` also works.
 
-Display filters such as `--show-pillar`, `--hide-rule`, and `--show-rule` reduce report noise without changing which rules execute.
+- With `--diff staged`, Gruff checks the selected files for unstaged edits before and after parsing. If a file differs from the index, stage or stash the extra edits, or use `--diff working-tree` to scan both sets of changes.
+- With `--diff -`, pipe in a patch. Git paths can be relative to the repository or a nested project. Gruff may consult Git to resolve them. If a valid patch selects no project files, Gruff skips parsing.
+
+JSON keeps the `findings` array and reports the filtered count in `diff.filteredFindings` and `summary.suppressedFindings` when changed-region filtering is active.
 
 ## Dashboard
 

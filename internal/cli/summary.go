@@ -42,13 +42,13 @@ func runSummary(args []string, stdout, stderr io.Writer, interactive bool) int {
 	deepScanBudgetRaw := flags.String("deep-scan-budget", "", "override both deep-scan bounds as LINES:BYTES, or disable with off")
 	// Default comes from DefaultFailThresholdFor("summary"); precedence below lets failOn.summary in .gruff-go.yaml override it.
 	failOnSeverity := string(finding.DefaultFailThresholdFor("summary"))
-	flags.StringVar(&failOnSeverity, "min-severity", failOnSeverity, "refused in 0.6.0; use --fail-on")
+	flags.StringVar(&failOnSeverity, "min-severity", failOnSeverity, minSeverityFlagHelp)
 	flags.StringVar(&failOnSeverity, "fail-on", failOnSeverity, "lowest severity that causes exit 1")
 	// An unknown flag such as --formt, or a non-integer --top such as --top nope, stops the run here with exit 2.
 	if err := parseCommandArguments(flags, args); err != nil {
 		return 2
 	}
-	// Passing --min-severity is refused with exit 2 rather than silently ignored, because the flag's meaning inverted; --fail-on selects the gate.
+	// A script using the old exit threshold must pick the new flag before the summary can give a verdict.
 	if refuseMinSeverity(flags, stderr) {
 		return 2
 	}

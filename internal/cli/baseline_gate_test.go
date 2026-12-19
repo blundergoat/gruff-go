@@ -1,7 +1,7 @@
 // Package cli tests baseline behavior at the command-line gate users run in CI.
 //
-// It pins the unchanged, mixed, severity-floor and changed-region journeys of analyse with --baseline.
-// A failure means one-to-one baseline matching changed the exit code or the baseline counts a user's CI sees.
+// These tests check which findings fail CI and which reviewed counts appear in analyse and report.
+// A rule or file omitted from a focused scan can hide an existing problem without fixing it.
 package cli
 
 import (
@@ -27,6 +27,25 @@ func TestAnalyseBaselineUnchangedOnlyExitsZero(t *testing.T) {
 	// The baseline block should count the reviewed finding as exactly one unchanged item.
 	if report.Baseline.NewFindings != 0 || report.Baseline.UnchangedFindings != 1 || report.Baseline.ResolvedFindings != 0 {
 		t.Fatalf("baseline counts = %#v, want 0/1/0", report.Baseline)
+	}
+}
+
+// TestRestrictedRulesKeepBaselineDebt checks that a focused scan cannot resolve a finding it never checked.
+// Returns no value.
+func TestRestrictedRulesKeepBaselineDebt(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeFile(t, root, "complex.go", complexFixture())
+	generateUserBaseline(t, "baseline.json", ".")
+	for _, args := range [][]string{
+		{"analyse", "--profile", "security"},
+		{"report", "--profile", "security"},
+		{"analyse", "--include-pillar", "security"},
+	} {
+		report, code := runBaselineGateAnalyse(t, append(args, "--format", "json", "--baseline", "baseline.json", ".")...)
+		if code != 0 || !report.Baseline.Applied || report.Baseline.Entries == 0 || report.Baseline.ResolvedFindings != 0 || report.Baseline.StaleEntries != 0 {
+			t.Errorf("%v: exit %d, baseline %+v", args, code, report.Baseline)
+		}
 	}
 }
 
@@ -71,7 +90,7 @@ func TestAnalyseBaselineSeverityFloorStillApplies(t *testing.T) {
 	}
 }
 
-// TestAnalyseDiffAndBaselineSuppressShiftedFinding verifies baseline matching happens on the complete scan before the user's changed-region filter.
+// TestAnalyseDiffAndBaselineSuppressShiftedFinding checks that --changed-ranges leaves a shifted finding in the unchanged baseline count.
 // Returns no value.
 func TestAnalyseDiffAndBaselineSuppressShiftedFinding(t *testing.T) {
 	projectRoot := t.TempDir()

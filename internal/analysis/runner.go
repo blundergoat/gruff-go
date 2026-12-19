@@ -47,6 +47,8 @@ type Options struct {
 	FailOnNew bool
 	// Registry supplies the rules invoked against parsed units.
 	Registry rule.Registry
+	// RestrictedRules lets a focused scan suppress reviewed findings but keeps it from marking any baseline entries resolved or stale.
+	RestrictedRules bool
 	// ScorePillars restricts grading for an execution profile. Nil uses the catalogue.
 	ScorePillars []finding.Pillar
 	// IgnorePaths lists path patterns suppressed from discovery, merged on top of gitignore handling.
@@ -80,8 +82,8 @@ type Options struct {
 	ChangedScope string
 	// BaselineShow renders the unchanged/resolved baseline detail arrays and the human-readable baseline-status section; counts are reported regardless.
 	BaselineShow bool
-	// ScopeFilesActive narrows parsing and scanned-file reporting to ScopeFiles without applying a second finding filter inside Analyze.
-	// Used by gruff-go hook after pre-resolving an active diff so zero-match runs skip unrelated syntax-broken files and report exact analysedFiles.
+	// ScopeFilesActive limits reporting to ScopeFiles. An active scope with no matches skips parsing entirely.
+	// Siblings may supply package context for matched files. The hook applies its changed-region filter after analysis.
 	ScopeFilesActive bool
 	// ScopeFiles lists slash-normalized project-relative paths selected by a caller's pre-resolved diff when ScopeFilesActive is true.
 	ScopeFiles []string
@@ -156,6 +158,13 @@ func Analyze(opts Options) (Report, error) {
 	})
 	if err != nil {
 		return Report{}, err
+	}
+	// An edit during parsing can invalidate the staged line numbers. Discard the parsed files if Git can no longer confirm the match.
+	if opts.DiffMode == "staged" {
+		if err := diff.CheckStagedFiles(ctx, root, changed.ChangedFiles); err != nil {
+			diagnostics = appendDiffDiagnostic(diagnostics, err)
+			parsedScope = scopedParseResult{}
+		}
 	}
 	reportableFiles := parsedScope.reportableFiles
 	wholeProject := parsedScope.wholeProject
@@ -340,16 +349,9 @@ func diagnosticsFromParser(parseDiagnostics []parser.Diagnostic) []Diagnostic {
 	return diagnostics
 }
 
-// applyBaseline suppresses findings that match the loaded baseline file and classifies the run into new, unchanged and resolved.
-//
-// opts supplies BaselinePath and BaselineShow; a relative BaselinePath is joined to root.
-// An empty BaselinePath returns findings and diagnostics unchanged with a zero BaselineSummary.
-//
-// BaselineShow, set by --baseline-show, fills the unchanged and resolved detail arrays; the counts are emitted regardless.
-// wholeProject marks a full scan request. Missing reviewed findings count as resolved only if its structural checks also completed.
-//
-// It returns the findings the baseline kept, each stamped with its status, the summary, and diagnostics plus one warning per collision.
-// A baseline that fails to load or apply adds an error Diagnostic and returns findings unsuppressed, with Applied left false.
+// applyBaseline compares findings with opts.BaselinePath relative to root. Resolving entries requires wholeProject and complete rule coverage.
+// It returns the remaining findings with statuses, a summary and diagnostics with a warning per collision. BaselineShow adds detail to the counts.
+// An empty path leaves the inputs unchanged with a zero summary. A failed comparison adds an error, keeps all findings and leaves Applied false.
 func applyBaseline(root string, findings []finding.Finding, diagnostics []Diagnostic, opts Options, wholeProject bool) ([]finding.Finding, BaselineSummary, []Diagnostic) {
 	baselinePath := opts.BaselinePath
 	baselineSummary := BaselineSummary{}
@@ -378,19 +380,15 @@ func applyBaseline(root string, findings []finding.Finding, diagnostics []Diagno
 		})
 		return findings, baselineSummary, diagnostics
 	}
-	// Applied marks a successful baseline comparison; it drives SARIF baselineState and the summary's baseline-applied line.
-	//
-	// It is set only after Load and Apply succeed, so a missing or invalid baseline never labels every result baselineState "new".
-	// That failure already shows as an error diagnostic instead.
+	// Mark the baseline applied only after a successful comparison so SARIF cannot label every finding as new on failure.
 	apply := baseline.Apply
 	structuralScanLimited := slices.ContainsFunc(diagnostics, func(d Diagnostic) bool { return d.DiagnosticType == parser.BoundedDeepScanDiagnosticType })
-	// A path filter, scan budget, or fatal diagnostic can hide a reviewed finding. Keep it in the baseline until a complete scan can resolve it.
-	if !wholeProject || structuralScanLimited || ResolveExitCode(diagnostics, nil, finding.FailThresholdNone) == 2 {
+	// Skipped files or rules can hide a reviewed finding. Only a complete scan can resolve it.
+	if !wholeProject || opts.RestrictedRules || structuralScanLimited || ResolveExitCode(diagnostics, nil, finding.FailThresholdNone) == 2 {
 		apply = baseline.ApplyToPartialScan
 	}
 	result, err := apply(findings, file)
-	// A foreign baseline or an unidentifiable finding is refused before matching.
-	// Applying it would report every entry resolved and invite a destructive regenerate.
+	// A baseline from another language or a failed identity calculation makes the comparison unreliable.
 	if err != nil {
 		diagnostics = append(diagnostics, Diagnostic{
 			Stage:    "baseline",
@@ -728,8 +726,8 @@ type scopedParseResult struct {
 	parseDiagnostics []parser.Diagnostic
 }
 
-// parseScopedDiscovery narrows discovery in input to active diff or caller scope files before parsing.
-// It skips parsing on empty or unreadable scopes; ctx cancels sibling loading, returning the scopedParseResult or a fatal context/parse error.
+// parseScopedDiscovery returns the files to report from input, their parsed units, package context and parse diagnostics.
+// An unreadable or empty diff skips parsing. Cancellation through ctx or a fatal discovery or parse error stops the scan.
 func parseScopedDiscovery(ctx context.Context, input scopedParseInput) (scopedParseResult, error) {
 	if hasUnreadableChangedScope(input.diagnostics) {
 		return scopedParseResult{}, nil
@@ -750,7 +748,7 @@ func parseScopedDiscovery(ctx context.Context, input scopedParseInput) (scopedPa
 	if err != nil {
 		return scopedParseResult{}, err
 	}
-	// Diff-scoped runs narrow reportable files before parsing, so retain same-package Go siblings from discovery for project-level checks.
+	// An unchanged sibling such as doc.go can supply the package comment even when only main.go appears in the diff.
 	if scoped {
 		projectFiles = mergeSourceFiles(projectFiles, samePackageGoSiblings(input.discovery.Files, reportableFiles))
 	}
@@ -821,11 +819,16 @@ func analyzeScopedUnits(registry rule.Registry, input scopedAnalyzeInput) []find
 // Returns the subset of input.discovery.Files that match every active scope filter.
 func selectScopedFiles(input scopedParseInput, allowPrefix bool) []source.File {
 	selected := make([]source.File, 0, len(input.discovery.Files))
+	scope := diff.WholeFiles("", input.opts.ScopeFiles)
+	var directories map[string]bool
+	if allowPrefix {
+		directories = make(map[string]bool)
+	}
 	for _, file := range input.discovery.Files {
-		if input.diffSummary.Enabled && !matchesChangedFileOrPrefix(input.root, file.Path, input.changed, allowPrefix) {
+		if input.diffSummary.Enabled && !matchesChangedFileOrPrefix(input.root, file.Path, input.changed, directories) {
 			continue
 		}
-		if input.opts.ScopeFilesActive && !matchesAnyPathOrPrefix(input.root, file.Path, input.opts.ScopeFiles, allowPrefix) {
+		if input.opts.ScopeFilesActive && !matchesChangedFileOrPrefix(input.root, file.Path, scope, directories) {
 			continue
 		}
 		selected = append(selected, file)
@@ -833,28 +836,24 @@ func selectScopedFiles(input scopedParseInput, allowPrefix bool) []source.File {
 	return selected
 }
 
-// matchesChangedFileOrPrefix reports whether path matches a changed file directly or sits under a symlinked directory entry in changed.WholeFiles.
-// Directory/symlink prefix matching checks entries beneath root and is enabled only when allowPrefix is true (Git-backed diffs).
-func matchesChangedFileOrPrefix(root string, path string, changed diff.ChangedLines, allowPrefix bool) bool {
+// matchesChangedFileOrPrefix reports whether path matches changed directly or through a selected directory under root.
+// A nil directories cache restricts stdin patches to exact matches. Git scopes check each candidate ancestor at most once.
+func matchesChangedFileOrPrefix(root string, path string, changed diff.ChangedLines, directories map[string]bool) bool {
 	if diff.FileChanged(changed, path) {
 		return true
 	}
-	if !allowPrefix {
+	if directories == nil {
 		return false
 	}
-	for whole := range changed.WholeFiles {
-		if strings.HasPrefix(path, whole+"/") && isDirOrSymlinkEntry(root, whole) {
-			return true
+	for i := strings.LastIndexByte(path, '/'); i > 0; i = strings.LastIndexByte(path[:i], '/') {
+		parent := path[:i]
+		if _, selected := changed.WholeFiles[parent]; !selected {
+			continue
 		}
-	}
-	return false
-}
-
-// matchesAnyPathOrPrefix reports whether path equals any entry in candidates or sits under a directory/symlink candidate beneath root.
-// Directory/symlink prefix matching is enabled only when allowPrefix is true (Git-backed diffs).
-func matchesAnyPathOrPrefix(root string, path string, candidates []string, allowPrefix bool) bool {
-	for _, candidate := range candidates {
-		if path == candidate || (allowPrefix && strings.HasPrefix(path, candidate+"/") && isDirOrSymlinkEntry(root, candidate)) {
+		if _, checked := directories[parent]; !checked {
+			directories[parent] = isDirOrSymlinkEntry(root, parent)
+		}
+		if directories[parent] {
 			return true
 		}
 	}

@@ -88,7 +88,8 @@ A redacted representation of sensitive-data matches. Raw secret values must not 
 
 ### Severity And Failure Threshold
 
-`gruff-go` uses exactly three severities: `advisory`, `warning`, and `error`. `--min-severity` drives exit code `1`; `--fail-on` is accepted as a CLI alias for parity with other gruff tools.
+`gruff-go` uses three severities, `advisory`, `warning` and `error`. Use `--fail-on` to set the exit threshold or `none` to disable the severity gate.
+The `minimumSeverity` config key filters displayed findings. The CLI rejects `--min-severity` with exit code `2`.
 
 Confidence is a separate scale with `low`, `medium`, and `high`.
 

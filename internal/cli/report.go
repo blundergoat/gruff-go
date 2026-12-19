@@ -79,7 +79,7 @@ func runReport(args []string, stdout, stderr io.Writer, interactive bool) int {
 	// The default comes from DefaultFailThresholdFor("report"), which is none: report generates an artifact and is not a CI gate.
 	// failOn.report in .gruff-go.yaml overrides that default, and --fail-on wins over both (ADR-010).
 	failOnFlag := string(finding.DefaultFailThresholdFor("report"))
-	flags.StringVar(&failOnFlag, "min-severity", failOnFlag, "refused in 0.6.0; use --fail-on")
+	flags.StringVar(&failOnFlag, "min-severity", failOnFlag, minSeverityFlagHelp)
 	flags.StringVar(&failOnFlag, "fail-on", failOnFlag, "lowest severity that causes exit 1")
 	configPath := flags.String("config", "", "gruff config file (.gruff-go.yaml)")
 	noConfig := flags.Bool("no-config", false, "skip auto-loading default gruff config")
@@ -92,7 +92,7 @@ func runReport(args []string, stdout, stderr io.Writer, interactive bool) int {
 	if err := parseCommandArguments(flags, args); err != nil {
 		return 2
 	}
-	// --min-severity, the old exit-gate spelling, is refused with exit 2 so old scripts never silently get its new display-filter meaning.
+	// Reject the old exit threshold flag so scripts must choose --fail-on explicitly when migrating.
 	if refuseMinSeverity(flags, stderr) {
 		return 2
 	}
@@ -110,6 +110,7 @@ func runReport(args []string, stdout, stderr io.Writer, interactive bool) int {
 		fmt.Fprintf(stderr, "config: %v\n", err)
 		return 2
 	}
+	// The profile controls which rules run and count toward the grade. Display filters apply only after analysis.
 	registry, cfg, ok = selectedRegistryFor(analyseFlagValues{profile: *profile}, registry, cfg, stderr)
 	if !ok {
 		return 2
@@ -135,6 +136,7 @@ func runReport(args []string, stdout, stderr io.Writer, interactive bool) int {
 		Format:              *format,
 		FailOn:              failOn,
 		Registry:            registry,
+		RestrictedRules:     *profile == "security",
 		ScorePillars:        scoredProfilePillars(*profile, registry),
 		IgnorePaths:         ignorePaths,
 		SensitiveExclusions: sensitiveExclusionsFor(cfg),

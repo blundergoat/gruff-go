@@ -19,7 +19,7 @@ import (
 // toolVersion is the released gruff-go semantic version printed by --version.
 //
 // gruff-go -V or gruff-go --version, given in place of a command, prints gruff-go followed by this value and exits 0.
-const toolVersion = "0.7.0"
+const toolVersion = "0.8.0"
 
 // Main is the CLI entrypoint that parses args and dispatches subcommands.
 //
@@ -288,6 +288,7 @@ func runAnalyse(args []string, stdout, stderr io.Writer, interactive bool) int {
 		MinConfidence:          finding.Confidence(values.gates.minConfidence),
 		FailOnNew:              values.gates.failOnNew,
 		Registry:               registry,
+		RestrictedRules:        values.profile == "security" || values.executionSelectors().requested(),
 		ScorePillars:           scoredProfilePillars(values.profile, registry),
 		IgnorePaths:            ignorePaths,
 		SensitiveExclusions:    sensitiveExclusionsFor(cfg),
@@ -341,13 +342,9 @@ func resolveFailOn(rawValue string, flagExplicit bool, cfg cfgpkg.Config, cmd st
 	return parsed, true
 }
 
-// analyseDisplayFilter builds what the report shows, from the four selectors and the configured severity floor.
-//
-// Everything here is presentation: the exit code and the score were decided by the rules that ran, so hiding a finding from the report never changes
-// them.
-//
-// It returns the display filter and true, or a zero filter and false after explaining an unknown rule or pillar on stderr.
-// values carries the show and hide selectors, registry the rule definitions they are checked against, and cfg the configured severity floor.
+// analyseDisplayFilter checks the show and hide flags in values against registry and uses the severity floor from cfg.
+// Hiding a finding leaves the score and exit code unchanged.
+// It returns the filter and true, or a zero filter and false after reporting an unknown rule or pillar on stderr.
 func analyseDisplayFilter(values analyseFlagValues, registry rule.Registry, cfg cfgpkg.Config, stderr io.Writer) (analysis.DisplayFilter, bool) {
 	displayFilter, err := parseDisplayFilter(values.showRules, values.hideRules, values.showPillars, values.hidePillars, registry.Definitions())
 	if err != nil {
@@ -355,7 +352,7 @@ func analyseDisplayFilter(values analyseFlagValues, registry rule.Registry, cfg 
 		return analysis.DisplayFilter{}, false
 	}
 
-	// The configured floor is the only form of it in 0.6.0; --min-severity returns with the family meaning in 0.7.0.
+	// The display floor comes from config. The CLI rejects --min-severity because older scripts used it to set the exit threshold.
 	if floor, configured := cfg.MinimumSeverity.Severity(); configured {
 		displayFilter.MinimumSeverity = floor
 	}
@@ -363,18 +360,21 @@ func analyseDisplayFilter(values analyseFlagValues, registry rule.Registry, cfg 
 	return displayFilter, true
 }
 
-// selectedRegistryFor applies the include and exclude selectors the user typed, leaving registry and cfg unchanged when no selector is set.
-//
-// It returns the resulting registry and config with true, or the originals with false after explaining an unknown rule or pillar on stderr.
-// values carries the include and exclude selectors; cfg is the loaded config, returned unchanged on error or when no selector is set.
-func selectedRegistryFor(values analyseFlagValues, registry rule.Registry, cfg cfgpkg.Config, stderr io.Writer) (rule.Registry, cfgpkg.Config, bool) {
-	selectors := executionSelectors{
+// executionSelectors returns the singular --include-* and --exclude-* flags that select rules or pillars. The profile applies separately.
+func (values analyseFlagValues) executionSelectors() executionSelectors {
+	return executionSelectors{
 		includeRules:   values.includeRules,
 		excludeRules:   values.excludeRules,
 		includePillars: values.includePillars,
 		excludePillars: values.excludePillars,
 	}
+}
 
+// selectedRegistryFor applies the profile and execution selectors in values to registry and cfg.
+// It returns the selected registry and config with true, keeping the inputs for an unrestricted run.
+// On an invalid selection it writes the reason to stderr and returns false. Callers must discard both results in that case.
+func selectedRegistryFor(values analyseFlagValues, registry rule.Registry, cfg cfgpkg.Config, stderr io.Writer) (rule.Registry, cfgpkg.Config, bool) {
+	selectors := values.executionSelectors()
 	if err := selectors.applyProfile(values.profile, &cfg, registry.Definitions()); err != nil {
 		fmt.Fprintln(stderr, err)
 		return registry, cfg, false
@@ -411,13 +411,8 @@ func flagProvided(flags *flag.FlagSet, name string) bool {
 	return provided
 }
 
-// checkMinSeverityFlag reports whether --min-severity or --fail-on was typed on the command line, validating the value when it was.
-//
-// A mistyped severity such as --fail-on hgih is rejected here, before any config file is read.
-// Returns (explicit, ok); a bad value prints to stderr and returns ok=false.
-//
-// Shared by runAnalyse, runSummary, and runReport so this detection lives in one place.
-// flags must already be parsed, and rawValue is the value given for those flags, validated only when one of them was set.
+// checkMinSeverityFlag returns whether the parsed flags set an exit threshold and whether rawValue is valid when supplied.
+// Callers reject --min-severity first. An invalid --fail-on value prints an error to stderr before config loading.
 func checkMinSeverityFlag(flags *flag.FlagSet, rawValue string, stderr io.Writer) (bool, bool) {
 	explicit := false
 	flags.Visit(func(f *flag.Flag) {
@@ -476,10 +471,9 @@ func writeAnalysisReport(writer io.Writer, format string, analysisReport analysi
 	}
 }
 
-// runListRules prints the catalogue or details of one built-in rule, whatever the project config enables or overrides.
-//
-// args follow the command name and accept --format text or json, --config, and --no-config; stdout receives the listing and stderr the errors.
-// It returns 0 after listing the built-in catalogue and 2 for a bad flag, an invalid rule ID, an unsupported format, a broken config, or a failed write.
+// runListRules writes the built-in catalogue or one rule to stdout, independent of configured overrides.
+// args may include a rule ID, --format text or json, --config and --no-config. Errors go to stderr.
+// It returns 0 on success or 2 for invalid arguments, a broken config or a failed write.
 func runListRules(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("list-rules", flag.ContinueOnError)
 	flags.SetOutput(stderr)

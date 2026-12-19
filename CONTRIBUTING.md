@@ -1,6 +1,6 @@
 # Contributing to gruff-go
 
-Thanks for considering a contribution. `gruff-go` is pre-1.0 (currently at `0.7.0`) and small enough that focused PRs land quickly. This page covers the dev loop, the test gates that must stay green, and the conventions worth knowing before you open a change.
+Thanks for considering a contribution. `gruff-go` is pre-1.0 (currently at `0.8.0`) and small enough that focused PRs land quickly. This page covers the dev loop, the test gates that must stay green, and the conventions worth knowing before you open a change.
 
 ## Prerequisites
 

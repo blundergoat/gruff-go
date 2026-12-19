@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -421,11 +422,8 @@ var failureWords = map[string]bool{
 // as value prose.
 var returnLeadWords = map[string]bool{"a": true, "an": true, "any": true, "the": true, "non": true, "nil": true}
 
-// undocumentedReturns compares a callable's results with its doc comment and reports which parts are unexplained.
-//
-// fnType supplies the results, and doc supplies the prose or is nil when the callable has no comment at all.
-// It returns the missing parts: a commented callable with no results needs prose saying it returns no value.
-// Naming a result covers its own part, and a nil doc never asks for no-value prose.
+// undocumentedReturns returns the gaps between the results in fnType and their descriptions in doc.
+// A nil doc leaves declared results unexplained. Only an existing comment on a callable with no results needs to say it returns no value.
 func undocumentedReturns(fnType *ast.FuncType, doc *ast.CommentGroup) returnDocGap {
 	gap := returnDocGap{}
 	if fnType == nil {
@@ -437,12 +435,17 @@ func undocumentedReturns(fnType *ast.FuncType, doc *ast.CommentGroup) returnDocG
 	}
 	words := docWordSet(doc)
 	canFail, valueNamed, errorNamed := false, false, false
-	valuesToExplain := 0
+	groupedValueCount := 0
+	mentionedResults := map[string]bool{}
 	for _, field := range fnType.Results.List {
 		named := 0
 		for _, name := range field.Names {
-			if name.Name != "_" && words[strings.ToLower(name.Name)] {
+			key := strings.ToLower(name.Name)
+			if key != "_" && words[key] {
 				named++
+				if len(field.Names) > 1 && !isErrorType(field.Type) {
+					mentionedResults[key] = true
+				}
 			}
 		}
 		if isErrorType(field.Type) {
@@ -452,12 +455,12 @@ func undocumentedReturns(fnType *ast.FuncType, doc *ast.CommentGroup) returnDocG
 		}
 		gap.values += max(1, len(field.Names))
 		valueNamed = valueNamed || named > 0
-		// Go stores names that share a type in one field. Mentioning low alone cannot account for high.
-		if len(field.Names) > 1 && named < len(field.Names) {
-			valuesToExplain += len(field.Names)
+		// Go represents (low, high int) as one field. Count both values even if the comment names only low.
+		if len(field.Names) > 1 {
+			groupedValueCount += len(field.Names)
 		}
 	}
-	gap.value = gap.values > 0 && (valuesToExplain > 0 || !valueNamed) && !describesReturnedValue(doc, valuesToExplain)
+	gap.value = gap.values > 0 && (!valueNamed || len(mentionedResults) < groupedValueCount) && !describesReturnedValue(doc, groupedValueCount, mentionedResults)
 	gap.failure = canFail && !errorNamed && !mentionsFailure(words)
 	return gap
 }
@@ -485,14 +488,12 @@ func isErrorType(expr ast.Expr) bool {
 	return ok && ident.Name == "error"
 }
 
-// describesReturnedValue reports whether doc explains what the caller receives, possibly in separate sentences.
-//
-// groupSize counts the results in groups with missing names. Zero allows an ordinary summary.
-// A result list such as "returns the left and right heights" can describe a pair without spelling out l and r.
-// A nil doc returns false.
-func describesReturnedValue(doc *ast.CommentGroup, groupSize int) bool {
+// describesReturnedValue reports whether doc explains the returned values across one or more sentences. A nil doc returns false.
+// groupSize counts non-error results declared together, as in (low, high int). Zero allows a single summary.
+// mentionedResults tracks names already credited, so "returns low" cannot cover both low and high.
+func describesReturnedValue(doc *ast.CommentGroup, groupSize int, mentionedResults map[string]bool) bool {
+	descriptions := map[string]bool{}
 	terminator := func(r rune) bool { return r == '.' || r == '!' || r == '?' || r == ';' }
-	described := 0
 	for _, sentence := range strings.FieldsFunc(declarationProse(doc), terminator) {
 		if groupSize > 0 {
 			sentence = strings.ReplaceAll(sentence, "/", " and ")
@@ -503,8 +504,19 @@ func describesReturnedValue(doc *ast.CommentGroup, groupSize int) bool {
 		}
 		words := proseWords(strings.ToLower(sentence))
 		if groupSize > 0 {
-			described += groupedResultCount(words, groupSize)
-			if described >= groupSize {
+			results := groupedResults(words)
+			for _, result := range results {
+				// Even "the value of low" refers to low, which already counts by name.
+				if slices.ContainsFunc(result, func(word string) bool { return mentionedResults[word] }) {
+					continue
+				}
+				if len(results) == 1 && collectiveSize(result[0], groupSize) >= groupSize {
+					return true
+				}
+				// Repeating the same phrase in another sentence cannot explain a second result.
+				descriptions[strings.Join(result, " ")] = true
+			}
+			if len(mentionedResults)+len(descriptions) >= groupSize {
 				return true
 			}
 			continue
@@ -518,19 +530,22 @@ func describesReturnedValue(doc *ast.CommentGroup, groupSize int) bool {
 	return false
 }
 
-// groupedResultCount returns the length of the longest result list in the sentence's words.
+// groupedResults returns the longest result list in the sentence's words.
 // Taking the maximum avoids counting the same list twice in "returns the smallest and largest results".
-// groupSize is the number of results the list must cover; a lone plural such as "the coordinates" counts as all of them.
-func groupedResultCount(words []string, groupSize int) int {
-	count := 0
+func groupedResults(words []string) [][]string {
+	var longest [][]string
 	for i, word := range words {
+		var results [][]string
 		if word == "returned" && i > 0 && (words[i-1] == "are" || words[i-1] == "is") {
-			count = max(count, listedResults(words[:i-1], groupSize))
-		} else if returnWords[word] || word == "reports" || word == "yields" || word == "gives" {
-			count = max(count, listedResults(words[i+1:], groupSize))
+			results = listedResults(words[:i-1])
+		} else if returnWords[word] || summaryVerbs[word] {
+			results = listedResults(words[i+1:])
+		}
+		if len(results) > len(longest) {
+			longest = results
 		}
 	}
-	return count
+	return longest
 }
 
 // describesResultObject reports whether word and the rest of its sentence describe a non-error value.
@@ -551,34 +566,32 @@ func describesResultObject(word string, rest []string) bool {
 	return (returnWords[word] || summaryVerbs[word] && len(rest) > 0) && !leadsToError(rest)
 }
 
-// listedResults counts non-error descriptions in words, stopping at a condition or alternative.
-// In "returns low and an error", only low describes a value.
-// It returns that count. A single description such as "the coordinates" or "both readings" can cover all groupSize results.
-func listedResults(words []string, groupSize int) int {
-	count, first := 0, ""
-	atStart := true
-scan:
-	for _, word := range words {
+// listedResults returns the non-error phrases in words, stopping at a condition or alternative.
+// In "returns low and reports an error", only low describes a value.
+func listedResults(words []string) [][]string {
+	var results [][]string
+	start := 0
+	for i, word := range words {
 		switch word {
 		case "if", "when", "unless", "while", "because", "or":
-			break scan
+			return appendResultPhrase(results, words[start:i])
 		case "and":
-			atStart = true
-		default:
-			if !atStart || returnLeadWords[word] {
-				continue
-			}
-			atStart = false
-			if !failureWords[word] {
-				count++
-				first = word
-			}
+			results = appendResultPhrase(results, words[start:i])
+			start = i + 1
 		}
 	}
-	if count != 1 {
-		return count
+	return appendResultPhrase(results, words[start:])
+}
+
+// appendResultPhrase strips leading articles and verbs from phrase and returns results with any value description appended.
+func appendResultPhrase(results [][]string, phrase []string) [][]string {
+	for len(phrase) > 0 && (returnLeadWords[phrase[0]] || summaryVerbs[phrase[0]] || phrase[0] == "returns") {
+		phrase = phrase[1:]
 	}
-	return max(1, collectiveSize(first, groupSize))
+	if len(phrase) == 0 || failureWords[phrase[0]] {
+		return results
+	}
+	return append(results, phrase)
 }
 
 // resultQuantities are counts that describe several results at once, as in "returns both readings".

@@ -19,7 +19,7 @@ const DefaultTier = "v0.1"
 // Finding is a single rule result emitted by the analyser pipeline.
 //
 // The analyse text report prints each Finding it shows as one line: severity, file, line when known, rule ID and message.
-// MarshalJSON turns it into the v3 JSON object, leaving out SymbolOrdinal, BaselineStatus and DeclarationPosition.
+// MarshalJSON omits PackageFiles, SymbolOrdinal, BaselineStatus and DeclarationPosition from the v3 finding.
 type Finding struct {
 	// RuleID is the identifier of the rule that produced the finding.
 	RuleID string `json:"ruleId"`
@@ -27,6 +27,9 @@ type Finding struct {
 	Message string `json:"message"`
 	// File is the repo-relative path of the source file the finding targets.
 	File string `json:"file"`
+	// PackageFiles lists the parsed files in the same package, including File, for a package-wide finding.
+	// A baseline may match a sibling when the scan scope changes. The report still shows File.
+	PackageFiles []string `json:"-"`
 	// Location pins the finding to a span within File, even for some whole-file results; nil means no span, and JSON then reports line 1.
 	Location *Location `json:"location,omitempty"`
 	// Symbol is the optional named subject (function, type, identifier) the finding is anchored to.
@@ -54,8 +57,8 @@ type Finding struct {
 	// It separates two functions of one name for the baseline identity, which carries the ordinal.
 	// MarshalJSON leaves it out of the frozen v3 finding shape.
 	SymbolOrdinal int `json:"-"`
-	// BaselineStatus is what an applied baseline made of this finding: "new", "collision" or "notEligible".
-	// It is empty when no baseline ran, and it never reaches the JSON envelope.
+	// BaselineStatus records "new", "collision" or "notEligible" for a finding that survives comparison. It stays empty without a baseline.
+	// The hook can also restore an "unchanged" size finding after a threshold crossing. MarshalJSON omits this field.
 	BaselineStatus string `json:"-"`
 	// DeclarationPosition is the line the ordinal was derived from. Two findings sharing an identity but not a position are a collision the baseline
 	// reports.
