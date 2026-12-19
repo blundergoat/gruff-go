@@ -230,7 +230,7 @@ Migrating from 0.5: `--min-severity` is refused in 0.6.0 and returns in 0.7.0 as
 
 ### `--fail-on=error` is not a security gate
 
-With the built-in v0.6.0 registry, all 17 default-enabled `security.*` rules are below error: 15 advisory and 2 warning. An error-only gate therefore ignores every built-in `security.*` finding, including `security.shell-command`. No default-enabled `sensitive-data.*` rule reaches error either: since 0.6.0 every one defaults to warning, so an error-only gate ignores every built-in secret finding too.
+With the built-in registry, all 22 default-enabled `security.*` rules are below error: 17 advisory and 5 warning. An error-only gate therefore ignores every built-in `security.*` finding, including `security.shell-command`. No default-enabled `sensitive-data.*` rule reaches error either: since 0.6.0 every one defaults to warning, so an error-only gate ignores every built-in secret finding too.
 
 The below-error invariant is enforced in tests: `TestDefaultSecurityRulesStayBelowError` in `internal/rule/` reads the built-in registry and fails the build if any default-enabled `security.*` rule reaches `error`, citing this section in its failure message. Verify the live counts yourself with `gruff-go list-rules --no-config --format json` (`list-rules` always prints the built-in defaults; `--no-config` skips validating your local `.gruff-go.yaml`).
 

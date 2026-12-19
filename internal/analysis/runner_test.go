@@ -411,8 +411,8 @@ func TestAnalyzeDiffModeKeepsFullProjectContext(t *testing.T) {
 	if !report.Diff.Enabled {
 		t.Fatal("expected diff mode to be enabled for the stdin patch")
 	}
-	if len(report.Paths.Scanned) != 2 {
-		t.Fatalf("diff scan parsed %d files, want 2 (full project context): %#v", len(report.Paths.Scanned), report.Paths.Scanned)
+	if len(report.Paths.Scanned) != 1 || report.Paths.Scanned[0] != "used.go" {
+		t.Fatalf("diff scan reported %d scanned files, want only [used.go]: %#v", len(report.Paths.Scanned), report.Paths.Scanned)
 	}
 	for _, item := range report.Findings {
 		if item.RuleID == "dead-code.unused-private-function" {

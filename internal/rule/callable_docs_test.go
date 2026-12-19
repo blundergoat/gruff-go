@@ -436,6 +436,122 @@ func Parse(text string) (string, error) { return text, nil }
 	})
 }
 
+// TestMissingReturnDocGroupedResults checks that removing either result description leaves one request for the pair.
+// A plural such as "the coordinates" or a count such as "both" can describe the whole group, but "two" cannot cover three values.
+// Returns no value.
+func TestMissingReturnDocGroupedResults(t *testing.T) {
+	findings := analyseMissingReturnDoc(t, "orders.go", `package orders
+
+// Bounds returns the low and high values in display order.
+func Bounds() (low, high int) { return 1, 3 }
+
+// Heights returns the left and right heights of the tree.
+func Heights() (l, r int) { return 1, 3 }
+
+// BoundsOf reports the minimum and maximum readings.
+func BoundsOf() (lo, hi int) { return 1, 3 }
+
+// MinMax scans the readings once, returning the smallest and largest.
+func MinMax() (lo, hi int) { return 1, 3 }
+
+// LimitsOf returns the lower bound. It also returns the upper bound.
+func LimitsOf() (lo, hi int) { return 1, 3 }
+
+// Edges computes the range. The smallest and largest readings are returned.
+func Edges() (lo, hi int) { return 1, 3 }
+
+// Counts returns the number of reads/writes.
+func Counts() (nr, nw int) { return 1, 3 }
+
+// State returns min, max and number of set items.
+func State() (min, max, num uint64) { return 1, 3, 2 }
+
+// Floor uses low for the smallest observed reading.
+func Floor() (low, high int) { return 1, 3 }
+
+// Ceiling returns high, the largest observed reading. It fails when the sample is empty.
+func Ceiling() (low, high int, err error) { return 1, 3, nil }
+
+// Range returns low and an error if the sample is empty.
+func Range() (low, high int, err error) { return 1, 3, nil }
+
+// Sample returns the low and high readings.
+func Sample() (low, high, count int) { return 1, 3, 2 }
+
+// Status returns the minimum and maximum values, or an error if the sample is empty.
+func Status() (lo, hi, count int, err error) { return 1, 3, 2, nil }
+
+// Top returns high when the sample is valid and non-empty.
+func Top() (low, high int) { return 1, 3 }
+
+// Read returns an error and low if the sample is empty.
+func Read() (low, high int, err error) { return 1, 3, nil }
+
+// Limits converts readings into display units.
+func Limits() (low, high int) { return 1, 3 }
+
+// Coords returns the coordinates of the cursor.
+func Coords() (x, y int) { return 1, 2 }
+
+// Halves returns the two halves of the name.
+func Halves() (before, after string) { return "a", "b" }
+
+// Readings returns both readings, or an error if the sensor is offline.
+func Readings() (first, second int, err error) { return 1, 2, nil }
+
+// Spread returns the readings.
+func Spread() (lo, hi, count int) { return 1, 3, 2 }
+
+// Lowest returns the two smallest readings.
+func Lowest() (a, b, c int) { return 1, 2, 3 }
+
+// Health returns the status of the sample.
+func Health() (code, detail int) { return 1, 2 }
+`)
+	assertReturnDocMessages(t, findings, []string{
+		`doc comment on function "Floor" does not describe the returned values`,
+		`doc comment on function "Ceiling" does not describe the returned values`,
+		`doc comment on function "Range" does not describe the returned values`,
+		`doc comment on function "Sample" does not describe the returned values`,
+		`doc comment on function "Status" does not describe the returned values`,
+		`doc comment on function "Top" does not describe the returned values`,
+		`doc comment on function "Read" does not describe the returned values`,
+		`doc comment on function "Limits" does not describe the returned values`,
+		`doc comment on function "Lowest" does not describe the returned values`,
+		`doc comment on function "Health" does not describe the returned values`,
+	})
+}
+
+// TestMissingReturnDocConversion checks that the result can be in the summary or a separate sentence.
+// Describing only the conversion inputs and the error leaves the caller guessing what comes back. Returns no value.
+func TestMissingReturnDocConversion(t *testing.T) {
+	findings := analyseMissingReturnDoc(t, "pricing.go", `package pricing
+
+// Convert converts a ledger price by a whole-number factor.
+// It returns an error when the amount is negative.
+func Convert(amount int) (int, error) { return amount, nil }
+
+// Total converts a ledger price by a whole-number factor.
+// It returns the charged total in cents. It returns an error when the amount is negative.
+func Total(amount int) (int, error) { return amount, nil }
+
+// Cents converts a ledger price to cents.
+func Cents(amount int) int { return amount }
+
+// Rounded converts a ledger price by a whole-number factor to avoid rounding drift.
+// It returns an error when the amount is negative.
+func Rounded(amount int) (int, error) { return amount, nil }
+
+// Build builds.
+func Build() int { return 1 }
+`)
+	assertReturnDocMessages(t, findings, []string{
+		`doc comment on function "Convert" does not describe the returned value`,
+		`doc comment on function "Rounded" does not describe the returned value`,
+		`doc comment on function "Build" does not describe the returned value`,
+	})
+}
+
 // TestMissingReturnDocRuleAcceptsIdiomaticGoVerbs confirms third-person Go doc verbs satisfy value prose
 // while keeping error-clause separation intact for both error-only objects and missing failure descriptions.
 // Returns no value.

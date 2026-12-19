@@ -1,9 +1,7 @@
 // Package cli prepares prior findings for agent-hook new-only filtering.
 //
-// This file turns a baseline file or git history into prior findings for the shared one-to-one matcher.
-//
-// Hook users therefore see the same duplicate and line-shift behavior as analyse.
-// Reached when the user runs gruff-go hook with a baseline path or a git diff mode.
+// The hook matches each current finding to at most one occurrence in a baseline file or a Git revision.
+// A Git scan also supplies the previous line counts needed for --report-size-crossings.
 package cli
 
 import (
@@ -29,6 +27,8 @@ type hookFindingBaseline struct {
 	file    baseline.File
 	// path is the user-supplied baseline path with forward slashes, or empty for a git-derived baseline.
 	path string
+	// sizes is nil unless the caller requests size crossings. A stored baseline has no line measurements.
+	sizes map[string]functionSize
 }
 
 // runBaseline reports the baseline the user selected, for the audit block a consumer reads before trusting the run.
@@ -56,9 +56,8 @@ func (hookBaseline hookFindingBaseline) runBaseline() hookRunBaseline {
 	return applied
 }
 
-// newFindings classifies currentFindings through baseline.Apply.
-//
-// With no baseline it returns every finding. With a baseline it returns the visible findings and their statuses, or an error if classification fails.
+// newFindings returns all currentFindings without a baseline. Otherwise it returns the findings that survive comparison and their baseline statuses.
+// If baseline.Apply cannot classify the findings, the hook returns an error instead of treating them all as new.
 func (hookBaseline hookFindingBaseline) newFindings(currentFindings []finding.Finding) ([]finding.Finding, error) {
 	// Without a baseline or git base, every current finding remains hook-visible and none carries a status.
 	if !hookBaseline.enabled {
@@ -68,6 +67,19 @@ func (hookBaseline hookFindingBaseline) newFindings(currentFindings []finding.Fi
 	// A baseline from another language may load but cannot classify Go findings, so the caller publishes a fatal diagnostic.
 	if err != nil {
 		return nil, err
+	}
+	if len(hookBaseline.sizes) != 0 {
+		currentSizes := uniqueFunctionSizes(currentFindings)
+		// Restore crossings that baseline.Apply hid. They stay marked unchanged because the finding already existed.
+		for index, status := range result.Statuses {
+			if status != baseline.StatusUnchanged || currentFindings[index].RuleID != "size.function-length" {
+				continue
+			}
+			key, err := currentFindings[index].ComputeBaselineIdentity()
+			if err == nil && hookBaseline.sizes[key].crossedBy(currentSizes[key]) {
+				result.Findings = append(result.Findings, currentFindings[index])
+			}
+		}
 	}
 	return stampHookBaselineStatuses(currentFindings, result), nil
 }
@@ -111,7 +123,7 @@ func resolveHookChanged(scanContext context.Context, projectRoot string, scanned
 		changedLines, err := diff.ExplicitRanges("explicit", hookFlags.changedRanges, scannedPaths)
 		return changedLines, err == nil, err
 	case hookFlags.diffMode == "-":
-		changedLines, err := diff.ParseStdin(hookFlags.diffPatch)
+		changedLines, err := diff.ParseStdinInRoot(scanContext, projectRoot, hookFlags.diffPatch)
 		return changedLines, err == nil, err
 	case hookFlags.diffMode != "" && hookFlags.allPathsExcluded:
 		// Validate the comparison independently of an explicit findings baseline.
@@ -184,6 +196,8 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 		SensitiveExclusions: scan.sensitiveExclusions,
 		DeepScanBudget:      scan.deepScanBudget,
 		IncludeIgnored:      hookFlags.includeIgnored,
+		ScopeFilesActive:    hookFlags.scopeFilesActive,
+		ScopeFiles:          hookFlags.scopeFiles,
 	})
 	if err != nil {
 		return hookFindingBaseline{}, err
@@ -199,7 +213,11 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 			return hookFindingBaseline{}, fmt.Errorf("cannot build a baseline from %s: %s: %s", baseRevision, diagnostic.File, diagnostic.Message)
 		}
 	}
-	return hookFindingBaselineFromFindings(baseAnalysisReport.Findings)
+	prior, err := hookFindingBaselineFromFindings(baseAnalysisReport.Findings)
+	if hookFlags.sizeCrossings {
+		prior.sizes = uniqueFunctionSizes(baseAnalysisReport.Findings)
+	}
+	return prior, err
 }
 
 // pathsRelativeToProject keeps the hook operands usable in both root and its exported Git base.

@@ -271,6 +271,8 @@ type ReportInput struct {
 	Findings []finding.Finding
 	// Definitions is the rule catalogue's metadata, published in the report's Rules list.
 	Definitions []rule.Definition
+	// ScorePillars overrides catalogue scoring when a profile restricts the run.
+	ScorePillars []finding.Pillar
 	// Baseline is the pre-computed BaselineSummary from any loaded baseline.
 	Baseline BaselineSummary
 	// Diff is the pre-computed DiffSummary when changed-region filtering ran.
@@ -339,6 +341,10 @@ func NewReport(input ReportInput) Report {
 	diagnostics := nonNilDiagnostics(input.Diagnostics)
 	findings := nonNilFindings(input.Findings)
 	definitions := nonNilDefinitions(input.Definitions)
+	pillars := input.ScorePillars
+	if pillars == nil {
+		pillars = ruleBackedPillars(definitions)
+	}
 	input.Diff.ChangedFiles = nonNilStrings(input.Diff.ChangedFiles)
 	exitCode := ResolveGatedExitCode(diagnostics, findings, ExitGate{
 		FailOn: input.FailOn, MinConfidence: input.MinConfidence, FailOnNew: input.FailOnNew,
@@ -372,7 +378,7 @@ func NewReport(input ReportInput) Report {
 		SuppressedCount: input.SuppressedCount,
 		Suppressions:    nonNilSuppressions(input.Suppressions),
 		Suppressed:      input.Suppressed,
-		Score:           scoring.Calculate(findings, evaluatedFileCount(scanned, diagnostics), ruleBackedPillars(definitions)...),
+		Score:           scoring.Calculate(findings, evaluatedFileCount(scanned, diagnostics), pillars...),
 		Rules:           definitions,
 		Paths: Paths{
 			Scanned:      scanned,

@@ -1,6 +1,6 @@
 # AGENTS.md - gruff-go
 
-<!-- goat-flow version: 1.21.0 -->
+<!-- goat-flow version: 1.22.0 -->
 
 Go code-quality scanner. Guidance revision v1.13.1 (2026-07-13).
 

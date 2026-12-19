@@ -259,7 +259,7 @@ rules:
   # Flags workflows that grant blanket write access with `permissions: write-all` or a bare `permissions: write`. Scoped grants such as `permissions:` with `contents: write` underneath are not flagged.
   security.github-actions-broad-permissions:
     enabled: true
-    severity: advisory
+    severity: warning
 
   # Flags pull_request_target workflows with a job that checks out the pull request's head or merge ref and then runs a command or local action. pull_request_target runs with repository secrets and a write token, so executing PR-controlled code can leak them. Jobs and steps whose if condition excludes pull_request_target are skipped. Candidate wording.
   security.github-actions-pull-request-target:
@@ -269,7 +269,7 @@ rules:
   # Flags workflow run steps that download a remote script with curl/wget/Invoke-WebRequest and pipe it into a shell (for example `curl … | bash`), which executes unreviewed remote code in CI.
   security.github-actions-remote-shell:
     enabled: true
-    severity: advisory
+    severity: warning
 
   # Flags workflows triggered by pull_request_target that reference a named secret other than the auto-provided GITHUB_TOKEN, exposing it to fork-controlled runs. A plain pull_request run from a fork receives no secrets.
   security.github-actions-secrets-in-pr:
@@ -279,7 +279,7 @@ rules:
   # Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions/* and github/* are exempt.
   security.github-actions-unpinned-action:
     enabled: true
-    severity: advisory
+    severity: warning
 
   # Flags http.Client composite literals in production files that do not set Timeout.
   security.http-client-no-timeout:

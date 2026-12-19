@@ -102,7 +102,7 @@ Subcommands parse flags before, between, or after positional path arguments. Put
 | `init` | Generate a default `.gruff-go.yaml`. |
 | `migrate-config` | Rewrite a 0.5 config for the current schema, writing the result to a different file. |
 | `check-ignore` | Report whether `paths.ignore` / gitignore would exclude given paths, and why. |
-| `list-rules` | Print rule metadata as text or JSON. |
+| `list-rules [rule-id]` | Print rule metadata as text or JSON, or show details for one rule. |
 | `dashboard` | Serve the local browser dashboard. |
 | `list`, `help` | Show command lists and command-specific help. |
 | `completion` | Print a shell completion script. |
@@ -110,6 +110,8 @@ Subcommands parse flags before, between, or after positional path arguments. Put
 `analyze` is accepted as an alias for `analyse`.
 
 Run `go tool gruff-go help <command>` for command-specific flags.
+
+On `analyse` and `report`, `--profile default` keeps the configured rules and score, just like omitting the flag. `--profile security` enables security and sensitive-data rules even when project settings disable them. CLI filters then narrow the selection. Only pillars with active rules count toward the grade. The command exits with code `2` if the filters remove every rule or `--include-rule` names a rule outside the profile.
 
 ## Output Formats
 

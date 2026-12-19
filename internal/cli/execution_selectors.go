@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	cfgpkg "github.com/blundergoat/gruff-go/internal/config"
+	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/rule"
 )
 
@@ -106,6 +107,61 @@ func applyExecutionSelectors(cfg cfgpkg.Config, selectors executionSelectors, de
 	}
 
 	return registry, selected, nil
+}
+
+// scoredProfilePillars keeps only pillars in profile with an enabled rule after CLI exclusions.
+// The configured registry reflects the final toggles in each definition's DefaultEnabled field.
+// A nil result leaves ordinary catalogue scoring unchanged.
+func scoredProfilePillars(profile string, registry rule.Registry) []finding.Pillar {
+	pillars := profilePillars(profile)
+	if pillars == nil {
+		return nil
+	}
+	definitions := registry.Definitions()
+	return slices.DeleteFunc(pillars, func(pillar finding.Pillar) bool {
+		return !slices.ContainsFunc(definitions, func(definition rule.Definition) bool {
+			return definition.Pillar == pillar && definition.DefaultEnabled
+		})
+	})
+}
+
+// profilePillars returns the allowed pillars when profile is security, or nil for normal catalogue scoring.
+func profilePillars(profile string) []finding.Pillar {
+	if profile == "security" {
+		return []finding.Pillar{finding.PillarSecurity, finding.PillarSensitiveData}
+	}
+	return nil
+}
+
+// applyProfile replaces rule selection in cfg while keeping thresholds and command-line exclusions.
+// The registry definitions supply the pillar for each requested rule.
+// It returns a usage error if profile is unknown or an explicit inclusion would escape the two scored pillars.
+func (selectors *executionSelectors) applyProfile(profile string, cfg *cfgpkg.Config, definitions []rule.Definition) error {
+	if profile == "default" {
+		return nil
+	}
+	pillars := profilePillars(profile)
+	if pillars == nil {
+		return fmt.Errorf("unknown --profile %q (want default or security)", profile)
+	}
+	for _, id := range splitCSV(selectors.includeRules) {
+		for _, definition := range definitions {
+			if definition.ID == id && !slices.Contains(pillars, definition.Pillar) {
+				return fmt.Errorf("--include-rule %q is outside --profile security", id)
+			}
+		}
+	}
+	for _, name := range splitCSV(selectors.includePillars) {
+		if !slices.Contains(pillars, finding.Pillar(name)) {
+			return fmt.Errorf("--include-pillar %q is outside --profile security", name)
+		}
+	}
+	if len(splitCSV(selectors.includeRules)) == 0 && len(splitCSV(selectors.includePillars)) == 0 {
+		selectors.includePillars = "security,sensitive-data"
+	}
+	cfg.ExcludeRules = nil
+	cfg.Selection = cfgpkg.SelectionConfig{}
+	return nil
 }
 
 // validatedRuleIDs splits a comma-separated rule list and refuses a name no rule answers to.

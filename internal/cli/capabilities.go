@@ -35,18 +35,19 @@ type hookAnalyzer struct {
 //
 // hookCapabilitiesPayload sets every field to true, so a consumer may rely on each of these features when it runs gruff-go hook.
 type hookCapabilityFlags struct {
-	Baseline       bool `json:"baseline"`
-	BaselineV3     bool `json:"baselineV3"`
-	ChangedRanges  bool `json:"changedRanges"`
-	ConfidenceGate bool `json:"confidenceGate"`
-	DeepScanBudget bool `json:"deepScanBudget"`
-	Diagnostics    bool `json:"diagnostics"`
-	Diff           bool `json:"diff"`
-	IgnoreReport   bool `json:"ignoreReport"`
-	Metadata       bool `json:"metadata"`
-	NewOnly        bool `json:"newOnly"`
-	ScopeField     bool `json:"scopeField"`
-	StableIdentity bool `json:"stableIdentity"`
+	Baseline          bool `json:"baseline"`
+	BaselineV3        bool `json:"baselineV3"`
+	ChangedRanges     bool `json:"changedRanges"`
+	ConfidenceGate    bool `json:"confidenceGate"`
+	DeepScanBudget    bool `json:"deepScanBudget"`
+	Diagnostics       bool `json:"diagnostics"`
+	Diff              bool `json:"diff"`
+	IgnoreReport      bool `json:"ignoreReport"`
+	Metadata          bool `json:"metadata"`
+	NewOnly           bool `json:"newOnly"`
+	ScopeField        bool `json:"scopeField"`
+	SizeBandCrossings bool `json:"sizeBandCrossings"`
+	StableIdentity    bool `json:"stableIdentity"`
 }
 
 // hookFlagNames maps contract concepts to this analyzer's real flags.
@@ -58,6 +59,7 @@ type hookFlagNames struct {
 	DeepScanBudget    string `json:"deepScanBudget"`
 	Diff              string `json:"diff"`
 	FailOnDiagnostics string `json:"failOnDiagnostics"`
+	SizeBandCrossings string `json:"sizeBandCrossings"`
 	MinConfidence     string `json:"minConfidence"`
 }
 
@@ -76,18 +78,19 @@ func hookCapabilitiesPayload() hookCapabilities {
 		ContractVersion: hookContractVersion,
 		Analyzer:        hookAnalyzer{Name: "gruff-go", Version: toolVersion},
 		Supports: hookCapabilityFlags{
-			Baseline:       true,
-			BaselineV3:     true,
-			ChangedRanges:  true,
-			ConfidenceGate: true,
-			DeepScanBudget: true,
-			Diagnostics:    true,
-			Diff:           true,
-			IgnoreReport:   true,
-			Metadata:       true,
-			NewOnly:        true,
-			ScopeField:     true,
-			StableIdentity: true,
+			Baseline:          true,
+			BaselineV3:        true,
+			ChangedRanges:     true,
+			ConfidenceGate:    true,
+			DeepScanBudget:    true,
+			Diagnostics:       true,
+			Diff:              true,
+			IgnoreReport:      true,
+			Metadata:          true,
+			NewOnly:           true,
+			ScopeField:        true,
+			SizeBandCrossings: true,
+			StableIdentity:    true,
 		},
 		Flags: hookFlagNames{
 			Baseline:          "--baseline",
@@ -96,6 +99,7 @@ func hookCapabilitiesPayload() hookCapabilities {
 			Diff:              "--diff",
 			FailOnDiagnostics: "--fail-on-diagnostics",
 			MinConfidence:     "--min-confidence",
+			SizeBandCrossings: "--report-size-crossings",
 		},
 		// Measured 2026-08-12 across all five ports: this port accepts flags after the path, so advertising anything
 		// narrower told every consumer something untrue about it.

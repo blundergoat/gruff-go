@@ -288,6 +288,7 @@ func runAnalyse(args []string, stdout, stderr io.Writer, interactive bool) int {
 		MinConfidence:          finding.Confidence(values.gates.minConfidence),
 		FailOnNew:              values.gates.failOnNew,
 		Registry:               registry,
+		ScorePillars:           scoredProfilePillars(values.profile, registry),
 		IgnorePaths:            ignorePaths,
 		SensitiveExclusions:    sensitiveExclusionsFor(cfg),
 		DeepScanBudget:         deepScanBudget,
@@ -374,6 +375,10 @@ func selectedRegistryFor(values analyseFlagValues, registry rule.Registry, cfg c
 		excludePillars: values.excludePillars,
 	}
 
+	if err := selectors.applyProfile(values.profile, &cfg, registry.Definitions()); err != nil {
+		fmt.Fprintln(stderr, err)
+		return registry, cfg, false
+	}
 	selectedRegistry, selectedConfig, err := applyExecutionSelectors(cfg, selectors, registry.Definitions())
 	if err != nil {
 		fmt.Fprintf(stderr, "execution selector: %v\n", err)
@@ -385,6 +390,11 @@ func selectedRegistryFor(values analyseFlagValues, registry rule.Registry, cfg c
 		return registry, cfg, true
 	}
 
+	// A profile with no active rules would yield a perfect score without checking anything.
+	if values.profile == "security" && len(scoredProfilePillars(values.profile, selectedRegistry)) == 0 {
+		fmt.Fprintln(stderr, "execution selectors leave no rules enabled for --profile security")
+		return registry, cfg, false
+	}
 	return selectedRegistry, selectedConfig, true
 }
 
@@ -466,10 +476,10 @@ func writeAnalysisReport(writer io.Writer, format string, analysisReport analysi
 	}
 }
 
-// runListRules prints metadata for every built-in rule, whatever the project config enables or overrides.
+// runListRules prints the catalogue or details of one built-in rule, whatever the project config enables or overrides.
 //
 // args follow the command name and accept --format text or json, --config, and --no-config; stdout receives the listing and stderr the errors.
-// It returns 0 after listing the built-in catalogue and 2 for a bad flag, an operand, an unsupported format, a broken config, or a failed write.
+// It returns 0 after listing the built-in catalogue and 2 for a bad flag, an invalid rule ID, an unsupported format, a broken config, or a failed write.
 func runListRules(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("list-rules", flag.ContinueOnError)
 	flags.SetOutput(stderr)
@@ -480,9 +490,8 @@ func runListRules(args []string, stdout, stderr io.Writer) int {
 	if err := parseCommandArguments(flags, args); err != nil {
 		return 2
 	}
-	// The registry is the whole subject, so an operand here is input the command would drop.
-	if flags.NArg() > 0 {
-		fmt.Fprintln(stderr, "list-rules takes no positional arguments")
+	if flags.NArg() > 1 {
+		fmt.Fprintln(stderr, "list-rules takes at most one rule ID")
 		return 2
 	}
 	if *format != "text" && *format != "json" {
@@ -499,6 +508,13 @@ func runListRules(args []string, stdout, stderr io.Writer) int {
 	}
 	builtIn := rule.Defaults()
 	definitions := builtIn.Definitions()
+	if flags.NArg() == 1 {
+		if err := writeRuleDetail(stdout, flags.Arg(0), *format, definitions); err != nil {
+			fmt.Fprintln(stderr, err)
+			return 2
+		}
+		return 0
+	}
 	if *format == "json" {
 		payload := struct {
 			SchemaVersion string               `json:"schemaVersion"`
@@ -518,6 +534,23 @@ func runListRules(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return 0
+}
+
+// writeRuleDetail prints one built-in definition to stdout in the requested format.
+// It returns an error if id is absent from definitions or the output cannot be written.
+func writeRuleDetail(stdout io.Writer, id, format string, definitions []rule.Definition) error {
+	for _, definition := range definitions {
+		if definition.ID != id {
+			continue
+		}
+		if format == "json" {
+			return report.WriteJSON(stdout, ruleListDefinitions([]rule.Definition{definition})[0])
+		}
+		_, err := fmt.Fprintf(stdout, "%s: %s\nPillar: %s\nDefault severity: %s\nConfidence: %s\n%s\n%s\n",
+			id, definition.Title, definition.Pillar, definition.Severity, definition.Confidence, definition.Description, definition.Remediation)
+		return err
+	}
+	return fmt.Errorf("unknown rule %q: run gruff-go list-rules to see available IDs", id)
 }
 
 // ruleListDefinition adds precision guidance that only the rule catalogue JSON shows; embedding keeps the existing metadata unchanged.

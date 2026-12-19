@@ -36,8 +36,13 @@ func TestInitWritesDefaultConfigFile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected %s to exist: %v", target, err)
 	}
-	if _, err := cfgpkg.Parse(body, ruleDefinitionsForTest()); err != nil {
+	cfg, err := cfgpkg.Parse(body, ruleDefinitionsForTest())
+	if err != nil {
 		t.Fatalf("generated config did not parse: %v\nbody:\n%s", err, body)
+	}
+	wantIgnores := []string{".agents/**", ".antigravitycli/**", ".claude/**", ".codex/**", ".goat-flow/**"}
+	if strings.Join(cfg.IgnorePaths, ",") != strings.Join(wantIgnores, ",") {
+		t.Fatalf("generated config IgnorePaths = %q, want %q", cfg.IgnorePaths, wantIgnores)
 	}
 	if !strings.Contains(stdout.String(), "wrote default config to .gruff-go.yaml") {
 		t.Fatalf("stdout missing confirmation line: %s", stdout.String())
@@ -274,7 +279,7 @@ failOn:
 
 // TestInitForceResetDiscardsExistingTuning verifies the explicit escape hatch, init --force --reset, for users who want a fresh defaults file.
 //
-// Here the old destructive overwrite is wanted: preserved paths.ignore entries vanish and the file carries an empty ignore list.
+// Here the old destructive overwrite is wanted: custom paths.ignore entries vanish and the file carries the fresh agent-harness defaults.
 // Returns no value.
 func TestInitForceResetDiscardsExistingTuning(t *testing.T) {
 	root := t.TempDir()
@@ -282,7 +287,7 @@ func TestInitForceResetDiscardsExistingTuning(t *testing.T) {
 	tuned := `schemaVersion: "gruff-go.config.v0.1"
 paths:
   ignore:
-    - '.claude/**'
+    - 'custom/generated/**'
 `
 	if err := os.WriteFile(filepath.Join(root, ".gruff-go.yaml"), []byte(tuned), 0o644); err != nil {
 		t.Fatal(err)
@@ -296,11 +301,16 @@ paths:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(body), ".claude/**") {
-		t.Fatalf("--reset must wipe preserved values; got:\n%s", body)
+	if strings.Contains(string(body), "custom/generated/**") {
+		t.Fatalf("--reset must wipe preserved custom values; got:\n%s", body)
 	}
-	if !strings.Contains(string(body), "ignore: []") {
-		t.Fatalf("--reset must emit empty paths.ignore; got:\n%s", body)
+	for _, seed := range []string{".agents/**", ".antigravitycli/**", ".claude/**", ".codex/**", ".goat-flow/**"} {
+		if !strings.Contains(string(body), seed) {
+			t.Fatalf("--reset must restore default paths.ignore entry %q; got:\n%s", seed, body)
+		}
+	}
+	if strings.Contains(string(body), ".github/") {
+		t.Fatalf("--reset must not seed .github/; got:\n%s", body)
 	}
 }
 

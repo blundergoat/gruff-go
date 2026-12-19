@@ -348,8 +348,8 @@ func parameterPhrase(names []string) string {
 
 // MissingReturnDocRule flags documented callables whose doc comment does not explain what they return or when they return an error.
 //
-// A sentence that uses a return word for something other than an error covers the value, and any failure word covers the error case.
-// Mentioning a named result also counts. Callables without results need prose saying so.
+// A comment can name the results or describe what comes back. A grouped declaration such as (low, high int) needs both values explained,
+// either one by one or together as in "returns the bounds". Error prose is checked separately. Callables without results need prose saying so.
 type MissingReturnDocRule struct{}
 
 // Definition declares the docs.missing-return-doc rule.
@@ -388,7 +388,7 @@ func (MissingReturnDocRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.F
 type returnDocGap struct {
 	// values counts the non-error results; it picks the singular or plural noun in messages.
 	values int
-	// value is true when a non-error result exists and the prose never describes it.
+	// value is true when the prose leaves a non-error result unexplained.
 	value bool
 	// noValue is true when a documented callable has no results and its prose does not say so.
 	noValue bool
@@ -396,16 +396,16 @@ type returnDocGap struct {
 	failure bool
 }
 
-// returnWords introduce what a callable hands back in natural prose.
-//
-// A return word counts as value prose unless its first following word, after skipping returnLeadWords, is in failureWords.
-// Third-person idiomatic Go verbs such as creates, checks, and parses are included while base forms such as load or fetch stay excluded
-// so a leading function name alone never satisfies the value half of docs.missing-return-doc.
+// returnWords refer explicitly to a callable's results, including passive phrases such as "the count is returned".
 var returnWords = map[string]bool{
 	"return": true, "returns": true, "returned": true, "returning": true, "result": true, "results": true,
+}
+
+// summaryVerbs can introduce the result in a Go summary. A verb alone leaves the value unspecified.
+var summaryVerbs = map[string]bool{
 	"reports": true, "yields": true, "gives": true,
-	"creates": true, "builds": true, "checks": true, "parses": true, "converts": true,
-	"transforms": true, "fetches": true, "merges": true, "extracts": true, "loads": true,
+	"creates": true, "builds": true, "checks": true, "parses": true,
+	"fetches": true, "merges": true, "extracts": true, "loads": true,
 }
 
 // failureWords explain when a callable fails in natural prose.
@@ -437,28 +437,27 @@ func undocumentedReturns(fnType *ast.FuncType, doc *ast.CommentGroup) returnDocG
 	}
 	words := docWordSet(doc)
 	canFail, valueNamed, errorNamed := false, false, false
+	valuesToExplain := 0
 	for _, field := range fnType.Results.List {
-		isError := isErrorType(field.Type)
-		switch {
-		case isError:
-			canFail = true
-		case len(field.Names) == 0:
-			gap.values++
-		default:
-			gap.values += len(field.Names)
-		}
+		named := 0
 		for _, name := range field.Names {
-			if name.Name == "_" || !words[strings.ToLower(name.Name)] {
-				continue
+			if name.Name != "_" && words[strings.ToLower(name.Name)] {
+				named++
 			}
-			if isError {
-				errorNamed = true
-			} else {
-				valueNamed = true
-			}
+		}
+		if isErrorType(field.Type) {
+			canFail = true
+			errorNamed = errorNamed || named > 0
+			continue
+		}
+		gap.values += max(1, len(field.Names))
+		valueNamed = valueNamed || named > 0
+		// Go stores names that share a type in one field. Mentioning low alone cannot account for high.
+		if len(field.Names) > 1 && named < len(field.Names) {
+			valuesToExplain += len(field.Names)
 		}
 	}
-	gap.value = gap.values > 0 && !valueNamed && !describesReturnedValue(doc)
+	gap.value = gap.values > 0 && (valuesToExplain > 0 || !valueNamed) && !describesReturnedValue(doc, valuesToExplain)
 	gap.failure = canFail && !errorNamed && !mentionsFailure(words)
 	return gap
 }
@@ -486,21 +485,118 @@ func isErrorType(expr ast.Expr) bool {
 	return ok && ident.Name == "error"
 }
 
-// describesReturnedValue reports whether a sentence of doc uses a return word for something other than an error.
+// describesReturnedValue reports whether doc explains what the caller receives, possibly in separate sentences.
 //
-// It matches prose such as "returns the parsed config" or "reports whether the key exists", but not "returns an error".
-// Sentences split at full stops, exclamation marks, question marks, and semicolons, and a nil doc reports false.
-func describesReturnedValue(doc *ast.CommentGroup) bool {
+// groupSize counts the results in groups with missing names. Zero allows an ordinary summary.
+// A result list such as "returns the left and right heights" can describe a pair without spelling out l and r.
+// A nil doc returns false.
+func describesReturnedValue(doc *ast.CommentGroup, groupSize int) bool {
 	terminator := func(r rune) bool { return r == '.' || r == '!' || r == '?' || r == ';' }
+	described := 0
 	for _, sentence := range strings.FieldsFunc(declarationProse(doc), terminator) {
+		if groupSize > 0 {
+			sentence = strings.ReplaceAll(sentence, "/", " and ")
+		}
+		// In a pair, a comma can introduce a description of the first value. Longer lists can say "min, max and count".
+		if groupSize > 2 {
+			sentence = strings.ReplaceAll(sentence, ",", " and ")
+		}
 		words := proseWords(strings.ToLower(sentence))
+		if groupSize > 0 {
+			described += groupedResultCount(words, groupSize)
+			if described >= groupSize {
+				return true
+			}
+			continue
+		}
 		for index, word := range words {
-			if returnWords[word] && !leadsToError(words[index+1:]) {
+			if describesResultObject(word, words[index+1:]) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// groupedResultCount returns the length of the longest result list in the sentence's words.
+// Taking the maximum avoids counting the same list twice in "returns the smallest and largest results".
+// groupSize is the number of results the list must cover; a lone plural such as "the coordinates" counts as all of them.
+func groupedResultCount(words []string, groupSize int) int {
+	count := 0
+	for i, word := range words {
+		if word == "returned" && i > 0 && (words[i-1] == "are" || words[i-1] == "is") {
+			count = max(count, listedResults(words[:i-1], groupSize))
+		} else if returnWords[word] || word == "reports" || word == "yields" || word == "gives" {
+			count = max(count, listedResults(words[i+1:], groupSize))
+		}
+	}
+	return count
+}
+
+// describesResultObject reports whether word and the rest of its sentence describe a non-error value.
+func describesResultObject(word string, rest []string) bool {
+	// A conversion can describe only its input or method. Look for the destination in "converts a row into a response".
+	if word == "converts" || word == "transforms" {
+		for i, part := range rest {
+			// "To avoid rounding drift" explains why the conversion runs, leaving the result unspecified.
+			if part == "to" && i+1 < len(rest) && (rest[i+1] == "avoid" || rest[i+1] == "prevent") {
+				break
+			}
+			if (part == "to" || part == "into") && i+1 < len(rest) && !leadsToError(rest[i+1:]) {
+				return true
+			}
+		}
+		return false
+	}
+	return (returnWords[word] || summaryVerbs[word] && len(rest) > 0) && !leadsToError(rest)
+}
+
+// listedResults counts non-error descriptions in words, stopping at a condition or alternative.
+// In "returns low and an error", only low describes a value.
+// It returns that count. A single description such as "the coordinates" or "both readings" can cover all groupSize results.
+func listedResults(words []string, groupSize int) int {
+	count, first := 0, ""
+	atStart := true
+scan:
+	for _, word := range words {
+		switch word {
+		case "if", "when", "unless", "while", "because", "or":
+			break scan
+		case "and":
+			atStart = true
+		default:
+			if !atStart || returnLeadWords[word] {
+				continue
+			}
+			atStart = false
+			if !failureWords[word] {
+				count++
+				first = word
+			}
+		}
+	}
+	if count != 1 {
+		return count
+	}
+	return max(1, collectiveSize(first, groupSize))
+}
+
+// resultQuantities are counts that describe several results at once, as in "returns both readings".
+var resultQuantities = map[string]int{"both": 2, "two": 2, "three": 3, "four": 4}
+
+// collectiveSize returns how many results word describes, or 0 when it names a single value.
+// A plural noun such as "coordinates" or "bounds" describes the whole group of groupSize results.
+// Words ending in "ss", "us" or "is", such as "process" or "status", read as singular.
+func collectiveSize(word string, groupSize int) int {
+	if size, ok := resultQuantities[word]; ok {
+		return size
+	}
+	plural := len(word) > 3 && strings.HasSuffix(word, "s") &&
+		!strings.HasSuffix(word, "ss") && !strings.HasSuffix(word, "us") && !strings.HasSuffix(word, "is")
+	if word == "all" || plural {
+		return groupSize
+	}
+	return 0
 }
 
 // leadsToError reports whether the first word after a return word names an error, skipping returnLeadWords.

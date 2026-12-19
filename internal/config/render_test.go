@@ -118,6 +118,30 @@ func TestInitAcceptedAbbreviationsFamilySeed(t *testing.T) {
 	}
 }
 
+// TestInitIgnoredPathsAgentSeed pins fresh gruff-go init output to the five cross-port agent-harness ignore globs without ignoring .github/.
+// It also verifies that passing a non-nil Existing config with empty IgnorePaths preserves ignore: [] across init --force.
+// Returns no value.
+func TestInitIgnoredPathsAgentSeed(t *testing.T) {
+	definitions := defaultDefinitions()
+	configBody := Render(definitions, RenderOptions{})
+	if strings.Contains(string(configBody), ".github/") {
+		t.Fatalf("fresh init config must not ignore .github/ so workflow security rules run:\n%s", configBody)
+	}
+	parsed, err := Parse(configBody, definitions)
+	if err != nil {
+		t.Fatalf("fresh init config did not parse: %v", err)
+	}
+	want := []string{".agents/**", ".antigravitycli/**", ".claude/**", ".codex/**", ".goat-flow/**"}
+	if got := parsed.IgnorePaths; !reflect.DeepEqual(got, want) {
+		t.Fatalf("fresh init paths.ignore = %q, want agent seed %q", got, want)
+	}
+
+	clearedBody := string(Render(definitions, RenderOptions{Existing: &Config{}}))
+	if !strings.Contains(clearedBody, "  ignore: []\n") {
+		t.Fatalf("init --force with explicit empty paths.ignore must stay empty:\n%s", clearedBody)
+	}
+}
+
 // TestRenderOmitsTheRemovedSecretPreviewsKey keeps the generator from writing a key the loader now refuses.
 //
 // Section 5 made category markers unconditional, so a generated file offering to configure them would produce a

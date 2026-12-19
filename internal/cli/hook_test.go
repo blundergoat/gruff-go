@@ -42,6 +42,9 @@ func TestHookCapabilitiesAdvertiseContract(t *testing.T) {
 			if !got.Supports.BaselineV3 || !got.Supports.ConfidenceGate || !got.Supports.DeepScanBudget || !got.Supports.Diagnostics {
 				t.Fatalf("capabilities = %#v, want the four gruff.hook.v2 additions advertised", got)
 			}
+			if !got.Supports.SizeBandCrossings || got.Flags.SizeBandCrossings != "--report-size-crossings" {
+				t.Fatalf("missing size crossing advertisement: %#v", got)
+			}
 			if got.Flags.ChangedRanges != "--changed-ranges" || got.Flags.Diff != "--diff" || got.Flags.Baseline != "--baseline" {
 				t.Fatalf("flags = %#v", got.Flags)
 			}
@@ -226,6 +229,52 @@ func TestHookDiffNewOnlyUsesStableIdentity(t *testing.T) {
 	}
 	if findHookFinding(newlyCrossed, "size.file-length") == nil {
 		t.Fatalf("diff new-only did not return newly crossing file-length finding: %#v", newlyCrossed.Findings)
+	}
+}
+
+// TestHookSizeCrossings checks refusals before the first commit and the warning gate on either side of the 120-line boundary.
+// It returns no value.
+func TestHookSizeCrossings(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	hookRunGit(t, root, "init", "-q")
+	hookRunGit(t, root, "config", "user.email", "test@example.test")
+	hookRunGit(t, root, "config", "user.name", "test")
+	const request = "--report-size-crossings"
+	for _, options := range [][]string{
+		{"--diff", "staged"}, {"--diff", "unstaged"}, {"--diff", "-"},
+		{"--diff", "staged", "--diff", "HEAD"}, {"--diff=HEAD", "--diff=staged"},
+		{"--diff", "HEAD", "--baseline="},
+	} {
+		report, code := runHookReport(t, append([]string{"hook", request}, options...)...)
+		if code != 2 || len(report.Findings) != 0 || len(report.Diagnostics) != 1 || report.Diagnostics[0].Type != "usage-error" {
+			t.Fatalf("options %v: %d %#v", options, code, report)
+		}
+	}
+	// A valid request before the first commit fails when Git resolves HEAD.
+	missing, code := runHookReport(t, "hook", request, "--diff", "HEAD", ".")
+	if code != 2 || len(missing.Findings) != 0 || len(missing.Diagnostics) != 1 || missing.Diagnostics[0].Type != "changed-region" {
+		t.Fatalf("missing HEAD: %d %#v", code, missing)
+	}
+	write := func(lines int) {
+		source := "package main\n\n// Grow changes the input.\nfunc Grow(value int) int {\n"
+		writeFile(t, root, "growth.go", source+strings.Repeat("\tvalue++\n", lines-3)+"\treturn value\n}\n")
+	}
+	// Start above the 80-line limit so the edit tests growth of an existing violation.
+	write(90)
+	hookRunGit(t, root, "add", "growth.go")
+	hookRunGit(t, root, "commit", "-q", "-m", "function in lower band")
+	for _, lines := range []int{119, 120, 121} {
+		write(lines)
+		args := []string{"hook", "--no-config", "--diff", "working-tree", "--fail-on", "warning", "growth.go"}
+		legacy, _ := runHookReport(t, args...)
+		if findHookFinding(legacy, "size.function-length") != nil {
+			t.Fatal("unrequested crossing")
+		}
+		report, code := runHookReport(t, append(args, request)...)
+		if (code == 1) != (lines >= 120) || code == 2 || (findHookFinding(report, "size.function-length") != nil) != (lines >= 120) {
+			t.Fatalf("%d lines: %d %#v", lines, code, report)
+		}
 	}
 }
 
@@ -787,4 +836,85 @@ rules:
 			t.Errorf("%s reported in %s despite explicit opt-out", item.RuleID, item.File)
 		}
 	}
+}
+
+// TestHookDirectoryDiffStdinSkipsBrokenFileWhenDiffSelectsNothing proves hook <dir> --diff - skips unrelated broken files when zero files match.
+// Returns no value.
+func TestHookDirectoryDiffStdinSkipsBrokenFileWhenDiffSelectsNothing(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeFile(t, root, "pkg/clean.go", "package pkg\n")
+	writeFile(t, root, "pkg/broken.go", "package (\n")
+	writeFile(t, root, "other/outside.go", "package other\n")
+
+	unscopedReport, unscopedCode := runHookReport(t, "hook", "--no-config", "--format", "json", "pkg")
+	if unscopedCode != 2 || len(unscopedReport.Diagnostics) == 0 {
+		t.Fatalf("unscoped hook pkg: code=%d diagnostics=%+v, want exit 2 with parse diagnostic", unscopedCode, unscopedReport.Diagnostics)
+	}
+
+	deletionPatch := "diff --git a/pkg/removed.go b/pkg/removed.go\ndeleted file mode 100644\n--- a/pkg/removed.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-package pkg\n"
+	outsidePatch := "diff --git a/other/outside.go b/other/outside.go\n--- a/other/outside.go\n+++ b/other/outside.go\n@@ -1 +1 @@\n-package other\n+package other\n"
+	for name, patch := range map[string]string{"empty": "", "deletion": deletionPatch, "outside": outsidePatch} {
+		report, code := runHookReportWithStdin(t, patch, "hook", "--no-config", "--diff", "-", "--format", "json", "--fail-on-diagnostics", "pkg")
+		if code != 0 || report.Run.AnalysedFiles != 0 || len(report.Findings) != 0 || len(report.Diagnostics) != 0 {
+			t.Fatalf("%s zero-match hook: code=%d analysed=%d findings=%d diagnostics=%+v", name, code, report.Run.AnalysedFiles, len(report.Findings), report.Diagnostics)
+		}
+	}
+
+	malformedReport, malformedCode := runHookReportWithStdin(t, "upstream patch unavailable\n", "hook", "--no-config", "--diff", "-", "--format", "json", "pkg")
+	if malformedCode != 2 || len(malformedReport.Findings) != 0 || len(malformedReport.Diagnostics) != 1 || malformedReport.Diagnostics[0].Type != "changed-region" {
+		t.Fatalf("malformed stdin hook: code=%d findings=%d diagnostics=%+v", malformedCode, len(malformedReport.Findings), malformedReport.Diagnostics)
+	}
+
+	// A stdin patch adding a path whose name matches a directory prefix must not expand to files inside that directory.
+	prefixPatch := "diff --git a/pkg b/pkg\nnew file mode 100644\n--- /dev/null\n+++ b/pkg\n@@ -0,0 +1 @@\n+notes\n"
+	prefixReport, prefixCode := runHookReportWithStdin(t, prefixPatch, "hook", "--no-config", "--diff", "-", "--format", "json", "--fail-on-diagnostics", "pkg")
+	if prefixCode != 0 || prefixReport.Run.AnalysedFiles != 0 || len(prefixReport.Diagnostics) != 0 {
+		t.Fatalf("stdin directory-name collision hook: code=%d analysed=%d diagnostics=%+v", prefixCode, prefixReport.Run.AnalysedFiles, prefixReport.Diagnostics)
+	}
+}
+
+// TestHookSymlinkDirOperandWorkingTreeDiffDoesNotPassBeyondSymlinkPathspec verifies `hook link/a.go --diff working-tree` avoids Git symlink errors.
+// Returns no value.
+func TestHookSymlinkDirOperandWorkingTreeDiffDoesNotPassBeyondSymlinkPathspec(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "real/a.go", "package real\n\n// Value returns one.\nfunc Value() int { return 1 }\n")
+	runGit(t, root, "init", "-q")
+	runGit(t, root, "config", "user.email", "test@example.com")
+	runGit(t, root, "config", "user.name", "Test")
+	runGit(t, root, "add", ".")
+	runGit(t, root, "commit", "-q", "-m", "init")
+	if err := os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	writeFile(t, root, "real/a.go", "package real\n\n// Value returns two.\nfunc Value() int { return 2 }\n")
+	t.Chdir(root)
+
+	report, code := runHookReport(t, "hook", "--no-config", "--diff", "working-tree", "--format", "json", "--fail-on-diagnostics", "link/a.go")
+	if code != 0 || report.Run.AnalysedFiles != 1 || len(report.Diagnostics) != 0 {
+		t.Fatalf("symlink dir operand hook: code=%d analysed=%d diagnostics=%+v", code, report.Run.AnalysedFiles, report.Diagnostics)
+	}
+}
+
+// runHookReportWithStdin runs gruff-go with stdinText piped to os.Stdin using CLI arguments args and reports fatal pipe errors on t.
+// Returns the decoded hookReport payload and the process exit code.
+func runHookReportWithStdin(t *testing.T, stdinText string, args ...string) (hookReport, int) {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.WriteString(stdinText); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	previousStdin := os.Stdin
+	os.Stdin = reader
+	defer func() {
+		os.Stdin = previousStdin
+		_ = reader.Close()
+	}()
+	return runHookReport(t, args...)
 }
