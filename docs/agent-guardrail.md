@@ -49,6 +49,27 @@ stable `gruff.hook.v2` payload. In a new git repository with no commits yet,
 diagnostic and falls back to scanning the requested paths without diff/new-only
 filtering rather than dropping the JSON contract.
 
+### Report size crossings
+
+Check `hook --capabilities` for `supports.sizeBandCrossings` and use the
+option in `flags.sizeBandCrossings`. Existing commands keep their behaviour.
+
+```bash
+gruff-go hook --report-size-crossings --diff working-tree --fail-on warning --min-confidence medium .
+```
+
+This compares the working tree with `HEAD`. Use `--diff <ref>` to select a
+single commit. The hook reports an already oversized function once when
+its length moves from below 1.5 times the `size.function-length` limit
+to that boundary or above. Both measurements must use the same limit
+and uniquely match the same declaration in the changed scope.
+Growth within a band adds no finding. First violations follow the usual rules.
+
+Use this option without `--baseline` or `--fail-on-new`. Staged, unstaged,
+stdin, range and mixed selectors are unsupported. An invalid request or
+unusable Git base exits with code 2. A crossing keeps its severity and
+confidence. It exits with code 0 by default or 1 when the gate blocks it.
+
 ### Respecting `paths.ignore` (authoritative in every mode)
 
 A hook passes gruff the exact files the agent changed - explicit paths, not a

@@ -4,6 +4,7 @@
 
 ### Added
 
+- `hook --report-size-crossings` reports oversized functions that reach the upper size band.
 - `analyse` and `report` accept `--profile security` to run and score only security and sensitive-data rules. `--profile default` preserves the configured selection.
 - `list-rules <rule-id>` shows details for one rule. An unknown ID exits with code `2`.
 

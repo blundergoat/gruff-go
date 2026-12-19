@@ -42,6 +42,9 @@ func TestHookCapabilitiesAdvertiseContract(t *testing.T) {
 			if !got.Supports.BaselineV3 || !got.Supports.ConfidenceGate || !got.Supports.DeepScanBudget || !got.Supports.Diagnostics {
 				t.Fatalf("capabilities = %#v, want the four gruff.hook.v2 additions advertised", got)
 			}
+			if !got.Supports.SizeBandCrossings || got.Flags.SizeBandCrossings != "--report-size-crossings" {
+				t.Fatalf("missing size crossing advertisement: %#v", got)
+			}
 			if got.Flags.ChangedRanges != "--changed-ranges" || got.Flags.Diff != "--diff" || got.Flags.Baseline != "--baseline" {
 				t.Fatalf("flags = %#v", got.Flags)
 			}
@@ -226,6 +229,52 @@ func TestHookDiffNewOnlyUsesStableIdentity(t *testing.T) {
 	}
 	if findHookFinding(newlyCrossed, "size.file-length") == nil {
 		t.Fatalf("diff new-only did not return newly crossing file-length finding: %#v", newlyCrossed.Findings)
+	}
+}
+
+// TestHookSizeCrossings checks refusals before the first commit and the warning gate on either side of the 120-line boundary.
+// It returns no value.
+func TestHookSizeCrossings(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	hookRunGit(t, root, "init", "-q")
+	hookRunGit(t, root, "config", "user.email", "test@example.test")
+	hookRunGit(t, root, "config", "user.name", "test")
+	const request = "--report-size-crossings"
+	for _, options := range [][]string{
+		{"--diff", "staged"}, {"--diff", "unstaged"}, {"--diff", "-"},
+		{"--diff", "staged", "--diff", "HEAD"}, {"--diff=HEAD", "--diff=staged"},
+		{"--diff", "HEAD", "--baseline="},
+	} {
+		report, code := runHookReport(t, append([]string{"hook", request}, options...)...)
+		if code != 2 || len(report.Findings) != 0 || len(report.Diagnostics) != 1 || report.Diagnostics[0].Type != "usage-error" {
+			t.Fatalf("options %v: %d %#v", options, code, report)
+		}
+	}
+	// A valid request before the first commit fails when Git resolves HEAD.
+	missing, code := runHookReport(t, "hook", request, "--diff", "HEAD", ".")
+	if code != 2 || len(missing.Findings) != 0 || len(missing.Diagnostics) != 1 || missing.Diagnostics[0].Type != "changed-region" {
+		t.Fatalf("missing HEAD: %d %#v", code, missing)
+	}
+	write := func(lines int) {
+		source := "package main\n\n// Grow changes the input.\nfunc Grow(value int) int {\n"
+		writeFile(t, root, "growth.go", source+strings.Repeat("\tvalue++\n", lines-3)+"\treturn value\n}\n")
+	}
+	// Start above the 80-line limit so the edit tests growth of an existing violation.
+	write(90)
+	hookRunGit(t, root, "add", "growth.go")
+	hookRunGit(t, root, "commit", "-q", "-m", "function in lower band")
+	for _, lines := range []int{119, 120, 121} {
+		write(lines)
+		args := []string{"hook", "--no-config", "--diff", "working-tree", "--fail-on", "warning", "growth.go"}
+		legacy, _ := runHookReport(t, args...)
+		if findHookFinding(legacy, "size.function-length") != nil {
+			t.Fatal("unrequested crossing")
+		}
+		report, code := runHookReport(t, append(args, request)...)
+		if (code == 1) != (lines >= 120) || code == 2 || (findHookFinding(report, "size.function-length") != nil) != (lines >= 120) {
+			t.Fatalf("%d lines: %d %#v", lines, code, report)
+		}
 	}
 }
 
