@@ -504,13 +504,13 @@ func describesReturnedValue(doc *ast.CommentGroup, groupSize int, mentionedResul
 		}
 		words := proseWords(strings.ToLower(sentence))
 		if groupSize > 0 {
-			results := groupedResults(words)
+			results, conversion := groupedResults(words)
 			for _, result := range results {
 				// Even "the value of low" refers to low, which already counts by name.
 				if slices.ContainsFunc(result, func(word string) bool { return mentionedResults[word] }) {
 					continue
 				}
-				if len(results) == 1 && collectiveSize(result[0], groupSize) >= groupSize {
+				if len(results) == 1 && collectiveSize(result, groupSize, conversion) >= groupSize {
 					return true
 				}
 				// Repeating the same phrase in another sentence cannot explain a second result.
@@ -530,40 +530,62 @@ func describesReturnedValue(doc *ast.CommentGroup, groupSize int, mentionedResul
 	return false
 }
 
-// groupedResults returns the longest result list in the sentence's words.
-// Taking the maximum avoids counting the same list twice in "returns the smallest and largest results".
-func groupedResults(words []string) [][]string {
-	var longest [][]string
+// groupedResults returns the longest result list in the sentence's words and whether it describes a conversion destination.
+// Prefer an explicit return description on a tie. A conversion may describe the calculation before saying what comes back.
+func groupedResults(words []string) ([][]string, bool) {
+	var longest, converted [][]string
 	for i, word := range words {
 		var results [][]string
 		if word == "returned" && i > 0 && (words[i-1] == "are" || words[i-1] == "is") {
 			results = listedResults(words[:i-1])
 		} else if returnWords[word] || summaryVerbs[word] {
 			results = listedResults(words[i+1:])
+		} else if destination := conversionDestination(word, words[i+1:]); destination != nil {
+			if outputs := listedResults(destination); len(outputs) > len(converted) {
+				converted = outputs
+			}
 		}
 		if len(results) > len(longest) {
 			longest = results
 		}
 	}
-	return longest
+	if len(longest) >= len(converted) {
+		return longest, false
+	}
+	// "Converts readings to display units" specifies a scale without describing either return value.
+	if len(converted) == 1 && len(converted[0]) >= 2 && converted[0][1] == "units" {
+		return nil, false
+	}
+	return converted, true
 }
 
 // describesResultObject reports whether word and the rest of its sentence describe a non-error value.
 func describesResultObject(word string, rest []string) bool {
-	// A conversion can describe only its input or method. Look for the destination in "converts a row into a response".
-	if word == "converts" || word == "transforms" {
-		for i, part := range rest {
-			// "To avoid rounding drift" explains why the conversion runs, leaving the result unspecified.
-			if part == "to" && i+1 < len(rest) && (rest[i+1] == "avoid" || rest[i+1] == "prevent") {
-				break
-			}
-			if (part == "to" || part == "into") && i+1 < len(rest) && !leadsToError(rest[i+1:]) {
-				return true
-			}
-		}
-		return false
+	if returnWords[word] || summaryVerbs[word] && len(rest) > 0 {
+		return !leadsToError(rest)
 	}
-	return (returnWords[word] || summaryVerbs[word] && len(rest) > 0) && !leadsToError(rest)
+	return conversionDestination(word, rest) != nil
+}
+
+// conversionDestination checks a verb and the rest of its sentence for a conversion output.
+// It returns the words after "to" or "into", or nil when the comment leaves the output unspecified.
+func conversionDestination(verb string, rest []string) []string {
+	if verb != "converts" && verb != "transforms" {
+		return nil
+	}
+	for i, part := range rest {
+		if (part != "to" && part != "into") || i+1 == len(rest) {
+			continue
+		}
+		// "To avoid rounding drift" explains why the conversion runs.
+		if part == "to" && (rest[i+1] == "avoid" || rest[i+1] == "prevent") {
+			return nil
+		}
+		if !leadsToError(rest[i+1:]) {
+			return rest[i+1:]
+		}
+	}
+	return nil
 }
 
 // listedResults returns the non-error phrases in words, stopping at a condition or alternative.
@@ -597,19 +619,25 @@ func appendResultPhrase(results [][]string, phrase []string) [][]string {
 // resultQuantities are counts that describe several results at once, as in "returns both readings".
 var resultQuantities = map[string]int{"both": 2, "two": 2, "three": 3, "four": 4}
 
-// collectiveSize returns how many results word describes, or 0 when it names a single value.
-// A plural noun such as "coordinates" or "bounds" describes the whole group of groupSize results.
-// Words ending in "ss", "us" or "is", such as "process" or "status", read as singular.
-func collectiveSize(word string, groupSize int) int {
-	if size, ok := resultQuantities[word]; ok {
+// collectiveSize returns how many of the groupSize results a non-empty phrase describes, or 0 for a single value.
+// A conversion can qualify its output noun, as in "Cartesian coordinates in metres".
+func collectiveSize(phrase []string, groupSize int, conversion bool) int {
+	if size, ok := resultQuantities[phrase[0]]; ok {
 		return size
 	}
-	plural := len(word) > 3 && strings.HasSuffix(word, "s") &&
-		!strings.HasSuffix(word, "ss") && !strings.HasSuffix(word, "us") && !strings.HasSuffix(word, "is")
-	if word == "all" || plural {
+	if phrase[0] == "all" || pluralResult(phrase[0]) {
+		return groupSize
+	}
+	if conversion && len(phrase) >= 2 && !failureWords[phrase[1]] && pluralResult(phrase[1]) {
 		return groupSize
 	}
 	return 0
+}
+
+// pluralResult reports whether word looks plural, excluding singular endings such as those in "process", "status" and "analysis".
+func pluralResult(word string) bool {
+	return len(word) > 3 && strings.HasSuffix(word, "s") &&
+		!strings.HasSuffix(word, "ss") && !strings.HasSuffix(word, "us") && !strings.HasSuffix(word, "is")
 }
 
 // leadsToError reports whether the first word after a return word names an error, skipping returnLeadWords.

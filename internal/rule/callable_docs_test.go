@@ -558,6 +558,27 @@ func Total(amount int) (int, error) { return amount, nil }
 // Cents converts a ledger price to cents.
 func Cents(amount int) int { return amount }
 
+// Cartesian converts polar input into Cartesian coordinates.
+func Cartesian() (x, y float64) { return 1, 2 }
+
+// Project transforms a point into Cartesian coordinates in metres.
+func Project() (x, y float64) { return 1, 2 }
+
+// Polar transforms a point to a radius and an angle.
+func Polar() (r, theta float64) { return 1, 2 }
+
+// Readings converts readings to display units, returning both readings.
+func Readings() (low, high float64) { return 1, 2 }
+
+// Measures converts readings to display units. It returns the minimum.
+func Measures() (low, high float64) { return 1, 2 }
+
+// Scale converts two readings to avoid rounding errors.
+func Scale() (low, high int) { return 1, 2 }
+
+// Bounds returns only errors.
+func Bounds() (low, high int, err error) { return 1, 2, nil }
+
 // Rounded converts a ledger price by a whole-number factor to avoid rounding drift.
 // It returns an error when the amount is negative.
 func Rounded(amount int) (int, error) { return amount, nil }
@@ -567,6 +588,9 @@ func Build() int { return 1 }
 `)
 	assertReturnDocMessages(t, findings, []string{
 		`doc comment on function "Convert" does not describe the returned value`,
+		`doc comment on function "Measures" does not describe the returned values`,
+		`doc comment on function "Scale" does not describe the returned values`,
+		`doc comment on function "Bounds" does not describe the returned values`,
 		`doc comment on function "Rounded" does not describe the returned value`,
 		`doc comment on function "Build" does not describe the returned value`,
 	})

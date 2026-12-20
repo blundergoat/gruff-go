@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `docs.missing-return-doc` now recognises grouped results described by a conversion such as “converts polar input into Cartesian coordinates.”
 - Diff scans now check the whole file when Git reports a binary edit. If a Go source file contains a NUL byte, `analyse` and `hook` report the file and exit with code `2`.
 - Diff scans now keep reviewed `naming.package-underscore` and `docs.comment-rubric` package findings suppressed when the same issue appears on another file in the package.
 
