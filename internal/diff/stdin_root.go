@@ -97,8 +97,7 @@ func patchNamesFilesBelow(ctx context.Context, repoRoot string, nestedPrefix str
 		if strings.TrimSpace(string(format)) == "sha256" {
 			newDigest = sha256.New
 		}
-		nestedMatches := matchingPatchFilesIn(ctx, repoRoot, nestedPrefix, contentIDs, newDigest)
-		repoMatches := matchingPatchFilesIn(ctx, repoRoot, "", contentIDs, newDigest)
+		nestedMatches, repoMatches := countPatchMatches(ctx, repoRoot, nestedPrefix, contentIDs, newDigest)
 		// Once either location matches content, extra files with the same names cannot break a tie.
 		if nestedMatches > 0 || repoMatches > 0 {
 			return nestedMatches > repoMatches
@@ -240,26 +239,49 @@ func newContentBlobIDs(patch []byte) map[string]string {
 	return contentIDs
 }
 
-// matchingPatchFilesIn returns the number of paths under dirPrefix in repoRoot whose disk or index contents match the blob IDs in contentIDs.
-// newDigest uses the repository's object format. The count is zero if opening repoRoot fails or the file loop detects cancellation through ctx.
-func matchingPatchFilesIn(ctx context.Context, repoRoot string, dirPrefix string, contentIDs map[string]string, newDigest func() hash.Hash) int {
+// countPatchMatches returns the number of matching contentIDs under nestedPrefix and at repoRoot.
+// newDigest uses the repository's object format. Cancelling ctx stops Git lookups.
+func countPatchMatches(ctx context.Context, repoRoot, nestedPrefix string, contentIDs map[string]string, newDigest func() hash.Hash) (int, int) {
 	root, err := os.OpenRoot(repoRoot)
 	if err != nil {
-		return 0
+		return 0, 0
 	}
 	defer root.Close()
+	nested := matchingPatchFilesIn(ctx, root, nestedPrefix, contentIDs, newDigest)
+	repo := matchingPatchFilesIn(ctx, root, "", contentIDs, newDigest)
+	for path, id := range contentIDs {
+		if ctx.Err() != nil {
+			return 0, 0
+		}
+		// An exact disk or index match at either location takes precedence over a possible line-ending conversion.
+		if nested[path] || repo[path] || !isSafeRelativePatchPath(path) {
+			continue
+		}
+		if matchesTextBlob(ctx, root, nestedPrefix+path, id, newDigest()) {
+			nested[path] = true
+		}
+		if matchesTextBlob(ctx, root, path, id, newDigest()) {
+			repo[path] = true
+		}
+	}
+	return len(nested), len(repo)
+}
+
+// matchingPatchFilesIn returns paths under dirPrefix in root whose disk or index contents match the blob IDs in contentIDs.
+// newDigest uses the repository's object format. Cancelling ctx stops Git lookups.
+func matchingPatchFilesIn(ctx context.Context, root *os.Root, dirPrefix string, contentIDs map[string]string, newDigest func() hash.Hash) map[string]bool {
 	var indexQueries, blobPrefixes []string
-	matches := 0
+	matches := make(map[string]bool)
 	for path, blobPrefix := range contentIDs {
 		repoRelative := dirPrefix + path
 		if !isSafeRelativePatchPath(path) || strings.Contains(repoRelative, "\n") {
 			continue
 		}
 		if ctx.Err() != nil {
-			return 0
+			return matches
 		}
 		if matchesDiskBlob(root, filepath.FromSlash(repoRelative), blobPrefix, newDigest()) {
-			matches++
+			matches[path] = true
 			continue
 		}
 		// A later edit can hide a match on disk. Ask Git for the index entry only on a miss so each path counts once.
@@ -269,14 +291,49 @@ func matchingPatchFilesIn(ctx context.Context, repoRoot string, dirPrefix string
 	if len(blobPrefixes) == 0 {
 		return matches
 	}
-	indexIDs := gitBatchAnswers(ctx, repoRoot, []string{"cat-file", "--batch-check=%(objectname)"}, indexQueries)
+	indexIDs := gitBatchAnswers(ctx, root.Name(), []string{"cat-file", "--batch-check=%(objectname)"}, indexQueries)
 	// Git replies in query order. A failed batch leaves the disk matches intact.
 	for index, blobPrefix := range blobPrefixes {
 		if index < len(indexIDs) && strings.HasPrefix(indexIDs[index], blobPrefix) {
-			matches++
+			matches[strings.TrimPrefix(indexQueries[index], ":0:"+dirPrefix)] = true
 		}
 	}
 	return matches
+}
+
+// matchesTextBlob uses digest to compare the LF form of path under root with the expected blob prefix.
+// Returns false if ctx is cancelled or Git cannot confirm text conversion. Never run a repository's clean filter to obtain the blob.
+func matchesTextBlob(ctx context.Context, root *os.Root, path, prefix string, digest hash.Hash) bool {
+	if ctx.Err() != nil || !isRegularFile(root, filepath.FromSlash(path)) {
+		return false
+	}
+	eol, err := runGitCommand(ctx, root.Name(), "git ls-files", []string{"--literal-pathspecs", "ls-files", "--eol", "-z", "--", path})
+	info, _, _ := strings.Cut(string(eol), "\t")
+	if err != nil || (!strings.Contains(info, "w/crlf") && !strings.Contains(info, "w/mixed")) || strings.Contains(info, "attr/-text") {
+		return false
+	}
+	// Unlike forced text, text=auto and core.autocrlf leave existing CRLF in the index alone.
+	hasText := strings.Contains(info, "attr/text")
+	automatic := !hasText || strings.Contains(info, "attr/text=auto")
+	if automatic && (strings.HasPrefix(info, "i/crlf") || strings.HasPrefix(info, "i/mixed")) {
+		return false
+	}
+	if !hasText {
+		mode, _ := runGitCommand(ctx, root.Name(), "git config", []string{"config", "--get", "core.autocrlf"})
+		switch strings.ToLower(strings.TrimSpace(string(mode))) {
+		case "true", "input", "yes", "on", "1":
+		default:
+			return false
+		}
+	}
+	data, err := root.ReadFile(filepath.FromSlash(path))
+	if err != nil || bytes.IndexByte(data, 0) >= 0 {
+		return false
+	}
+	text := bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n"))
+	fmt.Fprintf(digest, "blob %d\x00", len(text))
+	digest.Write(text)
+	return strings.HasPrefix(hex.EncodeToString(digest.Sum(nil)), prefix)
 }
 
 // matchesDiskBlob reports whether the Git blob ID of path beneath root starts with prefix.

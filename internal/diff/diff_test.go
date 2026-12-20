@@ -424,6 +424,50 @@ func TestFromModeStagedFailsClosedWhenStagedFileHasUnstagedEdits(t *testing.T) {
 	}
 }
 
+// TestNestedPatchWithCRLF checks that only the nested copy can produce the LF blob in an unstaged patch.
+// Returns no value.
+func TestNestedPatchWithCRLF(t *testing.T) {
+	repo := t.TempDir()
+	pkg := filepath.Join(repo, "pkg")
+	runGit(t, repo, "init", "-q")
+	writeFile(t, repo, ".gitattributes", "*.go -text\n")
+	writeFile(t, repo, "pkg/.gitattributes", "*.go text eol=crlf\n")
+	writeFile(t, repo, "sample.go", "package sample\r\n")
+	writeFile(t, repo, "pkg/sample.go", "package sample\r\n")
+	runGit(t, repo, "add", ".")
+	t.Chdir(pkg)
+	const edited = "package sample\r\n\r\nfunc Added() {}\r\n"
+	writeFile(t, repo, "pkg/sample.go", edited)
+	patch := runGitOutput(t, pkg, "diff", "--relative", "--src-prefix=a/", "--dst-prefix=b/", "--", "sample.go")
+	for _, other := range []string{"package sample\r\n", edited} {
+		// Even identical checkout bytes at the repository root stay CRLF because that path has -text.
+		writeFile(t, repo, "sample.go", other)
+		changed, err := ParseStdinInRoot(context.Background(), pkg, patch)
+		if err != nil || !slices.Equal(changed.ChangedFiles, []string{"sample.go"}) {
+			t.Fatalf("CRLF patch: files=%v err=%v, want [sample.go]", changed.ChangedFiles, err)
+		}
+	}
+	// The LF copy now matches exactly, so a possible conversion in pkg cannot take the edit away from it.
+	writeFile(t, repo, "sample.go", "package sample\n\nfunc Added() {}\n")
+	if changed, err := ParseStdinInRoot(context.Background(), pkg, patch); err != nil || len(changed.ChangedFiles) != 0 {
+		t.Fatalf("exact match at root: files=%v err=%v, want []", changed.ChangedFiles, err)
+	}
+
+	// The root file entered the index with CRLF. Automatic conversion respects that history, while forced text overrides it.
+	writeFile(t, repo, "sample.go", edited)
+	runGit(t, repo, "config", "core.autocrlf", "true")
+	for _, attr := range []string{"text=auto", "!text", "text"} {
+		writeFile(t, repo, ".gitattributes", "*.go "+attr+"\n")
+		want := []string{"sample.go"}
+		if attr == "text" {
+			want = nil
+		}
+		if changed, err := ParseStdinInRoot(context.Background(), pkg, patch); err != nil || !slices.Equal(changed.ChangedFiles, want) {
+			t.Errorf("root %s with CRLF in index: files=%v err=%v, want %v", attr, changed.ChangedFiles, err, want)
+		}
+	}
+}
+
 // TestParseStdinInRootResolvesNestedPatchesAndTies checks which files a nested scan sees when Git paths have two possible roots.
 // Returns no value.
 func TestParseStdinInRootResolvesNestedPatchesAndTies(t *testing.T) {
