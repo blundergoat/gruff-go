@@ -47,10 +47,10 @@ gruff-go parses code with the Go it was built with. To scan code that declares g
 
 ## Install
 
-Once [`v0.8.0`](https://github.com/blundergoat/gruff-go/tags) is available, pin it as a project tool. Until then, use `v0.7.0` for the published version or build this checkout to try 0.8.0.
+Pin the [published version](https://github.com/blundergoat/gruff-go/tags) as a project tool. To try 0.8.0 before it is tagged, build this checkout.
 
 ```bash
-go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0
+go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.7.0
 go tool gruff-go summary .
 ```
 
