@@ -1,7 +1,7 @@
-// Package analysis runner ties source discovery, parsing, and rule execution together.
+// Package analysis discovers and parses source files, then runs the selected rules.
 //
-// It produces a deterministic Report consumed by the CLI and report renderers.
-// Sensitive exclusions, inline suppressions, the baseline and the changed-region filter then decide which findings the user sees.
+// Exclusions, inline suppressions, the baseline and the changed scope determine which findings appear in the report.
+// The CLI and report renderers receive a deterministic Report.
 package analysis
 
 import (
@@ -159,8 +159,9 @@ func Analyze(opts Options) (Report, error) {
 	if err != nil {
 		return Report{}, err
 	}
-	// An edit during parsing can invalidate the staged line numbers. Discard the parsed files if Git can no longer confirm the match.
-	if opts.DiffMode == "staged" {
+	// Recheck the index after parsing because an edit can invalidate staged line numbers.
+	// Check both the requested mode and the resolved base. Explicit ranges override --diff, and a ref can itself be named staged.
+	if opts.DiffMode == "staged" && diffSummary.Base == "staged" {
 		if err := diff.CheckStagedFiles(ctx, root, changed.ChangedFiles); err != nil {
 			diagnostics = appendDiffDiagnostic(diagnostics, err)
 			parsedScope = scopedParseResult{}
@@ -597,17 +598,17 @@ func symbolNamesFunction(symbol, functionName string) bool {
 
 // resolveChangedScope computes the changed-line set for the scope the user asked for with --changed-ranges, --diff, --since or --diff-base.
 //
-// It does not prune the file set; callers apply the resulting scope to findings.
-// ctx is threaded into the git subprocesses so an aborted scan cancels them.
+// The caller uses the scope to select files before parsing and to filter findings afterwards.
+// Cancelling ctx stops any Git subprocesses used to resolve the scope.
 //
 // An explicit --diff or --since mode in DiffMode is resolved before a bare DiffPatch, so --since wins over a --diff=- stdin patch.
-// This matches analyseFlagValues.resolvedDiffMode; a DiffPatch with no mode still applies for programmatic callers that supply a patch.
+// A programmatic caller can supply a DiffPatch without a mode.
 //
 // ChangedRanges in opts, when given or flagged by ChangedRangesProvided, outranks every diff mode and is resolved against the paths in files.
 // A DiffMode other than "-" and a DiffBase are resolved in root, limited to opts.Paths.
 //
 // It returns the changed lines, a DiffSummary with Enabled, Base and ChangedFiles set, and diagnostics unchanged.
-// With no scope requested the summary stays disabled; an unreadable scope gives empty lines, a disabled summary and an added diff diagnostic.
+// With no scope requested the summary stays disabled. An unreadable scope also adds a diagnostic so the caller skips parsing.
 func resolveChangedScope(ctx context.Context, root string, files []source.File, diagnostics []Diagnostic, opts Options) (diff.ChangedLines, DiffSummary, []Diagnostic) {
 	diffSummary := DiffSummary{}
 	switch {
