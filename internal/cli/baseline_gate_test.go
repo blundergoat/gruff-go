@@ -112,6 +112,30 @@ func TestAnalyseDiffAndBaselineSuppressShiftedFinding(t *testing.T) {
 	}
 }
 
+// TestDiffBaselineFollowsPackageFindings checks that editing b.go keeps both package findings reviewed on a.go.
+// A diff scan reports the changed file and still uses a.go as package context. Returns no value.
+func TestDiffBaselineFollowsPackageFindings(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	hookRunGit(t, root, "init", "-q")
+	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\nrules:\n"+
+		"  naming.package-underscore:\n    enabled: true\n"+
+		"  docs.comment-rubric:\n    enabled: true\n    threshold: 2\n    options:\n      requirePackageSummary: true\n")
+	writeFile(t, root, "a.go", "// Package pkg_bad handles orders.\npackage pkg_bad\n")
+	writeFile(t, root, "b.go", "package pkg_bad\n")
+	hookRunGit(t, root, "add", "a.go", "b.go")
+	var stdout, stderr bytes.Buffer
+	if code := Main([]string{"baseline", "--out", "baseline.json", "."}, &stdout, &stderr); code != 0 {
+		t.Fatalf("baseline exit %d: %s", code, &stderr)
+	}
+
+	writeFile(t, root, "b.go", "package pkg_bad // edited\n")
+	report, code := runBaselineGateAnalyse(t, "analyse", "--format", "json", "--baseline", "baseline.json", "--diff", "unstaged", "--fail-on-new", ".")
+	if code != 0 || report.Summary.AnalysedFiles != 1 || report.Baseline.UnchangedFindings != 2 || len(report.Findings) != 0 {
+		t.Fatalf("exit %d, scanned %d, baseline %+v, findings %+v", code, report.Summary.AnalysedFiles, report.Baseline, report.Findings)
+	}
+}
+
 // generateUserBaseline runs the same baseline command documented for users, with --no-config, before each gate journey.
 //
 // It writes baselinePath from a scan of sourcePaths; sourcePaths is never empty here because each journey names its reviewed file.

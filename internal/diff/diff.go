@@ -54,7 +54,7 @@ var hunkPattern = regexp.MustCompile(`@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 // Tracking hunk line counts keeps unchanged context lines out of ChangedLines and prevents added "++ " content from hijacking file headers.
 type patchParseState struct {
 	currentFile, renameTarget, headerDest                        string
-	newFile, modeChange, deleted, inHunk, hunkSawBody            bool
+	wholeFile, modeChange, deleted, inHunk, hunkSawBody          bool
 	sourcePrefix                                                 byte // Possible Git path prefix, or 0 when the patch has none.
 	oldRemaining, newRemaining, newLine, hunkStart, hunkNewCount int
 }
@@ -201,7 +201,7 @@ func Merge(base string, sets ...ChangedLines) ChangedLines {
 
 // Parse converts a unified-diff patch into a ChangedLines map keyed by file path.
 //
-// It returns ChangedLines with base as Base: new files are marked whole, and other files collect their added-side hunk lines.
+// It returns ChangedLines with base as Base. New and binary files are marked whole, and other files collect their added-side hunk lines.
 // A pure-deletion hunk records its anchor line instead. Deleted files are skipped, and an empty patch gives empty maps.
 func Parse(base string, patch []byte) ChangedLines {
 	result := ChangedLines{Base: base, LinesByFile: map[string]map[int]struct{}{}, WholeFiles: map[string]struct{}{}}
@@ -368,7 +368,7 @@ func validateStdinHeaderLine(state *stdinValidateState, line string, lineNum int
 		// A content change requires a text diff or binary marker before the section ends.
 		state.needsContentDiff, state.sectionPending, state.afterHunk = true, true, false
 	case state.hasGitHeader && isGitMetadataChange(line):
-		if strings.HasPrefix(line, "Binary files ") || line == "GIT binary patch" {
+		if isBinaryMarker(line) {
 			state.needsContentDiff = false
 		}
 		state.hasChange, state.sectionPending, state.afterHunk = true, state.needsContentDiff, false
@@ -489,6 +489,11 @@ func splitGitHeaderToken(header string) (string, string) {
 // sharedGitPath returns the common path of both sides of header, including spaces, or "" for different paths.
 // Without Git prefixes, the identical directory name on both sides belongs to the path.
 func sharedGitPath(header string) string {
+	// With --no-prefix Git repeats the same pathname on either side of the middle space, even when the name itself contains spaces.
+	mid := len(header) / 2
+	if mid > 0 && header[mid] == ' ' && header[:mid] == header[mid+1:] {
+		return unquoteGitPath(header[:mid])
+	}
 	oldPrefix, newPrefix, shared, ok := samePathGitHeaderPrefixes(header)
 	if !ok {
 		return ""
@@ -562,12 +567,16 @@ func parseBoundedCount(raw string, maxCount int) (int, bool) {
 	return parsed, err == nil && parsed >= 0 && parsed <= maxCount
 }
 
+// isBinaryMarker reports whether line signals a binary change in a regular Git diff or a patch made with --binary.
+func isBinaryMarker(line string) bool {
+	return strings.HasPrefix(line, "Binary files ") || line == "GIT binary patch"
+}
+
 // isGitMetadataChange reports whether line identifies a valid kind of Git change that can appear without text hunks.
-// It lets an ordinary empty-file, rename, permission, or binary change produce an empty changed-line scope.
 func isGitMetadataChange(line string) bool {
 	return strings.HasPrefix(line, "new file mode ") || strings.HasPrefix(line, "deleted file mode ") ||
 		strings.HasPrefix(line, "new mode ") || strings.HasPrefix(line, "rename to ") || strings.HasPrefix(line, "copy to ") ||
-		strings.HasPrefix(line, "Binary files ") || line == "GIT binary patch"
+		isBinaryMarker(line)
 }
 
 // parsePatchLine updates result and state from one unified-diff line.
@@ -585,12 +594,12 @@ func parsePatchLine(result *ChangedLines, state *patchParseState, line string) {
 		finishSection(result, state)
 		header := strings.TrimPrefix(line, "diff --git ")
 		state.currentFile, state.renameTarget = "", ""
-		state.newFile, state.modeChange, state.deleted = false, false, false
+		state.wholeFile, state.modeChange, state.deleted = false, false, false
 		state.sourcePrefix = gitSourcePrefix(gitHeaderSourcePath(header))
 		state.headerDest = gitHeaderDestPath(header, state.sourcePrefix)
-	// A file added by this diff is marked whole, so every finding in it survives the changed-lines filter.
-	case strings.HasPrefix(line, "new file mode "):
-		state.newFile = true
+	// Git gives no line numbers for binary edits. Keep the whole destination so the parser can still report invalid source.
+	case strings.HasPrefix(line, "new file mode "), isBinaryMarker(line):
+		state.wholeFile = true
 	case strings.HasPrefix(line, "new mode "):
 		state.modeChange = true
 	case strings.HasPrefix(line, "deleted file mode "):
@@ -601,12 +610,12 @@ func parsePatchLine(result *ChangedLines, state *patchParseState, line string) {
 		state.renameTarget = cleanHeaderPath(dest)
 	case strings.HasPrefix(line, "--- "):
 		finishHunk(result, state)
-		// Plain diff -u patches omit "diff --git " headers, so refresh newFile and source-prefix tracking from each source header.
+		// Plain diff -u patches omit Git headers, so each source header determines whether the file is new.
 		sourcePath, _, _ := strings.Cut(strings.TrimPrefix(line, "--- "), "\t")
 		trimmedSource := unquoteGitPath(strings.TrimSpace(sourcePath))
-		state.newFile = trimmedSource == "/dev/null"
+		state.wholeFile = trimmedSource == "/dev/null"
 		// A new file's source is /dev/null, so it keeps the prefix letter its diff --git header showed.
-		if !state.newFile {
+		if !state.wholeFile {
 			state.sourcePrefix = gitSourcePrefix(trimmedSource)
 		}
 	case strings.HasPrefix(line, "+++ "):
@@ -614,14 +623,14 @@ func parsePatchLine(result *ChangedLines, state *patchParseState, line string) {
 		state.currentFile = parseNewFile(line, state.sourcePrefix)
 		state.renameTarget = ""
 		state.sourcePrefix = 0
-		markParsedFile(result, state.currentFile, state.newFile)
+		markParsedFile(result, state.currentFile, state.wholeFile)
 	case state.currentFile != "" && strings.HasPrefix(line, "@@ "):
 		finishHunk(result, state)
 		beginHunk(state, line)
 	}
 }
 
-// finishSection closes any active hunk in state and marks hunkless rename, empty new-file, or mode-only destinations in result.
+// finishSection closes any active hunk in state and records surviving destinations without text hunks in result.
 // Returns no value.
 func finishSection(result *ChangedLines, state *patchParseState) {
 	finishHunk(result, state)
@@ -629,7 +638,7 @@ func finishSection(result *ChangedLines, state *patchParseState) {
 		switch {
 		case state.renameTarget != "":
 			markParsedFile(result, state.renameTarget, true)
-		case state.newFile && state.headerDest != "":
+		case state.wholeFile && state.headerDest != "":
 			markParsedFile(result, state.headerDest, true)
 		case state.modeChange && state.headerDest != "":
 			markParsedFile(result, state.headerDest, false)
@@ -753,14 +762,14 @@ func finishHunk(result *ChangedLines, state *patchParseState) {
 	}
 }
 
-// markParsedFile records whether a parsed destination file should be tracked by line hunks or treated as wholly changed.
-// When newFile is true, file joins the WholeFiles of result, else result gets an empty LinesByFile entry if absent; an empty file name is ignored.
+// markParsedFile records a non-empty destination file in result for whole-file or line-level review.
+// When wholeFile is true, file joins WholeFiles. Otherwise it gets an empty LinesByFile entry if absent. An empty file name is ignored.
 // Returns no value.
-func markParsedFile(result *ChangedLines, file string, newFile bool) {
+func markParsedFile(result *ChangedLines, file string, wholeFile bool) {
 	if file == "" {
 		return
 	}
-	if newFile {
+	if wholeFile {
 		result.WholeFiles[file] = struct{}{}
 		return
 	}

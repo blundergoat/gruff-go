@@ -47,6 +47,7 @@ func (PackageNameUnderscoreRule) Definition() Definition {
 func (PackageNameUnderscoreRule) AnalyzeProject(units []parser.Unit, ctx Context) []finding.Finding {
 	type packageState struct {
 		name        string
+		files       []string
 		file        string
 		line        int
 		primaryFile string
@@ -67,6 +68,7 @@ func (PackageNameUnderscoreRule) AnalyzeProject(units []parser.Unit, ctx Context
 		key := filepath.Dir(unit.File.Path) + ":" + unit.AST.Name.Name
 		state := underscorePackages[key]
 		state.name = unit.AST.Name.Name
+		state.files = append(state.files, unit.File.Path)
 		// Keeping the lexically first file pins each finding to the same location on every scan, whatever order the files arrive in.
 		if state.file == "" || unit.File.Path < state.file {
 			state.file = unit.File.Path
@@ -86,10 +88,11 @@ func (PackageNameUnderscoreRule) AnalyzeProject(units []parser.Unit, ctx Context
 			targetFile, targetLine = state.file, state.line
 		}
 		findings = append(findings, finding.Finding{
-			Message:  fmt.Sprintf("package name %q contains an underscore", state.name),
-			File:     targetFile,
-			Location: &finding.Location{Line: targetLine},
-			Metadata: map[string]any{"package": state.name},
+			Message:      fmt.Sprintf("package name %q contains an underscore", state.name),
+			PackageFiles: state.files,
+			File:         targetFile,
+			Location:     &finding.Location{Line: targetLine},
+			Metadata:     map[string]any{"package": state.name},
 		})
 	}
 	return findings

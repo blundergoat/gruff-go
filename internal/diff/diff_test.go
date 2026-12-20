@@ -97,6 +97,31 @@ func TestParseIgnoresDeletedOnlyFiles(t *testing.T) {
 	}
 }
 
+// TestBinaryPatchSelectsOnlySurvivingFiles checks a Git binary patch for source files marked -diff.
+// With no text hunks a surviving file needs whole-file review. A deletion has no destination. Returns no value.
+func TestBinaryPatchSelectsOnlySurvivingFiles(t *testing.T) {
+	root := t.TempDir()
+	runGit(t, root, "init", "-q")
+	writeFile(t, root, ".gitattributes", "*.go -diff\n")
+	writeFile(t, root, "old.go", "package sample\n")
+	writeFile(t, root, "file name.go", "package sample\n")
+	runGit(t, root, "add", ".")
+	writeFile(t, root, "file name.go", "package sample\nconst Added = 1\n")
+	if err := os.Remove(filepath.Join(root, "old.go")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, option := range []string{"--binary", "--no-prefix"} {
+		changed, err := ParseStdin(runGitOutput(t, root, "diff", option))
+		if err != nil || !slices.Equal(changed.ChangedFiles, []string{"file name.go"}) {
+			t.Fatalf("git diff %s: files = %v, err = %v", option, changed.ChangedFiles, err)
+		}
+		if _, ok := changed.WholeFiles["file name.go"]; !ok {
+			t.Fatalf("git diff %s lost whole-file review", option)
+		}
+	}
+}
+
 // TestParseMarksNewFilesWholeFileChanged checks that a new-file diff retains a finding on line 99, beyond its added hunk.
 // Returns no value.
 func TestParseMarksNewFilesWholeFileChanged(t *testing.T) {
