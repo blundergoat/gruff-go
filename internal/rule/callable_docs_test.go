@@ -437,7 +437,8 @@ func Parse(text string) (string, error) { return text, nil }
 }
 
 // TestMissingReturnDocGroupedResults checks that names and prose can explain a group together. Describing one result twice leaves a gap.
-// A phrase like "both readings" covers a pair, while "two" cannot cover three values. An incomplete group gets one finding. Returns no value.
+// "A pair of Cartesian coordinates" covers x and y. Adding z to the signature leaves one result undocumented.
+// An incomplete group gets one finding. Returns no value.
 func TestMissingReturnDocGroupedResults(t *testing.T) {
 	findings := analyseMissingReturnDoc(t, "orders.go", `package orders
 
@@ -510,6 +511,15 @@ func Limits() (low, high int) { return 1, 3 }
 // Coords returns the coordinates of the cursor.
 func Coords() (x, y int) { return 1, 2 }
 
+// Coordinates returns a pair of Cartesian coordinates.
+func Coordinates() (x, y float64) { return 1, 2 }
+
+// Position returns a pair of Cartesian coordinates.
+func Position() (x, y, z float64) { return 1, 2, 3 }
+
+// Failures returns a pair of errors.
+func Failures() (low, high int, err error) { return 1, 2, nil }
+
 // Halves returns the two halves of the name.
 func Halves() (before, after string) { return "a", "b" }
 
@@ -537,6 +547,8 @@ func Health() (code, detail int) { return 1, 2 }
 		`doc comment on function "Top" does not describe the returned values`,
 		`doc comment on function "Read" does not describe the returned values`,
 		`doc comment on function "Limits" does not describe the returned values`,
+		`doc comment on function "Position" does not describe the returned values`,
+		`doc comment on function "Failures" does not describe the returned values`,
 		`doc comment on function "Lowest" does not describe the returned values`,
 		`doc comment on function "Health" does not describe the returned values`,
 	})

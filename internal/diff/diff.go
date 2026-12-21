@@ -266,12 +266,29 @@ func isSafeRelativePatchPath(path string) bool {
 		filepath.IsLocal(filepath.FromSlash(path))
 }
 
-// stdinValidateState carries header and hunk validation state across lines of validateStdinPatch.
+// pendingContent records why a Git file section still needs a hunk or binary marker.
+// An addition or deletion can also end with an index line that proves the file was empty.
+type pendingContent uint8
+
+const (
+	// noContentNeeded leaves any outstanding path or metadata checks in force.
+	noContentNeeded pendingContent = iota
+	// pendingAddition accepts an empty new blob with an absent old side.
+	pendingAddition
+	// pendingDeletion accepts an empty old blob with an absent new side.
+	pendingDeletion
+	// pendingEdit requires a hunk or binary marker, even after another index line.
+	pendingEdit
+)
+
+// stdinValidateState tracks one patch as validateStdinPatch reads it line by line.
+// sectionPending also covers incomplete headers, even when the file needs no content.
 type stdinValidateState struct {
-	expectedMetadata                                                                                             string
-	hasChange, hasGitHeader, hasDest, awaitingNewPath, awaitingHunk, sectionPending, needsContentDiff, afterHunk bool
-	sourcePrefix                                                                                                 byte
-	oldRem, newRem, hunkLine                                                                                     int
+	expectedMetadata                                                                           string
+	hasChange, hasGitHeader, hasDest, awaitingNewPath, awaitingHunk, sectionPending, afterHunk bool
+	requiredContent                                                                            pendingContent
+	sourcePrefix                                                                               byte
+	oldRem, newRem, hunkLine                                                                   int
 }
 
 // validateStdinPatch checks that non-empty stdin unified-diff bytes in patch carry valid file headers and complete hunk bodies.
@@ -445,7 +462,8 @@ func validateStdinHeaderLine(state *stdinValidateState, line string, lineNum int
 			return fmt.Errorf("stdin patch uses unsupported Git mnemonic path prefixes at line %d", lineNum)
 		}
 		state.sourcePrefix = gitSourcePrefix(gitHeaderSourcePath(strings.TrimPrefix(line, "diff --git ")))
-		state.hasGitHeader, state.hasDest, state.sectionPending, state.needsContentDiff, state.afterHunk = true, false, true, false, false
+		state.hasGitHeader, state.hasDest, state.sectionPending, state.afterHunk = true, false, true, false
+		state.requiredContent = noContentNeeded
 	case strings.HasPrefix(line, "@@"):
 		oldCount, newCount, ok := parseStdinHunkCounts(line, lineCount)
 		// A hunk without a preceding ---/+++ pair or with out-of-range counts cannot locate findings reliably.
@@ -453,7 +471,8 @@ func validateStdinHeaderLine(state *stdinValidateState, line string, lineNum int
 			return fmt.Errorf("stdin patch has an invalid hunk at line %d", lineNum)
 		}
 		state.oldRem, state.newRem, state.hunkLine = oldCount, newCount, lineNum
-		state.hasChange, state.awaitingHunk, state.sectionPending, state.needsContentDiff = true, false, false, false
+		state.hasChange, state.awaitingHunk, state.sectionPending = true, false, false
+		state.requiredContent = noContentNeeded
 		state.afterHunk = oldCount == 0 && newCount == 0
 	case state.afterHunk && strings.HasPrefix(line, "\\ "):
 		// The no-newline marker consumes no lines. The hunk's declared counts are still exhausted.
@@ -475,16 +494,13 @@ func validateStdinHeaderLine(state *stdinValidateState, line string, lineNum int
 func validateStdinGitMetadata(state *stdinValidateState, line string, lineNum int) (bool, error) {
 	switch {
 	case state.hasGitHeader && !state.hasDest && strings.HasPrefix(line, "index "):
-		if indexNamesChangedContent(line) {
-			// A content change requires a text diff or binary marker before the section ends.
-			state.needsContentDiff, state.sectionPending, state.afterHunk = true, true, false
-		} else if state.needsContentDiff && gitIndexChangedPattern.MatchString(line) {
-			// An all-zero to empty-blob index proves an empty addition or deletion needs no text hunk.
-			state.needsContentDiff, state.sectionPending, state.afterHunk = false, false, false
+		if next := contentAfterIndex(line, state.requiredContent); next != state.requiredContent {
+			state.requiredContent = next
+			state.sectionPending = next != noContentNeeded
 		}
 		return true, nil
 	case state.hasGitHeader && !state.hasDest && similarityNeedsContentDiff(line):
-		state.needsContentDiff, state.sectionPending, state.afterHunk = true, true, false
+		state.requiredContent, state.sectionPending, state.afterHunk = pendingEdit, true, false
 		return true, nil
 	case !state.hasGitHeader && line == "GIT binary patch":
 		return true, fmt.Errorf("stdin patch has a binary marker outside a Git section at line %d", lineNum)
@@ -494,13 +510,18 @@ func validateStdinGitMetadata(state *stdinValidateState, line string, lineNum in
 		if err := validateGitFileMode(line, lineNum); err != nil {
 			return true, err
 		}
-		if strings.HasPrefix(line, "new file mode ") || strings.HasPrefix(line, "deleted file mode ") {
-			state.needsContentDiff = true
+		switch {
+		case isBinaryMarker(line):
+			state.requiredContent = noContentNeeded
+		case state.requiredContent != noContentNeeded:
+			// More change metadata cannot prove the earlier change was empty.
+			state.requiredContent = pendingEdit
+		case strings.HasPrefix(line, "new file mode "):
+			state.requiredContent = pendingAddition
+		case strings.HasPrefix(line, "deleted file mode "):
+			state.requiredContent = pendingDeletion
 		}
-		if isBinaryMarker(line) {
-			state.needsContentDiff = false
-		}
-		state.hasChange, state.sectionPending, state.afterHunk = true, state.needsContentDiff, false
+		state.hasChange, state.sectionPending, state.afterHunk = true, state.requiredContent != noContentNeeded, false
 		return true, nil
 	default:
 		return false, nil
@@ -524,20 +545,28 @@ func similarityNeedsContentDiff(line string) bool {
 	return err != nil || pct < 100
 }
 
-// indexNamesChangedContent reports whether a Git index header line promises a content diff or binary marker after metadata lines.
-func indexNamesChangedContent(line string) bool {
-	if match := gitIndexChangedPattern.FindStringSubmatch(line); match != nil {
-		oldID, newID := match[1], match[2]
-		// Git omits hunks when adding or deleting an empty file. Index IDs can be abbreviated.
-		if strings.Trim(oldID, "0") == "" {
-			return !emptyGitBlob(newID)
+// contentAfterIndex returns the content still required by pending after reading the Git index line.
+// For an empty addition, Git puts zeros on the old side and the empty blob ID on the new side. A deletion reverses them.
+func contentAfterIndex(line string, pending pendingContent) pendingContent {
+	match := gitIndexChangedPattern.FindStringSubmatch(line)
+	if match == nil {
+		if pending != noContentNeeded || gitPartialIndexPattern.MatchString(line) {
+			return pendingEdit
 		}
-		if strings.Trim(newID, "0") == "" {
-			return !emptyGitBlob(oldID)
-		}
-		return oldID != newID
+		return pending
 	}
-	return gitPartialIndexPattern.MatchString(line)
+	oldID, newID := match[1], match[2]
+	switch {
+	case pending == pendingAddition && strings.Trim(oldID, "0") == "" && emptyGitBlob(newID):
+		return noContentNeeded
+	case pending == pendingDeletion && strings.Trim(newID, "0") == "" && emptyGitBlob(oldID):
+		return noContentNeeded
+	case pending == noContentNeeded && oldID == newID:
+		// Equal IDs can confirm a metadata-only change, but cannot undo an earlier request for content.
+		return noContentNeeded
+	default:
+		return pendingEdit
+	}
 }
 
 // emptyGitBlob reports whether id names the empty blob in a SHA-1 or SHA-256 Git repository.
@@ -1205,6 +1234,6 @@ func (changed *ChangedLines) refreshChangedFiles() {
 // gitIndexBlobPattern extracts the post-change blob hash prefix from a Git diff index header line.
 var (
 	gitIndexBlobPattern    = regexp.MustCompile(`^index [0-9a-f]+\.\.([0-9a-f]+)`)
-	gitIndexChangedPattern = regexp.MustCompile(`^index ([0-9a-f]+)\.\.([0-9a-f]+)(?: [0-7]+)?$`)
+	gitIndexChangedPattern = regexp.MustCompile(`^index ([0-9a-f]{4,})\.\.([0-9a-f]{4,})(?: [0-7]{6})?$`)
 	gitPartialIndexPattern = regexp.MustCompile(`^index [0-9a-f]*\.{0,2}[0-9a-f]* ?$`)
 )

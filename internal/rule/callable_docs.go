@@ -619,11 +619,15 @@ func appendResultPhrase(results [][]string, phrase []string) [][]string {
 // resultQuantities are counts that describe several results at once, as in "returns both readings".
 var resultQuantities = map[string]int{"both": 2, "two": 2, "three": 3, "four": 4}
 
-// collectiveSize returns how many of the groupSize results a non-empty phrase describes, or 0 for a single value.
+// collectiveSize returns how many results a non-empty phrase describes together, or 0 if it describes no group.
+// An explicit pair covers two results. An uncounted plural such as "coordinates" covers the full groupSize.
 // A conversion can qualify its output noun, as in "Cartesian coordinates in metres".
 func collectiveSize(phrase []string, groupSize int, conversion bool) int {
 	if size, ok := resultQuantities[phrase[0]]; ok {
 		return size
+	}
+	if len(phrase) > 2 && phrase[0] == "pair" && phrase[1] == "of" && !leadsToError(phrase[2:]) {
+		return 2
 	}
 	if phrase[0] == "all" || pluralResult(phrase[0]) {
 		return groupSize

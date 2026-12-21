@@ -677,11 +677,12 @@ func TestParseStdinHardeningRegressions(t *testing.T) {
 		t.Fatalf("ParseStdin(hunkPlusLine) = (%#v, %v), want main.go", got.ChangedFiles, err)
 	}
 
-	// Mode-only and empty new-file Git sections must register their surviving destinations.
+	// Git omits hunks for permission changes and empty files. The surviving paths must still be selected.
 	modeAndEmpty := []byte(
 		"diff --git a/script.go b/script.go\nold mode 100644\nnew mode 100755\n" +
 			"diff --git b/my tool.go b/my tool.go\nold mode 100644\nnew mode 100755\n" +
-			"diff --git a/empty.go b/empty.go\nnew file mode 100644\nindex 0000000..e69de29\n",
+			"diff --git a/empty.go b/empty.go\nnew file mode 100644\nindex 0000000..e69de29\n" +
+			"diff --git a/gone.go b/gone.go\ndeleted file mode 100644\nindex 473a0f4..0000000\n",
 	)
 	parsedMode, err := ParseStdin(modeAndEmpty)
 	if err != nil {
@@ -716,7 +717,7 @@ func TestParseStdinHardeningRegressions(t *testing.T) {
 		t.Fatalf("ParseStdin(formatPatch) = (%#v, %v), want main.go", got.ChangedFiles, err)
 	}
 
-	// Truncated edited renames, surplus hunk lines, standalone ---, unpaired +++, empty +++ b/, invalid modes/binary blocks, and traversal must fail closed.
+	// Reject the whole patch if a section is incomplete or a path would escape the scan root.
 	invalidPatches := map[string]string{
 		"unpaired-mode":                     "diff --git a/f b/f\nnew mode 100755\n",
 		"unpaired-rename":                   "diff --git a/f b/g\nrename to g\n",
@@ -733,6 +734,12 @@ func TestParseStdinHardeningRegressions(t *testing.T) {
 		"invalid-octal-new-file-mode":       "diff --git a/f b/f\nnew file mode 100649\nindex 0000000..e69de29\n",
 		"lone-new-file-mode":                "diff --git a/f b/f\nnew file mode 100644\n",
 		"truncated-addition":                "diff --git a/main.go b/main.go\nnew file mode 100644\nindex 0000000..abc1234\n",
+		"reversed-empty-addition":           "diff --git a/f b/f\nnew file mode 100644\nindex e69de29..0000000\n",
+		"reversed-empty-deletion":           "diff --git a/f b/f\ndeleted file mode 100644\nindex 0000000..e69de29\n",
+		"equal-ids-deletion":                "diff --git a/f b/f\ndeleted file mode 100644\nindex 1234567..1234567\n",
+		"second-index-hides-addition":       "diff --git a/f b/f\nnew file mode 100644\nindex 0000000..1234567\nindex 0000000..e69de29\n",
+		"second-index-after-equal-ids":      "diff --git a/f b/f\nnew file mode 100644\nindex 1234567..1234567\nindex 0000000..e69de29\n",
+		"conflicting-file-modes":            "diff --git a/f b/f\nnew file mode 100644\ndeleted file mode 100644\nindex 0000000..e69de29\n",
 		"surplus-after-marker":              "--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n\\ No newline at end of file\n+extra\n",
 		"similarity-truncated-before-index": "diff --git a/old.go b/new.go\nsimilarity index 74%\nrename from old.go\nrename to new.go\n",
 		"surplus-hunk-line":                 "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n+extra\n",
