@@ -493,6 +493,7 @@ func isErrorType(expr ast.Expr) bool {
 // mentionedResults tracks names already credited, so "returns low" cannot cover both low and high.
 func describesReturnedValue(doc *ast.CommentGroup, groupSize int, mentionedResults map[string]bool) bool {
 	descriptions := map[string]bool{}
+	described := len(mentionedResults)
 	terminator := func(r rune) bool { return r == '.' || r == '!' || r == '?' || r == ';' }
 	for _, sentence := range strings.FieldsFunc(declarationProse(doc), terminator) {
 		if groupSize > 0 {
@@ -510,13 +511,19 @@ func describesReturnedValue(doc *ast.CommentGroup, groupSize int, mentionedResul
 				if slices.ContainsFunc(result, func(word string) bool { return mentionedResults[word] }) {
 					continue
 				}
-				if len(results) == 1 && collectiveSize(result, groupSize, conversion) >= groupSize {
-					return true
+				key := strings.Join(result, " ")
+				if descriptions[key] {
+					continue
 				}
-				// Repeating the same phrase in another sentence cannot explain a second result.
-				descriptions[strings.Join(result, " ")] = true
+				descriptions[key] = true
+				// An explicit count contributes even in a list. An uncounted plural covers the group only on its own.
+				size := groupSize
+				if len(results) > 1 {
+					size = 1
+				}
+				described += max(1, collectiveSize(result, size, conversion))
 			}
-			if len(mentionedResults)+len(descriptions) >= groupSize {
+			if described >= groupSize {
 				return true
 			}
 			continue

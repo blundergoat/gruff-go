@@ -517,6 +517,15 @@ func Coordinates() (x, y float64) { return 1, 2 }
 // Position returns a pair of Cartesian coordinates.
 func Position() (x, y, z float64) { return 1, 2, 3 }
 
+// Point returns a pair of planar coordinates and the elevation.
+func Point() (x, y, z float64) { return 1, 2, 3 }
+
+// RepeatedPair returns a pair of coordinates and a pair of coordinates.
+func RepeatedPair() (x, y, z float64) { return 1, 2, 3 }
+
+// Corners returns two corners and the width.
+func Corners() (x, y, w, h int) { return 1, 2, 3, 4 }
+
 // Failures returns a pair of errors.
 func Failures() (low, high int, err error) { return 1, 2, nil }
 
@@ -548,6 +557,8 @@ func Health() (code, detail int) { return 1, 2 }
 		`doc comment on function "Read" does not describe the returned values`,
 		`doc comment on function "Limits" does not describe the returned values`,
 		`doc comment on function "Position" does not describe the returned values`,
+		`doc comment on function "RepeatedPair" does not describe the returned values`,
+		`doc comment on function "Corners" does not describe the returned values`,
 		`doc comment on function "Failures" does not describe the returned values`,
 		`doc comment on function "Lowest" does not describe the returned values`,
 		`doc comment on function "Health" does not describe the returned values`,

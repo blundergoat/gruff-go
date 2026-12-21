@@ -123,7 +123,7 @@ func hasInvalidSizeCrossingFlags(hookFlags hookFlagValues) bool {
 		return false
 	}
 	isRangeRef := strings.Contains(hookFlags.diffMode, "..") || strings.HasSuffix(hookFlags.diffMode, "^!") ||
-		strings.HasSuffix(hookFlags.diffMode, "^@") || strings.HasSuffix(hookFlags.diffMode, "^-")
+		strings.HasSuffix(hookFlags.diffMode, "^@") || strings.HasSuffix(strings.TrimRight(hookFlags.diffMode, "0123456789"), "^-")
 	return hookFlags.diffCount != 1 || hookFlags.changedRangesSet || hookFlags.baselineSet || hookFlags.gates.failOnNew ||
 		hookFlags.diffMode == "" || hookFlags.diffMode == "-" || hookFlags.diffMode == "staged" || hookFlags.diffMode == "unstaged" || isRangeRef
 }

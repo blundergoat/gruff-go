@@ -512,6 +512,21 @@ func TestIntermediateLaunch(t *testing.T) {
 	}
 }
 
+// TestMnemonicSiblingPatch distinguishes a real sibling edit from an unresolved mnemonic prefix.
+// Returns no value.
+func TestMnemonicSiblingPatch(t *testing.T) {
+	repo := t.TempDir()
+	writeFile(t, repo, "pkg/go.mod", "module example.com/pkg\n")
+	writeFile(t, repo, "other/a.go", "package other\n")
+	runGit(t, repo, "init", "-q")
+	t.Chdir(repo)
+	patch := "diff --git i/other/a.go w/other/a.go\n--- i/other/a.go\n+++ w/other/a.go\n@@ -1 +1 @@\n-old\n+package other\n"
+	changed, err := ParseStdinInRoot(context.Background(), filepath.Join(repo, "pkg"), []byte(patch))
+	if err != nil || len(changed.ChangedFiles) != 0 {
+		t.Fatalf("sibling patch: files=%v err=%v, want an empty selection", changed.ChangedFiles, err)
+	}
+}
+
 // TestParseStdinInRootResolvesNestedPatchesAndTies checks which files a nested scan sees when Git paths have two possible roots.
 // Returns no value.
 func TestParseStdinInRootResolvesNestedPatchesAndTies(t *testing.T) {

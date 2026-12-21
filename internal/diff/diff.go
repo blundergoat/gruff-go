@@ -223,12 +223,13 @@ func ParseStdinInRoot(ctx context.Context, root string, patch []byte) (ChangedLi
 		return changed, err
 	}
 	resolved := changed
+	siblingOnly := false
 	if len(changed.ChangedFiles) > 0 && len(splitGitDiffSections(patch)) > 0 {
-		resolved = resolveGitStdinRoot(ctx, root, patch, changed)
+		resolved, siblingOnly = resolveGitStdinRoot(ctx, root, patch, changed)
 	}
 	// With Git prefixes such as i/ and w/, check that at least one destination exists before accepting an empty scan.
 	// A deletion-only patch has no destination to verify.
-	if len(changed.ChangedFiles) > 0 && hasMnemonicGitHeader(patch) && countExistingFiles(root, "", resolved.ChangedFiles) == 0 {
+	if !siblingOnly && len(changed.ChangedFiles) > 0 && hasMnemonicGitHeader(patch) && countExistingFiles(root, "", resolved.ChangedFiles) == 0 {
 		return ChangedLines{}, fmt.Errorf("stdin patch uses Git's mnemonic path prefixes (diff.mnemonicPrefix) that match no project path; pipe git diff --src-prefix=a/ --dst-prefix=b/ instead")
 	}
 	return resolved, nil

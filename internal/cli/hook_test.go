@@ -268,6 +268,7 @@ func TestHookSizeCrossings(t *testing.T) {
 		{"--diff", "staged", "--diff", "HEAD"}, {"--diff=HEAD", "--diff=staged"},
 		{"--diff", "HEAD~1..HEAD"}, {"--diff", "HEAD...other"},
 		{"--diff", "HEAD^!"}, {"--diff", "HEAD^@"}, {"--diff", "HEAD^-"},
+		{"--diff", "HEAD^-1"}, {"--diff", "HEAD^-12"},
 		{"--diff", "HEAD", "--baseline="},
 	} {
 		report, code := runHookReport(t, append([]string{"hook", request}, options...)...)

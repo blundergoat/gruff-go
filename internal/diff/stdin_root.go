@@ -20,11 +20,12 @@ import (
 )
 
 // resolveGitStdinRoot uses the Git headers in patch to return the changes in parsed relative to the selected project root.
-// ctx can cancel Git lookups. If Git cannot locate the work tree, the function returns parsed unchanged.
-func resolveGitStdinRoot(ctx context.Context, root string, patch []byte, parsed ChangedLines) ChangedLines {
+// The second result identifies a patch whose destinations all exist outside the selected module.
+// ctx can cancel Git lookups. Without a work tree, the function returns parsed unchanged and false.
+func resolveGitStdinRoot(ctx context.Context, root string, patch []byte, parsed ChangedLines) (ChangedLines, bool) {
 	repoRoot, repoPrefix, ok := gitRepoPrefixFor(ctx, root)
 	if !ok {
-		return parsed
+		return parsed, false
 	}
 	launchPrefix := launchDirectoryPrefix(repoRoot)
 	// Keep accepting a package-relative patch when the caller selects a package from the repository root.
@@ -36,9 +37,13 @@ func resolveGitStdinRoot(ctx context.Context, root string, patch []byte, parsed 
 	}
 	// Project the winning interpretation into the selected module, even when it sits below the launch directory.
 	if launchPrefix == repoPrefix {
-		return parsed
+		return parsed, false
 	}
-	return remapChangedLines(parsed, func(path string) (string, bool) { return strings.CutPrefix(launchPrefix+path, repoPrefix) })
+	resolved := remapChangedLines(parsed, func(path string) (string, bool) { return strings.CutPrefix(launchPrefix+path, repoPrefix) })
+	// A real sibling edit has a known destination even though it falls outside the requested module.
+	siblingOnly := len(resolved.ChangedFiles) == 0 && hasMnemonicGitHeader(patch) &&
+		countExistingFiles(repoRoot, launchPrefix, parsed.ChangedFiles) == len(parsed.ChangedFiles)
+	return resolved, siblingOnly
 }
 
 // gitRepoPrefixFor returns the Git work tree, the prefix of root within it and whether both lookups succeeded.
