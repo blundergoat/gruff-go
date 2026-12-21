@@ -26,20 +26,19 @@ func resolveGitStdinRoot(ctx context.Context, root string, patch []byte, parsed 
 	if !ok {
 		return parsed
 	}
-	launchPrefix := launchDirectoryPrefix(root)
-	nestedPrefix := repoPrefix + launchPrefix
-	// A relative patch can start in the launch directory. If the caller is outside the project, try the project root instead.
-	if nestedPrefix != "" && patchNamesFilesBelow(ctx, repoRoot, nestedPrefix, patch, parsed) {
-		if launchPrefix == "" {
-			return parsed
-		}
-		return remapChangedLines(parsed, func(path string) (string, bool) { return launchPrefix + path, true })
+	launchPrefix := launchDirectoryPrefix(repoRoot)
+	// Keep accepting a package-relative patch when the caller selects a package from the repository root.
+	if launchPrefix == "" {
+		launchPrefix = repoPrefix
 	}
-	// For repository-relative paths, discard changes outside the project and strip the project prefix from the rest.
-	if repoPrefix == "" {
+	if launchPrefix != "" && !patchNamesFilesBelow(ctx, repoRoot, launchPrefix, patch, parsed) {
+		launchPrefix = ""
+	}
+	// Project the winning interpretation into the selected module, even when it sits below the launch directory.
+	if launchPrefix == repoPrefix {
 		return parsed
 	}
-	return remapChangedLines(parsed, func(path string) (string, bool) { return strings.CutPrefix(path, repoPrefix) })
+	return remapChangedLines(parsed, func(path string) (string, bool) { return strings.CutPrefix(launchPrefix+path, repoPrefix) })
 }
 
 // gitRepoPrefixFor returns the Git work tree, the prefix of root within it and whether both lookups succeeded.
@@ -307,13 +306,13 @@ func matchesTextBlob(ctx context.Context, root *os.Root, path, prefix string, di
 	if ctx.Err() != nil || !isRegularFile(root, filepath.FromSlash(path)) {
 		return false
 	}
-	eol, err := runGitCommand(ctx, root.Name(), "git ls-files", []string{"--literal-pathspecs", "ls-files", "--eol", "-z", "--", path})
+	eol, err := runGitCommand(ctx, root.Name(), "git ls-files", []string{"--literal-pathspecs", "ls-files", "--cached", "--others", "--eol", "-z", "--", path})
 	info, _, _ := strings.Cut(string(eol), "\t")
 	if err != nil || (!strings.Contains(info, "w/crlf") && !strings.Contains(info, "w/mixed")) || strings.Contains(info, "attr/-text") {
 		return false
 	}
-	// Unlike forced text, text=auto and core.autocrlf leave existing CRLF in the index alone.
-	hasText := strings.Contains(info, "attr/text")
+	// Unlike forced text/eol, text=auto and core.autocrlf leave existing CRLF in the index alone.
+	hasText := strings.Contains(info, "attr/text") || strings.Contains(info, "attr/eol=lf") || strings.Contains(info, "attr/eol=crlf")
 	automatic := !hasText || strings.Contains(info, "attr/text=auto")
 	if automatic && (strings.HasPrefix(info, "i/crlf") || strings.HasPrefix(info, "i/mixed")) {
 		return false

@@ -2,12 +2,6 @@
 
 ## [Unreleased]
 
-### Fixed
-
-- `docs.missing-return-doc` now recognises grouped results described by a conversion such as “converts polar input into Cartesian coordinates.”
-- Diff scans now check the whole file when Git reports a binary edit. If a Go source file contains a NUL byte, `analyse` and `hook` report the file and exit with code `2`.
-- Diff scans now keep reviewed `naming.package-underscore` and `docs.comment-rubric` package findings suppressed when the same issue appears on another file in the package.
-
 ## v0.8.0
 
 ### Added
@@ -26,11 +20,12 @@
 ### Fixed
 
 - The `--min-severity` error now points to `--fail-on` for exit codes and the `minimumSeverity` config key for display. Older flag aliases that still work no longer warn of removal in a past release.
-- `docs.missing-return-doc` now accepts grouped results explained by a mix of names and prose. Describing one result twice still leaves the other unexplained. The rule also flags conversion summaries that omit the output.
-- `analyse --diff -` and `hook --diff -` now handle paths relative to a nested project or the repository root, including when you select the project from its parent directory.
-- `analyse --diff -` and `hook --diff -` now include the whole destination file for a pure rename. Directory scans count only selected files in `analysedFiles` and skip parsing when no files match.
-- Piped diffs now accept deletion-only patches with Git's mnemonic prefixes. They reject truncated file additions and extra hunk lines after a `No newline at end of file` marker.
-- Diff scans now keep a missing package comment marked as reviewed when the same finding moves to another file in the package.
+- `docs.missing-return-doc` now accepts grouped results explained by a mix of names, prose, or conversions such as “converts polar input into Cartesian coordinates.” Describing one result twice still leaves the other unexplained, and conversion summaries that omit the output are flagged.
+- `analyse --diff -` and `hook --diff -` now handle paths relative to a nested project or the repository root, including when you select the project from its parent directory, and recognise `eol=lf`/`eol=crlf` checkouts.
+- `analyse --diff -` and `hook --diff -` now include the whole destination file for a pure rename and check whole files on binary edits, exiting `2` when a Go source file contains a NUL byte. Directory scans count only selected files in `analysedFiles` and skip parsing when no files match.
+- Piped diffs now accept `git format-patch` preambles and deletion-only patches with Git's mnemonic prefixes, while rejecting truncated additions, invalid octal modes, truncated binary markers, malformed binary blocks, and extra hunk lines after a `No newline at end of file` marker.
+- `hook --report-size-crossings` now rejects `^!`, `^@`, and `^-` revision shorthands as `usage-error` and fails closed when `bounded-deep-scan` skips structural analysis.
+- Diff scans now keep reviewed package findings (`naming.package-underscore`, `docs.comment-rubric`, and missing package comments) suppressed when the same finding moves to another file in the package.
 - `--diff staged` now rechecks for unstaged edits after parsing so a save during the scan can invalidate the result.
 - Scans limited by `--profile security` or rule and pillar selectors no longer mark unchecked baseline findings as resolved or stale.
 - Scans through a directory symlink now honour `paths.ignore` entries for files under the link, including during `hook --diff` comparisons. If the link points to the project root, these exclusions no longer count unread baseline findings as resolved.

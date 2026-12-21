@@ -47,8 +47,8 @@ type FilterResult struct {
 }
 
 // hunkPattern matches the unified-diff hunk header used to recover old and new line ranges.
-// It captures optional old count, new-side start, and optional new count, so @@ -4,2 +3,0 @@ yields oldCount=2, start=3, newCount=0.
-var hunkPattern = regexp.MustCompile(`@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
+// Each side has a start and an optional count that defaults to one.
+var hunkPattern = regexp.MustCompile(`@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
 // patchParseState carries state while streaming a unified diff, including active hunk line counters.
 // Tracking hunk line counts keeps unchanged context lines out of ChangedLines and prevents added "++ " content from hijacking file headers.
@@ -268,6 +268,7 @@ func isSafeRelativePatchPath(path string) bool {
 
 // stdinValidateState carries header and hunk validation state across lines of validateStdinPatch.
 type stdinValidateState struct {
+	expectedMetadata                                                                                             string
 	hasChange, hasGitHeader, hasDest, awaitingNewPath, awaitingHunk, sectionPending, needsContentDiff, afterHunk bool
 	sourcePrefix                                                                                                 byte
 	oldRem, newRem, hunkLine                                                                                     int
@@ -278,29 +279,85 @@ type stdinValidateState struct {
 func validateStdinPatch(patch []byte) error {
 	lines := bytes.Split(bytes.TrimSuffix(patch, []byte("\n")), []byte("\n"))
 	var state stdinValidateState
-	for lineIndex, raw := range lines {
-		line := strings.TrimSuffix(string(raw), "\r")
+	for lineIndex := 0; lineIndex < len(lines); lineIndex++ {
+		line := strings.TrimSuffix(string(lines[lineIndex]), "\r")
 		// Inside a hunk, every line must consume the declared old/new counts before another header can appear.
 		if state.oldRem > 0 || state.newRem > 0 {
 			if !consumeStdinHunkLine(line, &state.oldRem, &state.newRem) {
 				return fmt.Errorf("stdin patch has a truncated hunk starting at line %d", state.hunkLine)
 			}
 			state.afterHunk = state.oldRem == 0 && state.newRem == 0
-		} else if err := validateStdinHeaderLine(&state, line, lineIndex+1, len(lines)); err != nil {
+			continue
+		}
+		if err := validateStdinHeaderLine(&state, line, lineIndex+1, len(lines)); err != nil {
 			return err
+		}
+		if line == "GIT binary patch" {
+			end, err := binaryPatchEnd(lines, lineIndex+1)
+			if err != nil {
+				return err
+			}
+			lineIndex = end
 		}
 	}
 	// Ending mid-hunk or with an unfinished section would silently hide changes the user expected to scan.
 	if state.oldRem > 0 || state.newRem > 0 {
 		return fmt.Errorf("stdin patch has a truncated hunk starting at line %d", state.hunkLine)
 	}
-	if state.awaitingNewPath || state.awaitingHunk || state.sectionPending {
+	if state.awaitingNewPath || state.awaitingHunk || state.sectionPending || state.expectedMetadata != "" {
 		return fmt.Errorf("stdin patch ended after an incomplete file section")
 	}
 	if !state.hasChange {
 		return fmt.Errorf("stdin did not contain a unified diff")
 	}
 	return nil
+}
+
+// binaryHeader matches the type and byte count at the start of a Git binary block.
+var binaryHeader = regexp.MustCompile("^(literal|delta) [0-9]+$")
+
+// binaryData matches one length marker followed by groups of five encoded characters.
+var binaryData = regexp.MustCompile("^[A-Za-z]([!-~]{5})+$")
+
+// gitModePattern matches a valid six-digit octal Git file mode such as 100644 or 100755.
+var gitModePattern = regexp.MustCompile("^[0-7]{6}$")
+
+// isValidBinaryRow reports whether row matches Git's base85 grammar and the exact encoded length for its leading length letter.
+func isValidBinaryRow(row string) bool {
+	if !binaryData.MatchString(row) {
+		return false
+	}
+	marker := row[0]
+	var decodedBytes int
+	if marker <= 'Z' {
+		decodedBytes = int(marker-'A') + 1
+	} else {
+		decodedBytes = int(marker-'a') + 27
+	}
+	return len(row) == 1+((decodedBytes+3)/4)*5
+}
+
+// binaryPatchEnd returns the index of the blank line ending the forward and optional reverse blocks in lines.
+// start points just after the marker. An error means that a block was incomplete or malformed.
+func binaryPatchEnd(lines [][]byte, start int) (int, error) {
+	line := func(i int) string { return strings.TrimSuffix(string(lines[i]), "\r") }
+	for block := 0; block < 2; block++ {
+		if start >= len(lines) || !binaryHeader.MatchString(line(start)) {
+			return 0, fmt.Errorf("stdin patch has an invalid binary block header")
+		}
+		end := start + 1
+		for end < len(lines) && isValidBinaryRow(line(end)) {
+			end++
+		}
+		if end == start+1 || end >= len(lines) || line(end) != "" {
+			return 0, fmt.Errorf("stdin patch has an incomplete binary block")
+		}
+		start = end + 1
+		if start >= len(lines) || !(strings.HasPrefix(line(start), "literal ") || strings.HasPrefix(line(start), "delta ")) {
+			return end, nil
+		}
+	}
+	return 0, fmt.Errorf("stdin patch has extra binary blocks")
 }
 
 // validateStdinPathHeader handles --- and +++ file-header lines in state at 1-based lineNum.
@@ -334,13 +391,47 @@ func validateStdinPathHeader(state *stdinValidateState, line string, lineNum int
 	if trimmed != "/dev/null" {
 		state.sourcePrefix = gitSourcePrefix(trimmed)
 	}
-	state.hasDest, state.awaitingNewPath, state.sectionPending, state.afterHunk = false, true, true, false
+	state.hasGitHeader, state.hasDest, state.awaitingNewPath, state.sectionPending, state.afterHunk = false, false, true, true, false
 	return true, nil
+}
+
+// validMetadataPair checks line against the previous header in state and records the next expected header.
+// It returns false when either half of a Git metadata pair is missing, mismatched, or carries a non-octal mode.
+func validMetadataPair(state *stdinValidateState, line string) bool {
+	// Git emits each old/new mode or from/to pair only inside an open diff --git extended header, never in email preambles.
+	if !state.hasGitHeader || state.hasDest {
+		return state.expectedMetadata == ""
+	}
+	if state.expectedMetadata != "" {
+		value, ok := strings.CutPrefix(line, state.expectedMetadata)
+		expected := state.expectedMetadata
+		state.expectedMetadata = ""
+		if !ok || value == "" {
+			return false
+		}
+		return expected != "new mode " || gitModePattern.MatchString(value)
+	}
+	for _, pair := range [][2]string{{"old mode ", "new mode "}, {"rename from ", "rename to "}, {"copy from ", "copy to "}} {
+		if value, ok := strings.CutPrefix(line, pair[0]); ok {
+			state.expectedMetadata = pair[1]
+			if value == "" {
+				return false
+			}
+			return pair[0] != "old mode " || gitModePattern.MatchString(value)
+		}
+		if strings.HasPrefix(line, pair[1]) {
+			return false
+		}
+	}
+	return true
 }
 
 // validateStdinHeaderLine validates one non-hunk line in state at 1-based lineNum inside a patch of lineCount lines.
 // It returns an error when a section, hunk header, surplus body line, or mnemonic prefix violates the stdin contract, or nil otherwise.
 func validateStdinHeaderLine(state *stdinValidateState, line string, lineNum int, lineCount int) error {
+	if !validMetadataPair(state, line) {
+		return fmt.Errorf("stdin patch has unpaired Git metadata at line %d", lineNum)
+	}
 	if handled, err := validateStdinPathHeader(state, line, lineNum); handled {
 		return err
 	}
@@ -364,14 +455,6 @@ func validateStdinHeaderLine(state *stdinValidateState, line string, lineNum int
 		state.oldRem, state.newRem, state.hunkLine = oldCount, newCount, lineNum
 		state.hasChange, state.awaitingHunk, state.sectionPending, state.needsContentDiff = true, false, false, false
 		state.afterHunk = oldCount == 0 && newCount == 0
-	case state.hasGitHeader && !state.hasDest && (indexNamesChangedContent(line) || similarityNeedsContentDiff(line)):
-		// A content change requires a text diff or binary marker before the section ends.
-		state.needsContentDiff, state.sectionPending, state.afterHunk = true, true, false
-	case state.hasGitHeader && isGitMetadataChange(line):
-		if isBinaryMarker(line) {
-			state.needsContentDiff = false
-		}
-		state.hasChange, state.sectionPending, state.afterHunk = true, state.needsContentDiff, false
 	case state.afterHunk && strings.HasPrefix(line, "\\ "):
 		// The no-newline marker consumes no lines. The hunk's declared counts are still exhausted.
 		return nil
@@ -379,9 +462,49 @@ func validateStdinHeaderLine(state *stdinValidateState, line string, lineNum int
 		// Trailing body lines after a hunk's counts reach zero indicate a malformed or over-counted diff.
 		return fmt.Errorf("stdin patch hunk exceeds its declared line count at line %d", lineNum)
 	default:
+		if handled, err := validateStdinGitMetadata(state, line, lineNum); handled {
+			return err
+		}
 		state.afterHunk = false
 	}
 	return nil
+}
+
+// validateStdinGitMetadata handles index, similarity, binary-marker, and Git extended-header metadata lines for state at lineNum.
+// Returns true and any validation error when line matched a Git metadata/binary form, or false and nil otherwise.
+func validateStdinGitMetadata(state *stdinValidateState, line string, lineNum int) (bool, error) {
+	switch {
+	case state.hasGitHeader && !state.hasDest && strings.HasPrefix(line, "index "):
+		if indexNamesChangedContent(line) {
+			// A content change requires a text diff or binary marker before the section ends.
+			state.needsContentDiff, state.sectionPending, state.afterHunk = true, true, false
+		} else if state.needsContentDiff && gitIndexChangedPattern.MatchString(line) {
+			// An all-zero to empty-blob index proves an empty addition or deletion needs no text hunk.
+			state.needsContentDiff, state.sectionPending, state.afterHunk = false, false, false
+		}
+		return true, nil
+	case state.hasGitHeader && !state.hasDest && similarityNeedsContentDiff(line):
+		state.needsContentDiff, state.sectionPending, state.afterHunk = true, true, false
+		return true, nil
+	case !state.hasGitHeader && line == "GIT binary patch":
+		return true, fmt.Errorf("stdin patch has a binary marker outside a Git section at line %d", lineNum)
+	case state.hasGitHeader && strings.HasPrefix(line, "Binary files ") && !isBinaryMarker(line):
+		return true, fmt.Errorf("stdin patch has a truncated binary marker at line %d", lineNum)
+	case state.hasGitHeader && isGitMetadataChange(line):
+		if err := validateGitFileMode(line, lineNum); err != nil {
+			return true, err
+		}
+		if strings.HasPrefix(line, "new file mode ") || strings.HasPrefix(line, "deleted file mode ") {
+			state.needsContentDiff = true
+		}
+		if isBinaryMarker(line) {
+			state.needsContentDiff = false
+		}
+		state.hasChange, state.sectionPending, state.afterHunk = true, state.needsContentDiff, false
+		return true, nil
+	default:
+		return false, nil
+	}
 }
 
 // isSurplusHunkBodyLine reports whether line looks like an extra hunk body line (+, -, or context) rather than a Git email signature separator.
@@ -548,10 +671,12 @@ func parseStdinHunkCounts(line string, patchLineCount int) (int, int, bool) {
 	if bounds == nil || !strings.HasPrefix(line, bounds[0]) {
 		return 0, 0, false
 	}
-	oldCount, okOld := parseBoundedCount(bounds[1], patchLineCount)
-	newCount, okNew := parseBoundedCount(bounds[3], patchLineCount)
-	start, startErr := strconv.Atoi(bounds[2])
-	if !okOld || !okNew || startErr != nil || start > math.MaxInt-newCount {
+	oldCount, okOld := parseBoundedCount(bounds[2], patchLineCount)
+	newCount, okNew := parseBoundedCount(bounds[4], patchLineCount)
+	oldStart, oldErr := strconv.Atoi(bounds[1])
+	start, startErr := strconv.Atoi(bounds[3])
+	if !okOld || !okNew || oldErr != nil || startErr != nil || start > math.MaxInt-newCount ||
+		(oldStart == 0 && oldCount != 0) || (start == 0 && newCount != 0) {
 		return 0, 0, false
 	}
 	return oldCount, newCount, true
@@ -567,9 +692,20 @@ func parseBoundedCount(raw string, maxCount int) (int, bool) {
 	return parsed, err == nil && parsed >= 0 && parsed <= maxCount
 }
 
-// isBinaryMarker reports whether line signals a binary change in a regular Git diff or a patch made with --binary.
+// validateGitFileMode checks new-file and deleted-file mode lines at lineNum against Git's six-digit octal grammar.
+// Returns an error when line carries a non-octal mode value, or nil otherwise.
+func validateGitFileMode(line string, lineNum int) error {
+	for _, prefix := range []string{"new file mode ", "deleted file mode "} {
+		if value, ok := strings.CutPrefix(line, prefix); ok && !gitModePattern.MatchString(value) {
+			return fmt.Errorf("stdin patch has an invalid Git file mode at line %d", lineNum)
+		}
+	}
+	return nil
+}
+
+// isBinaryMarker reports whether line signals a complete binary change in a regular Git diff or a patch made with --binary.
 func isBinaryMarker(line string) bool {
-	return strings.HasPrefix(line, "Binary files ") || line == "GIT binary patch"
+	return line == "GIT binary patch" || (strings.HasPrefix(line, "Binary files ") && strings.Contains(line, " and ") && strings.HasSuffix(line, " differ"))
 }
 
 // isGitMetadataChange reports whether line identifies a valid kind of Git change that can appear without text hunks.
@@ -732,9 +868,9 @@ func beginHunk(state *patchParseState, line string) {
 	if len(matches) == 0 {
 		return
 	}
-	oldCount, _ := parseBoundedCount(matches[1], math.MaxInt)
-	start, _ := strconv.Atoi(matches[2])
-	newCount, _ := parseBoundedCount(matches[3], math.MaxInt)
+	oldCount, _ := parseBoundedCount(matches[2], math.MaxInt)
+	start, _ := strconv.Atoi(matches[3])
+	newCount, _ := parseBoundedCount(matches[4], math.MaxInt)
 	state.inHunk, state.oldRemaining, state.newRemaining = true, oldCount, newCount
 	state.newLine, state.hunkStart, state.hunkNewCount, state.hunkSawBody = start, start, newCount, false
 }

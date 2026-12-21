@@ -472,6 +472,11 @@ func TestNestedPatchWithCRLF(t *testing.T) {
 			t.Fatalf("CRLF patch: files=%v err=%v, want [sample.go]", changed.ChangedFiles, err)
 		}
 	}
+	// A saved patch still identifies the nested destination after it leaves the index.
+	runGit(t, repo, "rm", "--cached", "-f", "pkg/sample.go")
+	if changed, err := ParseStdinInRoot(context.Background(), pkg, patch); err != nil || !slices.Equal(changed.ChangedFiles, []string{"sample.go"}) {
+		t.Fatalf("untracked CRLF destination: files=%v err=%v", changed.ChangedFiles, err)
+	}
 	// The LF copy now matches exactly, so a possible conversion in pkg cannot take the edit away from it.
 	writeFile(t, repo, "sample.go", "package sample\n\nfunc Added() {}\n")
 	if changed, err := ParseStdinInRoot(context.Background(), pkg, patch); err != nil || len(changed.ChangedFiles) != 0 {
@@ -490,6 +495,20 @@ func TestNestedPatchWithCRLF(t *testing.T) {
 		if changed, err := ParseStdinInRoot(context.Background(), pkg, patch); err != nil || !slices.Equal(changed.ChangedFiles, want) {
 			t.Errorf("root %s with CRLF in index: files=%v err=%v, want %v", attr, changed.ChangedFiles, err, want)
 		}
+	}
+}
+
+// TestIntermediateLaunch checks that a launch-relative patch reaches a module below the current directory.
+// Returns no value.
+func TestIntermediateLaunch(t *testing.T) {
+	repo := t.TempDir()
+	runGit(t, repo, "init", "-q")
+	writeFile(t, repo, "pkg/sub/sample.go", "package sample\n")
+	t.Chdir(filepath.Join(repo, "pkg"))
+	patch := []byte("diff --git a/sub/sample.go b/sub/sample.go\n--- a/sub/sample.go\n+++ b/sub/sample.go\n@@ -1 +1 @@\n-old\n+new\n")
+	changed, err := ParseStdinInRoot(context.Background(), filepath.Join(repo, "pkg/sub"), patch)
+	if err != nil || !slices.Equal(changed.ChangedFiles, []string{"sample.go"}) {
+		t.Fatalf("intermediate launch: files=%v err=%v", changed.ChangedFiles, err)
 	}
 }
 
@@ -690,8 +709,29 @@ func TestParseStdinHardeningRegressions(t *testing.T) {
 		t.Fatal("expected space-bearing unmatched mnemonic-prefix stdin patch to fail in ParseStdinInRoot")
 	}
 
-	// Truncated edited renames, surplus hunk lines, standalone ---, unpaired +++, empty +++ b/, and traversal in rename from must fail closed.
+	// A git format-patch commit message starting with "new mode " before the first diff --git header must not be rejected.
+	formatPatch := []byte("From 1234 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] modes\n\nnew mode keeps permissions intact.\n\n" +
+		"diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n")
+	if got, err := ParseStdin(formatPatch); err != nil || !FileChanged(got, "main.go") {
+		t.Fatalf("ParseStdin(formatPatch) = (%#v, %v), want main.go", got.ChangedFiles, err)
+	}
+
+	// Truncated edited renames, surplus hunk lines, standalone ---, unpaired +++, empty +++ b/, invalid modes/binary blocks, and traversal must fail closed.
 	invalidPatches := map[string]string{
+		"unpaired-mode":                     "diff --git a/f b/f\nnew mode 100755\n",
+		"unpaired-rename":                   "diff --git a/f b/g\nrename to g\n",
+		"mismatched-copy":                   "diff --git a/f b/g\ncopy from f\nrename to g\n",
+		"zero-old-start":                    "--- a/f\n+++ b/f\n@@ -0 +1 @@\n-a\n+b\n",
+		"zero-new-start":                    "--- a/f\n+++ b/f\n@@ -1 +0 @@\n-a\n+b\n",
+		"missing-binary":                    "diff --git a/f b/f\nGIT binary patch\n",
+		"truncated-binary":                  "diff --git a/f b/f\nGIT binary patch\nliteral 12\nKcmZQzU|?Wi00961\n",
+		"short-base85-row":                  "diff --git a/f b/f\nGIT binary patch\nliteral 3\nKcmZQzVg>*J\n\n",
+		"third-binary-block":                "diff --git a/f b/f\nGIT binary patch\nliteral 0\nHcmV?d00001\n\nliteral 0\nHcmV?d00001\n\nliteral 0\nHcmV?d00001\n\n",
+		"out-of-section-binary":             "GIT binary patch\nliteral 0\nHcmV?d00001\n\n",
+		"truncated-binary-files":            "diff --git a/f b/f\nBinary files a/f\n",
+		"invalid-octal-new-mode":            "diff --git a/f b/f\nold mode 100644\nnew mode invalid\n",
+		"invalid-octal-new-file-mode":       "diff --git a/f b/f\nnew file mode 100649\nindex 0000000..e69de29\n",
+		"lone-new-file-mode":                "diff --git a/f b/f\nnew file mode 100644\n",
 		"truncated-addition":                "diff --git a/main.go b/main.go\nnew file mode 100644\nindex 0000000..abc1234\n",
 		"surplus-after-marker":              "--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n\\ No newline at end of file\n+extra\n",
 		"similarity-truncated-before-index": "diff --git a/old.go b/new.go\nsimilarity index 74%\nrename from old.go\nrename to new.go\n",

@@ -232,7 +232,7 @@ Replace `--min-severity` with `--fail-on` in older CI scripts. The old flag exit
 
 ### `--fail-on=error` is not a security gate
 
-The 23 default-enabled `security.*` rules include 18 advisory and 5 warning rules. All 8 default-enabled `sensitive-data.*` rules use warning. With those defaults, `--fail-on error` ignores findings from both groups, including `security.shell-command`.
+The 22 default-enabled `security.*` rules include 17 advisory and 5 warning rules. All 8 default-enabled `sensitive-data.*` rules use warning. With those defaults, `--fail-on error` ignores findings from both groups, including `security.shell-command`.
 
 The below-error invariant is enforced in tests: `TestDefaultSecurityRulesStayBelowError` in `internal/rule/` reads the built-in registry and fails the build if any default-enabled `security.*` rule reaches `error`, citing this section in its failure message. Verify the live counts yourself with `gruff-go list-rules --no-config --format json` (`list-rules` always prints the built-in defaults; `--no-config` skips validating your local `.gruff-go.yaml`).
 

@@ -89,8 +89,7 @@ func runHook(commandArguments []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	if hookFlags.sizeCrossings && (hookFlags.diffCount != 1 || hookFlags.changedRangesSet || hookFlags.baselineSet || hookFlags.gates.failOnNew ||
-		hookFlags.diffMode == "" || hookFlags.diffMode == "-" || hookFlags.diffMode == "staged" || hookFlags.diffMode == "unstaged") {
+	if hasInvalidSizeCrossingFlags(hookFlags) {
 		return writeHookFatal("usage-error", fmt.Errorf("--report-size-crossings requires --diff working-tree or a commit ref without --baseline, --changed-ranges or --fail-on-new"), stdout, stderr)
 	}
 
@@ -116,6 +115,17 @@ func runHook(commandArguments []string, stdout, stderr io.Writer) int {
 		deepScanBudget:      deepScanBudget,
 	}
 	return runHookScan(hookFlags, hookScan, stdout, stderr)
+}
+
+// hasInvalidSizeCrossingFlags reports whether hookFlags combines --report-size-crossings with incompatible flags or a Git range expression.
+func hasInvalidSizeCrossingFlags(hookFlags hookFlagValues) bool {
+	if !hookFlags.sizeCrossings {
+		return false
+	}
+	isRangeRef := strings.Contains(hookFlags.diffMode, "..") || strings.HasSuffix(hookFlags.diffMode, "^!") ||
+		strings.HasSuffix(hookFlags.diffMode, "^@") || strings.HasSuffix(hookFlags.diffMode, "^-")
+	return hookFlags.diffCount != 1 || hookFlags.changedRangesSet || hookFlags.baselineSet || hookFlags.gates.failOnNew ||
+		hookFlags.diffMode == "" || hookFlags.diffMode == "-" || hookFlags.diffMode == "staged" || hookFlags.diffMode == "unstaged" || isRangeRef
 }
 
 // runHookScan runs the configured checks and comparison after a developer or agent invokes gruff-go hook.
@@ -158,6 +168,9 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	if scanFlags.sizeCrossings && hasBoundedDeepScan(analysisReport.Diagnostics) {
+		return writeHookFatal("changed-region", fmt.Errorf("cannot compare function sizes after bounded-deep-scan skipped structural analysis"), stdout, stderr)
+	}
 	// The hook reads files from disk. Check again for unstaged edits that could have shifted line numbers during analysis.
 	if err := diff.CheckStagedFiles(scanContext, projectRoot, scanFlags.stagedFiles); err != nil {
 		return writeHookFatal("changed-region", err, stdout, stderr)
@@ -182,17 +195,10 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 		}
 	}
 	findingBaseline, err := resolveHookFindingBaseline(scanContext, projectRoot, scanFlags, hookScan, analysisReport.Findings)
-	// Ordinary hooks can warn about a missing HEAD. A size comparison needs a usable prior measurement.
 	if err != nil {
-		if scanFlags.sizeCrossings {
-			return writeHookFatal("changed-region", err, stdout, stderr)
+		if fatalCode := handleHookBaselineError(scanFlags, err, stdout, stderr, &gitBaseWarningWritten); fatalCode != 0 {
+			return fatalCode
 		}
-		// Non-git baseline failures cannot produce a trustworthy new-only result.
-		// An unreadable --baseline file ends as fatal baseline JSON with exit 2 unless its error text matches the git-base fallback.
-		if !isDegradableHookGitBaseError(scanFlags.diffMode, err) {
-			return writeHookFatal("baseline", err, stdout, stderr)
-		}
-		writeHookGitBaseWarning(stderr, err, &gitBaseWarningWritten)
 		findingBaseline = hookFindingBaseline{}
 	}
 	// If an agent asks for only new findings without a usable comparison, exit 2 so its checks cannot pass on an unknown result.
@@ -221,6 +227,21 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 		return 2
 	}
 	return hookExitCode(payload, hookFlags)
+}
+
+// handleHookBaselineError handles baseline resolution error err for scanFlags, emitting a fatal hook JSON payload to stdout/stderr or recording a degradable warning via gitBaseWarningWritten.
+// Returns 0 when execution can continue with an empty baseline, or a non-zero exit code when the run must abort.
+func handleHookBaselineError(scanFlags hookFlagValues, err error, stdout, stderr io.Writer, gitBaseWarningWritten *bool) int {
+	// Ordinary hooks can warn about a missing HEAD. A size comparison needs a usable prior measurement.
+	if scanFlags.sizeCrossings {
+		return writeHookFatal("changed-region", err, stdout, stderr)
+	}
+	// Non-git baseline failures cannot produce a trustworthy new-only result.
+	if !isDegradableHookGitBaseError(scanFlags.diffMode, err) {
+		return writeHookFatal("baseline", err, stdout, stderr)
+	}
+	writeHookGitBaseWarning(stderr, err, gitBaseWarningWritten)
+	return 0
 }
 
 // hookExitCode decides what the hook tells the calling agent, from the findings it actually published.
@@ -295,8 +316,7 @@ func preResolveHookDiff(input hookPreDiffInput) (diff.ChangedLines, bool, bool, 
 		IncludeIgnored: diffFlags.includeIgnored,
 	})
 	if err != nil {
-		fmt.Fprintln(input.stderr, err)
-		return diff.ChangedLines{}, false, false, 2
+		return diff.ChangedLines{}, false, true, writeHookFatal("discovery", err, input.stdout, input.stderr)
 	}
 	operands := diffFlags.paths
 	skipped := make([]analysis.SkippedPath, 0, len(discovery.Skipped))

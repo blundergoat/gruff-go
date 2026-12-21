@@ -266,6 +266,8 @@ func TestHookSizeCrossings(t *testing.T) {
 	for _, options := range [][]string{
 		{"--diff", "staged"}, {"--diff", "unstaged"}, {"--diff", "-"},
 		{"--diff", "staged", "--diff", "HEAD"}, {"--diff=HEAD", "--diff=staged"},
+		{"--diff", "HEAD~1..HEAD"}, {"--diff", "HEAD...other"},
+		{"--diff", "HEAD^!"}, {"--diff", "HEAD^@"}, {"--diff", "HEAD^-"},
 		{"--diff", "HEAD", "--baseline="},
 	} {
 		report, code := runHookReport(t, append([]string{"hook", request}, options...)...)
@@ -286,6 +288,12 @@ func TestHookSizeCrossings(t *testing.T) {
 	write(90)
 	hookRunGit(t, root, "add", "growth.go")
 	hookRunGit(t, root, "commit", "-q", "-m", "function in lower band")
+	hookRunGit(t, root, "config", "core.warnAmbiguousRefs", "false")
+	hookRunGit(t, root, "branch", "collision")
+	hookRunGit(t, root, "tag", "collision")
+	if report, code := runHookReport(t, "hook", request, "--diff", "collision", "."); code != 2 || len(report.Diagnostics) != 1 || report.Diagnostics[0].Type != "changed-region" || len(report.Findings) != 0 {
+		t.Fatalf("ambiguous ref: exit %d, diagnostics %v, findings %v", code, report.Diagnostics, report.Findings)
+	}
 	for _, lines := range []int{119, 120, 121} {
 		write(lines)
 		args := []string{"hook", "--no-config", "--diff", "working-tree", "--fail-on", "warning", "growth.go"}

@@ -211,8 +211,8 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 		if diagnostic.Stage == "discovery" && slices.Contains(baseAnalysisReport.Paths.Missing, diagnostic.File) {
 			continue
 		}
-		// A syntax error in the base can hide references. Stop instead of deriving reviewed findings from that partial scan.
-		if diagnostic.InvalidatesRun == nil || *diagnostic.InvalidatesRun {
+		// A syntax error or bounded-deep-scan degradation prevents reliable prior findings or size measurements.
+		if diagnostic.InvalidatesRun == nil || *diagnostic.InvalidatesRun || (hookFlags.sizeCrossings && diagnostic.DiagnosticType == "bounded-deep-scan") {
 			return hookFindingBaseline{}, fmt.Errorf("cannot build a baseline from %s: %s: %s", baseRevision, diagnostic.File, diagnostic.Message)
 		}
 	}
@@ -221,6 +221,16 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 		prior.sizes = uniqueFunctionSizes(baseAnalysisReport.Findings)
 	}
 	return prior, err
+}
+
+// hasBoundedDeepScan reports whether diagnostics contain a bounded-deep-scan skip that invalidates size comparisons.
+func hasBoundedDeepScan(diagnostics []analysis.Diagnostic) bool {
+	for _, diagnostic := range diagnostics {
+		if diagnostic.DiagnosticType == "bounded-deep-scan" {
+			return true
+		}
+	}
+	return false
 }
 
 // includeBasePackageFiles lets the hook compare a package finding in current even when the file that reports it is new.

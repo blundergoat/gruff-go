@@ -24,7 +24,7 @@ func hookSizeCommit(ctx context.Context, root, mode string) (string, error) {
 	if mode == "working-tree" {
 		mode = "HEAD"
 	}
-	command := exec.CommandContext(ctx, "git", "rev-parse", "--verify", "--end-of-options", mode+"^{commit}")
+	command := exec.CommandContext(ctx, "git", "-c", "core.warnAmbiguousRefs=true", "rev-parse", "--verify", "--end-of-options", mode+"^{commit}")
 	command.Dir = root
 	output, err := command.CombinedOutput()
 	commit := strings.TrimSpace(string(output))
