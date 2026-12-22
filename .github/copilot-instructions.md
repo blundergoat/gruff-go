@@ -17,7 +17,7 @@ This checkout is the target project. Installed GOAT Flow package templates under
 ## Autonomy Tiers
 **Always:** Read relevant project files before changing them. Run `make check` after touching Go source. Preserve existing user edits.
 
-**Ask First:** Before changing `package.json`, `package-lock.json`, `.github/hooks/hooks.json`, `.goat-flow/hooks/`, `.goat-flow/config.yaml`, schema versions (`SchemaVersion` constants, `gruff-go.*.v0.1`), the rule registry's `Defaults()` policy, or anything that flips the dogfood `go run ./cmd/gruff-go analyse .` from grade A. State the intended edit, the files read, any matching footgun/lesson entries, and the rollback command. For breaking CLI/schema changes, also note the `CHANGELOG.md` entry that will record the break.
+**Ask First:** Before changing `package.json`, `package-lock.json`, `.github/hooks/hooks.json`, `.goat-flow/hooks/`, `.goat-flow/config.yaml`, schema versions (`SchemaVersion` constants, `gruff-go.*.v0.1`, and the family-contracted `gruff.analysis.v3`, `gruff.summary.v3`, `gruff.baseline.v3` and `gruff.hook.v2`, whose shapes `FAMILY-CONTRACT.md` owns), the rule registry's `Defaults()` policy, or anything that flips the dogfood `go run ./cmd/gruff-go analyse .` from grade A. State the intended edit, the files read, any matching footgun/lesson entries, and the rollback command. For breaking CLI/schema changes, also note the `CHANGELOG.md` entry that will record the break.
 
 **Never:** Do not edit `node_modules/`, `.idea/`, `.git/`, or other agents' instruction surfaces (`CLAUDE.md`, `AGENTS.md`, `.claude/`, `.codex/`, `.agents/`, `GEMINI.md`, `.gemini/`) unless the user explicitly widens scope. Do not bypass safety hooks (`--no-verify`, `--no-gpg-sign`).
 
@@ -27,8 +27,8 @@ This checkout is the target project. Installed GOAT Flow package templates under
 - Keep `.github/copilot-instructions.md` concise; move domain and architecture detail to cold-path docs.
 - Use `rg`/`rg --files` for search. Open matching learning-loop entries before acting.
 - When a goat-* skill is active, its Step 0 satisfies READ/SCOPE; resume this loop at ACT.
-- Rules under `internal/rule/` ship `DefaultEnabled: true` per [ADR-007](../.goat-flow/learning-loop/decisions/ADR-007-comprehensive-default-rule-pack.md). Default `--fail-on` is `advisory` after ADR-009, so every default-enabled rule fires on default scans regardless of severity tier. A new rule that would dominate default scans (high finding count or unproven precision) should ship `DefaultEnabled: false`, not at a higher severity tier to dodge the gate.
-- Version literals live in four places (`internal/cli/cli.go`, `internal/analysis/report.go`, `internal/report/machine_test.go`, `package.json`). Use `scripts/bump-version.sh <new-version>` rather than editing them by hand.
+- Most rules under `internal/rule/` ship `DefaultEnabled: true`. Convention-only rules are opt-in ([ADR-016](../.goat-flow/learning-loop/decisions/ADR-016-default-pack-retune-to-verifiability-mission.md)), and rules that proved imprecise are opt-in or retired ([ADR-021](../.goat-flow/learning-loop/decisions/ADR-021-rules-wrong-more-often-than-right-are-retired.md)). Default `--fail-on` is `advisory` after ADR-009, so every default-enabled rule fires on default scans regardless of severity tier. A new rule that would dominate default scans (high finding count or unproven precision) should ship `DefaultEnabled: false`, not at a higher severity tier to dodge the gate.
+- `scripts/bump-version.sh <new-version>` updates the version in `internal/cli/cli.go`, `internal/analysis/report.go`, `internal/report/machine_test.go`, `package.json`, `package-lock.json` and the CLI goldens; do not edit those by hand. It does not update `CONTRIBUTING.md`, `docs/output-formats.md`, or line 1 of `CLAUDE.md` and `.github/copilot-instructions.md`, and its final check fails until they match.
 
 ## Commit Messages
 Conventional commits (`type(scope): subject` or `type: subject`); observed types `feat, chore, docs, refactor, fix`. Keep the subject concrete (name the behavior, file family, or command); add a body when the change spans more than one axis. Full reference: `docs/coding-standards/git-commit-message.md`.
@@ -43,13 +43,13 @@ Conventional commits (`type(scope): subject` or `type: subject`); observed types
 - `make check` — gofmt + go vet + go test ./... (primary quality gate).
 - `go run ./cmd/gruff-go analyse .` — dogfood scan; must return grade A with zero findings on `main`.
 - `UPDATE_GOLDEN=1 go test ./internal/cli/...` — regenerate CLI golden snapshots after a rendered-format change. Always review the diff.
-- `scripts/bump-version.sh <new-version>` — update every in-tree version literal in one shot and regenerate goldens.
+- `scripts/bump-version.sh <new-version>` — update the source and package version literals and regenerate goldens; version mentions in prose stay hand-edited.
 - `node node_modules/@blundergoat/goat-flow/dist/cli/cli.js audit . --agent copilot` — GOAT Flow setup audit.
 
 ## Execution Loop: READ → SCOPE → ACT → VERIFY
 
 ### READ
-MUST read relevant files before changes. For analyser, rule, scoring, or report work, read the matching `internal/<pkg>/*.go` plus its `*_test.go` and any fixture under `internal/rule/testdata/`. For policy decisions, grep `.goat-flow/learning-loop/footguns/`, `.goat-flow/learning-loop/lessons/`, `.goat-flow/learning-loop/patterns/`, and `.goat-flow/learning-loop/decisions/` first. Before declaring any tool or capability unavailable, read the matching playbook in `.goat-flow/skill-docs/playbooks/` (e.g. `browser-use.md`, `page-capture.md`) and run that doc's "Availability Check" section verbatim — project-local CLI tools at `~/.local/bin/` are valid; do not conflate "no harness/MCP tool" with "no tool".
+MUST read relevant files before changes. For analyser, rule, scoring, or report work, read the matching `internal/<pkg>/*.go` plus its `*_test.go`; rule fixtures are inline Go sources, and golden snapshots live under `internal/cli/testdata/`. For policy decisions, grep `.goat-flow/learning-loop/footguns/`, `.goat-flow/learning-loop/lessons/`, `.goat-flow/learning-loop/patterns/`, and `.goat-flow/learning-loop/decisions/` first. Before declaring any tool or capability unavailable, read the matching playbook in `.goat-flow/skill-docs/playbooks/` (e.g. `browser-use.md`, `page-capture.md`) and run that doc's "Availability Check" section verbatim — project-local CLI tools at `~/.local/bin/` are valid; do not conflate "no harness/MCP tool" with "no tool".
 Before creating, changing, reviewing, consolidating, moving, or pruning tests, read `.goat-flow/skill-docs/playbooks/test-selection.md`.
 
 ### SCOPE
