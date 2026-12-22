@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -488,14 +489,16 @@ func isErrorType(expr ast.Expr) bool {
 	return ok && ident.Name == "error"
 }
 
+// sentenceEnd matches the end of a sentence. A dot inside a name such as api.Variable does not end one.
+var sentenceEnd = regexp.MustCompile(`[!?;]+|\.+(\s|$)`)
+
 // describesReturnedValue reports whether doc explains the returned values across one or more sentences. A nil doc returns false.
 // groupSize counts non-error results declared together, as in (low, high int). Zero allows a single summary.
 // mentionedResults tracks names already credited, so "returns low" cannot cover both low and high.
 func describesReturnedValue(doc *ast.CommentGroup, groupSize int, mentionedResults map[string]bool) bool {
 	descriptions := map[string]bool{}
 	described := len(mentionedResults)
-	terminator := func(r rune) bool { return r == '.' || r == '!' || r == '?' || r == ';' }
-	for _, sentence := range strings.FieldsFunc(declarationProse(doc), terminator) {
+	for _, sentence := range sentenceEnd.Split(declarationProse(doc), -1) {
 		if groupSize > 0 {
 			sentence = strings.ReplaceAll(sentence, "/", " and ")
 		}

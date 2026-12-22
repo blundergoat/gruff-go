@@ -581,6 +581,12 @@ func Total(amount int) (int, error) { return amount, nil }
 // Cents converts a ledger price to cents.
 func Cents(amount int) int { return amount }
 
+// Variable converts a db.Variable to an api.Variable.
+func Variable(value int) int { return value }
+
+// Store converts the value. Writes it to disk.
+func Store(value int) int { return value }
+
 // Cartesian converts polar input into Cartesian coordinates.
 func Cartesian() (x, y float64) { return 1, 2 }
 
@@ -611,6 +617,7 @@ func Build() int { return 1 }
 `)
 	assertReturnDocMessages(t, findings, []string{
 		`doc comment on function "Convert" does not describe the returned value`,
+		`doc comment on function "Store" does not describe the returned value`,
 		`doc comment on function "Measures" does not describe the returned values`,
 		`doc comment on function "Scale" does not describe the returned values`,
 		`doc comment on function "Bounds" does not describe the returned values`,
