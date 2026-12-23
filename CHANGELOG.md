@@ -24,6 +24,7 @@
 - `analyse --diff -` and `hook --diff -` now handle paths relative to a nested project or the repository root, including when you select the project from its parent directory, and recognise `eol=lf`/`eol=crlf` checkouts.
 - `analyse --diff -` and `hook --diff -` now include the whole destination file for a pure rename and check whole files on binary edits, exiting `2` when a Go source file contains a NUL byte. Directory scans count only selected files in `analysedFiles` and skip parsing when no files match.
 - Piped diffs now accept `git format-patch` preambles and deletion-only patches with Git's mnemonic prefixes, while rejecting truncated additions, invalid octal modes, truncated binary markers, malformed binary blocks, and extra hunk lines after a `No newline at end of file` marker.
+- `analyse --diff -` and `hook --diff -` now exit with code `2` for a reversed Git patch (`git diff -R`). Its line numbers may not match your files. Pipe the patch without `-R`, or swap the two revisions.
 - `hook --report-size-crossings` now rejects `^!`, `^@`, and `^-` revision shorthands as `usage-error` and fails closed when `bounded-deep-scan` skips structural analysis.
 - Diff scans now keep reviewed package findings (`naming.package-underscore`, `docs.comment-rubric`, and missing package comments) suppressed when the same finding moves to another file in the package.
 - `--diff staged` now rechecks for unstaged edits after parsing so a save during the scan can invalidate the result.

@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
@@ -524,6 +525,41 @@ func TestMnemonicSiblingPatch(t *testing.T) {
 	changed, err := ParseStdinInRoot(context.Background(), filepath.Join(repo, "pkg"), []byte(patch))
 	if err != nil || len(changed.ChangedFiles) != 0 {
 		t.Fatalf("sibling patch: files=%v err=%v, want an empty selection", changed.ChangedFiles, err)
+	}
+}
+
+// TestParseStdinInRootRefusesReversedPatches checks that git diff -R cannot pass as clean, while a real move between folders named b/ and a/ still can.
+// Returns no value.
+func TestParseStdinInRootRefusesReversedPatches(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "main.go", "package main\n")
+	hunk := "@@ -1 +1 @@\n-old\n+new\n"
+	reversed := map[string]string{
+		"new file":           "diff --git i/main.go c/main.go\ndeleted file mode 100644\n--- i/main.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-package main\n",
+		"rename":             "diff --git b/main.go a/old.go\nsimilarity index 100%\nrename from main.go\nrename to old.go\n",
+		"rename with spaces": "diff --git i/my main.go c/my old.go\nsimilarity index 100%\nrename from my main.go\nrename to my old.go\n",
+		"after a valid file": "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n" + hunk + "diff --git b/b.go a/b.go\n--- b/b.go\n+++ a/b.go\n" + hunk,
+	}
+	for _, pair := range []string{"ba", "wi", "wc", "wo", "ic", "21"} {
+		source, destination := pair[:1]+"/main.go", pair[1:]+"/main.go"
+		reversed[pair] = "diff --git " + source + " " + destination + "\n--- " + source + "\n+++ " + destination + "\n" + hunk
+	}
+	for name, patch := range reversed {
+		if changed, err := ParseStdinInRoot(context.Background(), root, []byte(patch)); err == nil || !strings.Contains(err.Error(), "without -R") {
+			t.Errorf("%s: files=%v err=%v, want a reversed-patch error", name, changed.ChangedFiles, err)
+		}
+	}
+	literal := map[string]string{
+		"i/new.go":    "diff --git w/old.go i/new.go\nsimilarity index 100%\nrename from w/old.go\nrename to i/new.go\n",
+		"a/my new.go": "diff --git b/my old.go a/my new.go\nsimilarity index 100%\nrename from b/my old.go\nrename to a/my new.go\n",
+		"b/my a/a.go": "diff --git b/my a/a.go b/my a/a.go\n--- b/my a/a.go\n+++ b/my a/a.go\n" + hunk,
+		"i/my new.go": "diff --git w/my old.go i/my new.go\nsimilarity index 100%\ncopy from w/my old.go\ncopy to i/my new.go\n",
+		"w/my i/a.go": "diff --git w/my i/a.go w/my i/a.go\n--- w/my i/a.go\n+++ w/my i/a.go\n" + hunk,
+	}
+	for want, patch := range literal {
+		if changed, err := ParseStdinInRoot(context.Background(), root, []byte(patch)); err != nil || !slices.Equal(changed.ChangedFiles, []string{want}) {
+			t.Errorf("literal folders: files=%v err=%v, want [%s]", changed.ChangedFiles, err, want)
+		}
 	}
 }
 

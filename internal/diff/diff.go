@@ -216,11 +216,14 @@ func Parse(base string, patch []byte) ChangedLines {
 
 // ParseStdinInRoot returns the changed lines in patch relative to root. Plain unified paths already use root. ctx can cancel Git lookups.
 // Git patches can start at the repository root or in a nested directory. Matching blob IDs take priority over filenames. Ties favor the repository.
-// Malformed patches return empty ChangedLines and an error. So do mnemonic Git patches with destinations but no matching project files.
+// Malformed patches return empty ChangedLines and an error. So do mnemonic Git patches with destinations but no matching project files, and patches that git diff -R reversed.
 func ParseStdinInRoot(ctx context.Context, root string, patch []byte) (ChangedLines, error) {
 	changed, err := ParseStdin(patch)
 	if err != nil {
 		return changed, err
+	}
+	if hasReversedGitHeader(patch) {
+		return ChangedLines{}, fmt.Errorf("stdin patch is reversed; pipe git diff --src-prefix=a/ --dst-prefix=b/ without -R, or swap the two revisions")
 	}
 	resolved := changed
 	siblingOnly := false
@@ -581,6 +584,30 @@ func emptyGitBlob(id string) bool {
 func isMnemonicPair(oldPrefix, newPrefix byte) bool {
 	return (oldPrefix == 'c' && (newPrefix == 'i' || newPrefix == 'w')) ||
 		((oldPrefix == 'i' || oldPrefix == 'o') && newPrefix == 'w') || (oldPrefix == '1' && newPrefix == '2')
+}
+
+// reversedPrefixPattern matches the paths in a diff --git header after git diff -R swaps a/ and b/, or the letters of diff.mnemonicPrefix.
+var reversedPrefixPattern = regexp.MustCompile(`^"?(?:b/.* "?a|w/.* "?[ico]|i/.* "?c|2/.* "?1)/`)
+
+// hasReversedGitHeader reports whether git diff -R wrote patch with swapped prefixes, such as b/ before a/.
+// Its line numbers usually describe the old text, so matching them against the files on disk would check the wrong lines or none.
+func hasReversedGitHeader(patch []byte) bool {
+	return slices.ContainsFunc(splitGitDiffSections(patch), func(section []string) bool {
+		paths := strings.TrimPrefix(section[0], "diff --git ")
+		mid := len(paths) / 2
+		// With --no-prefix an edit repeats one path, and a folder such as "b/my a/" can look like two prefixes.
+		if !reversedPrefixPattern.MatchString(paths) || paths[:mid] == paths[mid+1:] {
+			return false
+		}
+		// A real move from b/ to a/ repeats its full destination here. Git never writes its own prefixes on these lines.
+		return !slices.ContainsFunc(section[1:], func(line string) bool {
+			destination, isRename := strings.CutPrefix(line, "rename to ")
+			if !isRename {
+				destination, isRename = strings.CutPrefix(line, "copy to ")
+			}
+			return isRename && strings.HasSuffix(paths, " "+destination)
+		})
+	})
 }
 
 // samePathGitHeaderPrefixes extracts matching single-letter prefixes and the shared path from equal-path diff --git rest tails, even with spaces.
