@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -306,6 +307,12 @@ func TestHookSizeCrossings(t *testing.T) {
 		if (code == 1) != (lines >= 120) || code == 2 || (findHookFinding(report, "size.function-length") != nil) != (lines >= 120) {
 			t.Fatalf("%d lines: %d %#v", lines, code, report)
 		}
+	}
+	// Exceeding the scan budget prevents a size comparison, but the user first needs to hear that a file is unreadable.
+	writeFile(t, root, "nul.go", "package main\n\x00\n")
+	broken, code := runHookReport(t, "hook", "--no-config", request, "--diff", "working-tree", "--deep-scan-budget", "1:1", ".")
+	if code != 2 || !slices.ContainsFunc(broken.Diagnostics, func(row hookDiagnostic) bool { return row.Type == "parse" }) {
+		t.Fatalf("unreadable file: %d %#v", code, broken.Diagnostics)
 	}
 }
 

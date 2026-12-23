@@ -168,6 +168,7 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	scanFlags.sizeCrossings = canCompareSizes(scanFlags, analysisReport)
 	if scanFlags.sizeCrossings && hasBoundedDeepScan(analysisReport.Diagnostics) {
 		return writeHookFatal("changed-region", fmt.Errorf("cannot compare function sizes after bounded-deep-scan skipped structural analysis"), stdout, stderr)
 	}

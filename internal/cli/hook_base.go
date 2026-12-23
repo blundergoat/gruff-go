@@ -223,6 +223,12 @@ func resolveHookFindingBaseline(scanContext context.Context, projectRoot string,
 	return prior, err
 }
 
+// canCompareSizes reports whether hookFlags asks for size crossings and current has no fatal input error.
+// Such an error already fails the run, and a size comparison could only replace it with a less useful message.
+func canCompareSizes(hookFlags hookFlagValues, current analysis.Report) bool {
+	return hookFlags.sizeCrossings && current.Summary.ExitCode != 2
+}
+
 // hasBoundedDeepScan reports whether diagnostics contain a bounded-deep-scan skip that invalidates size comparisons.
 func hasBoundedDeepScan(diagnostics []analysis.Diagnostic) bool {
 	for _, diagnostic := range diagnostics {
