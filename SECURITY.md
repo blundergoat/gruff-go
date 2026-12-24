@@ -4,13 +4,12 @@
 
 ## Supported versions
 
-`gruff-go` provides security fixes for the latest published minor release. Support moves to 0.8.x when v0.8.0 is published.
+`gruff-go` provides security fixes for the latest published minor release.
 
 | Version | Security fixes |
 |---------|-----------|
-| `0.8.x` | From publication of `v0.8.0` until the next minor release |
-| `0.7.x` (current public line until `v0.8.0`) | Until `v0.8.0` is published |
-| `0.6.x` and earlier | Unsupported |
+| `0.8.x` (current public line) | Until the next minor release |
+| `0.7.x` and earlier | Unsupported |
 
 ## Reporting a vulnerability
 

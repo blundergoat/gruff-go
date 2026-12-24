@@ -31,7 +31,7 @@ It also exits with code `2` if the patch names an added or deleted file without 
 
 ### Upgrade and verify
 
-Once the `v0.8.0` tag is available, run these commands from your Go module.
+Run these commands from your Go module.
 
 ```bash
 go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0
