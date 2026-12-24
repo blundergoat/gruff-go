@@ -2,8 +2,8 @@
 //
 // A developer runs gruff-go baseline --out gruff-baseline.json after reviewing a scan, then gruff-go analyse --baseline gruff-baseline.json later.
 //
-// Each current finding is new, unchanged, collision, or not eligible; reviewed surplus counts as resolved unless its identity collided.
-// Matching uses line-free identities and reviewed counts, so code movement keeps a match and surplus occurrences stay visible.
+// Each current finding is new, unchanged, a collision or ineligible. Matching by identity and count lets a finding move between lines.
+// Only a complete comparison can mark excess reviewed occurrences resolved, and identities with collisions stay unresolved.
 package baseline
 
 import (
@@ -399,12 +399,8 @@ func Apply(currentFindings []finding.Finding, baselineFile File) (ApplyResult, e
 	return apply(currentFindings, baselineFile, true)
 }
 
-// ApplyToPartialScan classifies a scan of part of the project like Apply, but reports no reviewed occurrence as resolved.
-//
-// A reviewed finding in a file the scan never read is missing for that reason alone, so its absence proves nothing was fixed.
-// The currentFindings and baselineFile are read as Apply reads them.
-//
-// It returns the same ApplyResult as Apply, except that Resolved is empty and ResolvedFindings is zero, and fails in the same cases.
+// ApplyToPartialScan matches currentFindings against baselineFile with the same suppression rules and errors as Apply.
+// Skipped files or rules can hide a reviewed finding, so it returns an ApplyResult with empty Resolved and zero ResolvedFindings and StaleEntries.
 func ApplyToPartialScan(currentFindings []finding.Finding, baselineFile File) (ApplyResult, error) {
 	return apply(currentFindings, baselineFile, false)
 }
@@ -419,12 +415,16 @@ func apply(currentFindings []finding.Finding, baselineFile File, countResolved b
 	}
 	currentFindings = finding.EnsureSymbolOrdinals(currentFindings)
 	statuses := make([]Status, len(currentFindings))
-	groups, err := groupEligibleFindings(currentFindings, statuses)
+	reviewed := make(map[string]int, len(baselineFile.Occurrences))
+	for _, occurrence := range baselineFile.Occurrences {
+		reviewed[occurrence.Identity] += occurrence.Count
+	}
+	groups, err := groupEligibleFindings(currentFindings, statuses, reviewed)
 	if err != nil {
 		return ApplyResult{}, err
 	}
 	result := ApplyResult{Statuses: statuses, Entries: len(baselineFile.Occurrences)}
-	collided := classifyGroups(currentFindings, groups, baselineFile, statuses, &result)
+	collided := classifyGroups(currentFindings, groups, reviewed, statuses, &result)
 	// Only a whole-project scan can tell that a reviewed finding is gone rather than unread.
 	if countResolved {
 		resolveSurplus(groups, baselineFile, collided, &result)
@@ -433,15 +433,26 @@ func apply(currentFindings []finding.Finding, baselineFile File, countResolved b
 	return result, nil
 }
 
-// groupEligibleFindings marks findings without a baseline identity not eligible and groups the remaining findings by identity.
-//
-// Ineligibility is decided before any lookup, so no baseline entry can reach a secret.
-// Findings without an identity are sensitive ones and ones whose symbol carries the ordinal separator.
-//
-// The statuses slice must have one slot per entry in currentFindings; each finding without an identity gets StatusNotEligible in its slot, and that
-// write panics when the slot is missing.
-// It returns the identity groups in first-seen order, empty when no finding has an identity, or an error when one cannot be computed.
-func groupEligibleFindings(currentFindings []finding.Finding, statuses []Status) (identityGroups, error) {
+// reviewedIdentity returns the baseline identity of item or its calculation error. An exact match in reviewed takes priority.
+// A scoped scan can report a package finding on a different sibling. Try sibling paths on a copy and keep the original identity if none match.
+func reviewedIdentity(item finding.Finding, reviewed map[string]int) (string, error) {
+	identity, err := item.ComputeBaselineIdentity()
+	if err != nil || reviewed[identity] > 0 || len(reviewed) == 0 {
+		return identity, err
+	}
+	for _, path := range item.PackageFiles {
+		item.File = path
+		if candidate, err := item.ComputeBaselineIdentity(); err == nil && reviewed[candidate] > 0 {
+			return candidate, nil
+		}
+	}
+	return identity, nil
+}
+
+// groupEligibleFindings groups currentFindings by identity, using reviewed counts to match package findings across sibling files.
+// The statuses slice needs one slot per finding. Writing StatusNotEligible to a missing slot panics.
+// It returns groups in first-seen order, empty if none qualify, or an error if an eligible identity cannot be computed.
+func groupEligibleFindings(currentFindings []finding.Finding, statuses []Status, reviewed map[string]int) (identityGroups, error) {
 	groups := identityGroups{byIdentity: map[string]*identityGroup{}}
 	for index, currentFinding := range currentFindings {
 		// A sensitive finding, or one whose symbol carries the ordinal separator, has no identity to look up.
@@ -449,7 +460,7 @@ func groupEligibleFindings(currentFindings []finding.Finding, statuses []Status)
 			statuses[index] = StatusNotEligible
 			continue
 		}
-		identity, err := currentFinding.ComputeBaselineIdentity()
+		identity, err := reviewedIdentity(currentFinding, reviewed)
 		if err != nil {
 			return identityGroups{}, err
 		}
@@ -471,16 +482,12 @@ func groupEligibleFindings(currentFindings []finding.Finding, statuses []Status)
 
 // classifyGroups spends each identity's reviewed count over its occurrences and reports any identity that cannot separate two declarations.
 //
-// Reviewed counts come from baselineFile, and each finding in groups gets its status in statuses.
+// Reviewed counts come from reviewedByIdentity, and each finding in groups gets its status in statuses.
 // A non-collided group also reads currentFindings to order its positions; an out-of-range statuses write or currentFindings read panics.
 //
 // It returns the collided identities so they are not also counted resolved, and each collision is appended to result.
 // The returned map is empty, not nil, when no identity collided.
-func classifyGroups(currentFindings []finding.Finding, groups identityGroups, baselineFile File, statuses []Status, result *ApplyResult) map[string]bool {
-	reviewedByIdentity := map[string]int{}
-	for _, occurrence := range baselineFile.Occurrences {
-		reviewedByIdentity[occurrence.Identity] += occurrence.Count
-	}
+func classifyGroups(currentFindings []finding.Finding, groups identityGroups, reviewedByIdentity map[string]int, statuses []Status, result *ApplyResult) map[string]bool {
 	collided := map[string]bool{}
 	for _, identity := range groups.order {
 		group := groups.byIdentity[identity]

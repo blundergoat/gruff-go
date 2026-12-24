@@ -189,10 +189,10 @@ func (r CommentRubricRule) aggregatedPackageSummaryFindings(units []parser.Unit,
 type packageSummaryState struct {
 	name        string
 	dir         string
+	files       []string
 	file        string
 	primaryFile string
 	bestLines   int
-	hasInScope  bool
 	hasNonTest  bool
 	incomplete  bool
 }
@@ -238,7 +238,7 @@ func (r CommentRubricRule) collectPackageSummaryStates(units []parser.Unit, ctx 
 // ctx lets explicit-file scans anchor findings to a reportable file rather than a context-only sibling.
 // Returns no value.
 func updatePackageSummaryState(state *packageSummaryState, unit parser.Unit, ctx Context) {
-	state.hasInScope = true
+	state.files = append(state.files, unit.File.Path)
 	if !isGoTestFile(unit.File.Path) {
 		state.hasNonTest = true
 	}
@@ -263,7 +263,7 @@ func (r CommentRubricRule) packageSummaryFindings(packages map[string]*packageSu
 	minLines := r.minPackageCommentLines()
 	findings := []finding.Finding{}
 	for _, state := range packages {
-		if !state.hasInScope || state.incomplete || state.bestLines >= minLines {
+		if len(state.files) == 0 || state.incomplete || state.bestLines >= minLines {
 			continue
 		}
 		if !state.hasNonTest && strings.HasSuffix(state.name, "_test") {
@@ -278,9 +278,10 @@ func (r CommentRubricRule) packageSummaryFindings(packages map[string]*packageSu
 			message = fmt.Sprintf("package summary has %d non-empty lines, below required %d lines", state.bestLines, minLines)
 		}
 		findings = append(findings, finding.Finding{
-			Message:  message,
-			File:     targetFile,
-			Location: &finding.Location{Line: 1},
+			Message:      message,
+			PackageFiles: state.files,
+			File:         targetFile,
+			Location:     &finding.Location{Line: 1},
 			Metadata: map[string]any{
 				"kind":      "package",
 				"lines":     state.bestLines,

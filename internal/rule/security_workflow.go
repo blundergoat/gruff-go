@@ -51,14 +51,14 @@ func isWorkflowFile(path string) bool {
 type GitHubActionsUnpinnedActionRule struct{}
 
 // Definition declares the security.github-actions-unpinned-action rule for mutable-ref third-party actions.
-// It returns fixed rule metadata, advisory severity and high confidence, enabled by default with no thresholds.
+// It returns fixed rule metadata, warning severity and high confidence, enabled by default with no thresholds.
 func (GitHubActionsUnpinnedActionRule) Definition() Definition {
 	return Definition{
 		ID:             "security.github-actions-unpinned-action",
 		Title:          "Unpinned GitHub Actions action",
 		Description:    "Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions/* and github/* are exempt.",
 		Pillar:         finding.PillarSecurity,
-		Severity:       finding.SeverityAdvisory,
+		Severity:       finding.SeverityWarning,
 		Confidence:     finding.ConfidenceHigh,
 		DefaultEnabled: true,
 		Tags:           []string{"ci", "github-actions", "security"},
@@ -101,14 +101,14 @@ func (GitHubActionsUnpinnedActionRule) AnalyzeUnit(unit parser.Unit, _ Context) 
 type GitHubActionsRemoteShellRule struct{}
 
 // Definition declares the security.github-actions-remote-shell rule for download-pipe-to-shell run steps.
-// It returns fixed rule metadata, advisory severity and high confidence, enabled by default with no thresholds.
+// It returns fixed rule metadata, warning severity and high confidence, enabled by default with no thresholds.
 func (GitHubActionsRemoteShellRule) Definition() Definition {
 	return Definition{
 		ID:             "security.github-actions-remote-shell",
 		Title:          "Remote script piped to shell in workflow",
 		Description:    "Flags workflow run steps that download a remote script with curl/wget/Invoke-WebRequest and pipe it into a shell (for example `curl … | bash`), which executes unreviewed remote code in CI.",
 		Pillar:         finding.PillarSecurity,
-		Severity:       finding.SeverityAdvisory,
+		Severity:       finding.SeverityWarning,
 		Confidence:     finding.ConfidenceHigh,
 		DefaultEnabled: true,
 		Tags:           []string{"ci", "github-actions", "security"},
@@ -155,14 +155,14 @@ func (GitHubActionsRemoteShellRule) AnalyzeUnit(unit parser.Unit, _ Context) []f
 type GitHubActionsBroadPermissionsRule struct{}
 
 // Definition declares the security.github-actions-broad-permissions rule for blanket write permission grants.
-// It returns fixed rule metadata, advisory severity and high confidence, enabled by default with no thresholds.
+// It returns fixed rule metadata, warning severity and high confidence, enabled by default with no thresholds.
 func (GitHubActionsBroadPermissionsRule) Definition() Definition {
 	return Definition{
 		ID:             "security.github-actions-broad-permissions",
 		Title:          "Broad workflow permissions",
 		Description:    "Flags workflows that grant blanket write access with `permissions: write-all` or a bare `permissions: write`. Scoped grants such as `permissions:` with `contents: write` underneath are not flagged.",
 		Pillar:         finding.PillarSecurity,
-		Severity:       finding.SeverityAdvisory,
+		Severity:       finding.SeverityWarning,
 		Confidence:     finding.ConfidenceHigh,
 		DefaultEnabled: true,
 		Tags:           []string{"ci", "github-actions", "security"},

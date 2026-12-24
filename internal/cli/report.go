@@ -79,19 +79,20 @@ func runReport(args []string, stdout, stderr io.Writer, interactive bool) int {
 	// The default comes from DefaultFailThresholdFor("report"), which is none: report generates an artifact and is not a CI gate.
 	// failOn.report in .gruff-go.yaml overrides that default, and --fail-on wins over both (ADR-010).
 	failOnFlag := string(finding.DefaultFailThresholdFor("report"))
-	flags.StringVar(&failOnFlag, "min-severity", failOnFlag, "refused in 0.6.0; use --fail-on")
+	flags.StringVar(&failOnFlag, "min-severity", failOnFlag, minSeverityFlagHelp)
 	flags.StringVar(&failOnFlag, "fail-on", failOnFlag, "lowest severity that causes exit 1")
 	configPath := flags.String("config", "", "gruff config file (.gruff-go.yaml)")
 	noConfig := flags.Bool("no-config", false, "skip auto-loading default gruff config")
 	baselinePath := flags.String("baseline", "", "baseline file to apply")
 	diffBase := flags.String("diff-base", "", "git base ref for changed-line filtering")
+	profile := registerProfile(flags)
 	displayFlags := registerReportDisplayFlags(flags)
 	includeIgnored := flags.Bool("include-ignored", false, "include gitignored and default-ignored files; paths.ignore still applies")
 	deepScanBudgetRaw := flags.String("deep-scan-budget", "", "override both deep-scan bounds as LINES:BYTES, or disable with off")
 	if err := parseCommandArguments(flags, args); err != nil {
 		return 2
 	}
-	// --min-severity, the old exit-gate spelling, is refused with exit 2 so old scripts never silently get its new display-filter meaning.
+	// Reject the old exit threshold flag so scripts must choose --fail-on explicitly when migrating.
 	if refuseMinSeverity(flags, stderr) {
 		return 2
 	}
@@ -107,6 +108,11 @@ func runReport(args []string, stdout, stderr io.Writer, interactive bool) int {
 	if err != nil {
 		// A typo in --config, or a .gruff-go.yaml with invalid YAML, lands here and report exits 2 before scanning.
 		fmt.Fprintf(stderr, "config: %v\n", err)
+		return 2
+	}
+	// The profile controls which rules run and count toward the grade. Display filters apply only after analysis.
+	registry, cfg, ok = selectedRegistryFor(analyseFlagValues{profile: *profile}, registry, cfg, stderr)
+	if !ok {
 		return 2
 	}
 	failOn, ok := resolveFailOn(failOnFlag, failOnExplicit, cfg, "report", stderr)
@@ -130,6 +136,8 @@ func runReport(args []string, stdout, stderr io.Writer, interactive bool) int {
 		Format:              *format,
 		FailOn:              failOn,
 		Registry:            registry,
+		RestrictedRules:     *profile == "security",
+		ScorePillars:        scoredProfilePillars(*profile, registry),
 		IgnorePaths:         ignorePaths,
 		SensitiveExclusions: sensitiveExclusionsFor(cfg),
 		DeepScanBudget:      deepScanBudget,
@@ -229,7 +237,7 @@ func reportFlagHasSeparateValue(flagArgument string) bool {
 		return false
 	}
 	switch strings.TrimLeft(flagArgument, "-") {
-	case "format", "output", "report-editor-link", "fail-on", "min-severity", "config", "baseline", "diff-base",
+	case "profile", "format", "output", "report-editor-link", "fail-on", "min-severity", "config", "baseline", "diff-base",
 		"show-rule", "hide-rule", "show-pillar", "hide-pillar",
 		"include-rules", "exclude-rules", "include-pillars", "exclude-pillars", "deep-scan-budget":
 		return true

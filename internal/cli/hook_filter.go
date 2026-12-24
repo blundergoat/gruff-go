@@ -23,14 +23,13 @@ func hookFindings(currentFindings []finding.Finding, ruleDefinitions []rule.Defi
 	definitionsByID := hookDefinitionsByID(ruleDefinitions)
 	visibleFindings := []hookFinding{}
 	changedScopeSuppressed := 0
-	// Findings the baseline classifies as reviewed are dropped here and do not add to the suppressed count.
-	unreviewedFindings, err := hookBaseline.newFindings(currentFindings)
+	// Match occurrences before narrowing the scope so an edit cannot claim the baseline match of an unchanged duplicate.
+	candidates, err := hookBaseline.newFindings(currentFindings)
 	// An incompatible baseline stops the hook report before any finding is labeled reviewed or new.
 	if err != nil {
 		return nil, 0, err
 	}
-	// Scope only the complete slice left after one-to-one baseline classification.
-	for _, currentFinding := range unreviewedFindings {
+	for _, currentFinding := range candidates {
 		findingScope := hookScope(currentFinding)
 		// File/project findings need a prior base because no edited line anchors them.
 		if changedScopeEnabled && (findingScope == "file" || findingScope == "project") {
@@ -49,6 +48,43 @@ func hookFindings(currentFindings []finding.Finding, ruleDefinitions []rule.Defi
 	}
 	slices.SortFunc(visibleFindings, compareHookFindings)
 	return visibleFindings, changedScopeSuppressed, nil
+}
+
+// functionSize holds a function-length rule's adjusted line measurement and native band.
+type functionSize struct {
+	lines int
+	limit int
+	band  string
+}
+
+// crossedBy reports whether current grew from the lower band into the upper band under the same line limit.
+func (prior functionSize) crossedBy(current functionSize) bool {
+	return prior.band == "lower" && current.band == "upper" && prior.limit == current.limit && current.lines > prior.lines
+}
+
+// uniqueFunctionSizes returns a map from each declaration identity in findings to its function length, limit and band.
+// A duplicate or incomplete measurement leaves a zero value with no band, so it cannot qualify as a crossing.
+func uniqueFunctionSizes(findings []finding.Finding) map[string]functionSize {
+	sizes := make(map[string]functionSize)
+	for _, candidate := range findings {
+		if candidate.RuleID != "size.function-length" || candidate.Symbol == "" {
+			continue
+		}
+		key, err := candidate.ComputeBaselineIdentity()
+		if err != nil {
+			continue
+		}
+		_, seen := sizes[key]
+		lines, hasLines := candidate.Metadata["lines"].(int)
+		limit, hasLimit := candidate.Metadata["threshold"].(int)
+		band, _ := candidate.Metadata["limitBand"].(string)
+		if seen || !hasLines || !hasLimit {
+			sizes[key] = functionSize{}
+			continue
+		}
+		sizes[key] = functionSize{lines: lines, limit: limit, band: band}
+	}
+	return sizes
 }
 
 // hookDefinitionsByID indexes rules used to complete hook remediation text.

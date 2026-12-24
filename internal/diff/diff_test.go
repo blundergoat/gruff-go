@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
@@ -28,7 +29,7 @@ func TestParseStdinDistinguishesEmptyChangesFromInvalidInput(t *testing.T) {
 	}{
 		{name: "empty pipe"},
 		{name: "file change", patch: headers + "@@ -1 +1 @@\n-old\n+new\n", wantPaths: []string{"main.go"}},
-		{name: "rename", patch: "diff --git a/a.go b/b.go\nsimilarity index 100%\nrename from a.go\nrename to b.go\n"},
+		{name: "rename", patch: "diff --git a/a.go b/b.go\nsimilarity index 100%\nrename from a.go\nrename to b.go\n", wantPaths: []string{"b.go"}},
 		{name: "deleted file", patch: "--- a/gone.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-old\n"},
 		{name: "unrelated text", patch: "git: could not read input\n", wantError: true},
 		{name: "truncated headers", patch: headers, wantError: true},
@@ -94,6 +95,31 @@ func TestParseIgnoresDeletedOnlyFiles(t *testing.T) {
 `))
 	if len(changed.ChangedFiles) != 0 {
 		t.Fatalf("changed files = %#v, want none for deleted-only diff", changed.ChangedFiles)
+	}
+}
+
+// TestBinaryPatchSelectsOnlySurvivingFiles checks a Git binary patch for source files marked -diff.
+// With no text hunks a surviving file needs whole-file review. A deletion has no destination. Returns no value.
+func TestBinaryPatchSelectsOnlySurvivingFiles(t *testing.T) {
+	root := t.TempDir()
+	runGit(t, root, "init", "-q")
+	writeFile(t, root, ".gitattributes", "*.go -diff\n")
+	writeFile(t, root, "old.go", "package sample\n")
+	writeFile(t, root, "file name.go", "package sample\n")
+	runGit(t, root, "add", ".")
+	writeFile(t, root, "file name.go", "package sample\nconst Added = 1\n")
+	if err := os.Remove(filepath.Join(root, "old.go")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, option := range []string{"--binary", "--no-prefix"} {
+		changed, err := ParseStdin(runGitOutput(t, root, "diff", option))
+		if err != nil || !slices.Equal(changed.ChangedFiles, []string{"file name.go"}) {
+			t.Fatalf("git diff %s: files = %v, err = %v", option, changed.ChangedFiles, err)
+		}
+		if _, ok := changed.WholeFiles["file name.go"]; !ok {
+			t.Fatalf("git diff %s lost whole-file review", option)
+		}
 	}
 }
 
@@ -397,7 +423,7 @@ func TestParseStdinHandlesMnemonicQuotedPathsAndRejectsTruncatedHunks(t *testing
 	}
 }
 
-// TestFromModeStagedFailsClosedWhenStagedFileHasUnstagedEdits ensures --diff staged never checks stale disk bytes when index and disk diverge.
+// TestFromModeStagedFailsClosedWhenStagedFileHasUnstagedEdits checks for unstaged edits at scope selection and at the post-scan recheck.
 // Returns no value.
 func TestFromModeStagedFailsClosedWhenStagedFileHasUnstagedEdits(t *testing.T) {
 	root := t.TempDir()
@@ -410,14 +436,254 @@ func TestFromModeStagedFailsClosedWhenStagedFileHasUnstagedEdits(t *testing.T) {
 
 	writeFile(t, root, "main.go", "package main\n\nfunc main() {\n\tprintln(\"staged\")\n}\n")
 	runGit(t, root, "add", "main.go")
-	if _, err := FromMode(context.Background(), root, "staged", []string{"."}); err != nil {
+	staged, err := FromMode(context.Background(), root, "staged", []string{"."})
+	if err != nil {
 		t.Fatalf("clean staged FromMode error = %v", err)
 	}
 
 	writeFile(t, root, "main.go", "package main\n\nfunc main() {\n\tprintln(\"unstaged-fix\")\n}\n")
+	if err := CheckStagedFiles(context.Background(), root, staged.ChangedFiles); err == nil {
+		t.Fatal("post-scan check missed an edit after staged scope resolution")
+	}
 	if _, err := FromMode(context.Background(), root, "staged", []string{"."}); err == nil {
 		t.Fatal("expected FromMode(staged) to fail closed when staged file also has unstaged edits")
 	}
+}
+
+// TestNestedPatchWithCRLF checks that only the nested copy can produce the LF blob in an unstaged patch.
+// Returns no value.
+func TestNestedPatchWithCRLF(t *testing.T) {
+	repo := t.TempDir()
+	pkg := filepath.Join(repo, "pkg")
+	runGit(t, repo, "init", "-q")
+	writeFile(t, repo, ".gitattributes", "*.go -text\n")
+	writeFile(t, repo, "pkg/.gitattributes", "*.go text eol=crlf\n")
+	writeFile(t, repo, "sample.go", "package sample\r\n")
+	writeFile(t, repo, "pkg/sample.go", "package sample\r\n")
+	runGit(t, repo, "add", ".")
+	t.Chdir(pkg)
+	const edited = "package sample\r\n\r\nfunc Added() {}\r\n"
+	writeFile(t, repo, "pkg/sample.go", edited)
+	patch := runGitOutput(t, pkg, "diff", "--relative", "--src-prefix=a/", "--dst-prefix=b/", "--", "sample.go")
+	for _, other := range []string{"package sample\r\n", edited} {
+		// Even identical checkout bytes at the repository root stay CRLF because that path has -text.
+		writeFile(t, repo, "sample.go", other)
+		changed, err := ParseStdinInRoot(context.Background(), pkg, patch)
+		if err != nil || !slices.Equal(changed.ChangedFiles, []string{"sample.go"}) {
+			t.Fatalf("CRLF patch: files=%v err=%v, want [sample.go]", changed.ChangedFiles, err)
+		}
+	}
+	// A saved patch still identifies the nested destination after it leaves the index.
+	runGit(t, repo, "rm", "--cached", "-f", "pkg/sample.go")
+	if changed, err := ParseStdinInRoot(context.Background(), pkg, patch); err != nil || !slices.Equal(changed.ChangedFiles, []string{"sample.go"}) {
+		t.Fatalf("untracked CRLF destination: files=%v err=%v", changed.ChangedFiles, err)
+	}
+	// The LF copy now matches exactly, so a possible conversion in pkg cannot take the edit away from it.
+	writeFile(t, repo, "sample.go", "package sample\n\nfunc Added() {}\n")
+	if changed, err := ParseStdinInRoot(context.Background(), pkg, patch); err != nil || len(changed.ChangedFiles) != 0 {
+		t.Fatalf("exact match at root: files=%v err=%v, want []", changed.ChangedFiles, err)
+	}
+
+	// The root file entered the index with CRLF. Automatic conversion respects that history, while forced text overrides it.
+	writeFile(t, repo, "sample.go", edited)
+	runGit(t, repo, "config", "core.autocrlf", "true")
+	for _, attr := range []string{"text=auto", "!text", "text"} {
+		writeFile(t, repo, ".gitattributes", "*.go "+attr+"\n")
+		want := []string{"sample.go"}
+		if attr == "text" {
+			want = nil
+		}
+		if changed, err := ParseStdinInRoot(context.Background(), pkg, patch); err != nil || !slices.Equal(changed.ChangedFiles, want) {
+			t.Errorf("root %s with CRLF in index: files=%v err=%v, want %v", attr, changed.ChangedFiles, err, want)
+		}
+	}
+}
+
+// TestIntermediateLaunch checks that a launch-relative patch reaches a module below the current directory.
+// Returns no value.
+func TestIntermediateLaunch(t *testing.T) {
+	repo := t.TempDir()
+	runGit(t, repo, "init", "-q")
+	writeFile(t, repo, "pkg/sub/sample.go", "package sample\n")
+	t.Chdir(filepath.Join(repo, "pkg"))
+	patch := []byte("diff --git a/sub/sample.go b/sub/sample.go\n--- a/sub/sample.go\n+++ b/sub/sample.go\n@@ -1 +1 @@\n-old\n+new\n")
+	changed, err := ParseStdinInRoot(context.Background(), filepath.Join(repo, "pkg/sub"), patch)
+	if err != nil || !slices.Equal(changed.ChangedFiles, []string{"sample.go"}) {
+		t.Fatalf("intermediate launch: files=%v err=%v", changed.ChangedFiles, err)
+	}
+}
+
+// TestMnemonicSiblingPatch distinguishes a real sibling edit from an unresolved mnemonic prefix.
+// Returns no value.
+func TestMnemonicSiblingPatch(t *testing.T) {
+	repo := t.TempDir()
+	writeFile(t, repo, "pkg/go.mod", "module example.com/pkg\n")
+	writeFile(t, repo, "other/a.go", "package other\n")
+	runGit(t, repo, "init", "-q")
+	t.Chdir(repo)
+	patch := "diff --git i/other/a.go w/other/a.go\n--- i/other/a.go\n+++ w/other/a.go\n@@ -1 +1 @@\n-old\n+package other\n"
+	changed, err := ParseStdinInRoot(context.Background(), filepath.Join(repo, "pkg"), []byte(patch))
+	if err != nil || len(changed.ChangedFiles) != 0 {
+		t.Fatalf("sibling patch: files=%v err=%v, want an empty selection", changed.ChangedFiles, err)
+	}
+}
+
+// TestParseStdinInRootRefusesReversedPatches checks that git diff -R cannot pass as clean, while a real move between folders named b/ and a/ still can.
+// Returns no value.
+func TestParseStdinInRootRefusesReversedPatches(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "main.go", "package main\n")
+	hunk := "@@ -1 +1 @@\n-old\n+new\n"
+	reversed := map[string]string{
+		"new file":           "diff --git i/main.go c/main.go\ndeleted file mode 100644\n--- i/main.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-package main\n",
+		"rename":             "diff --git b/main.go a/old.go\nsimilarity index 100%\nrename from main.go\nrename to old.go\n",
+		"rename with spaces": "diff --git i/my main.go c/my old.go\nsimilarity index 100%\nrename from my main.go\nrename to my old.go\n",
+		"after a valid file": "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n" + hunk + "diff --git b/b.go a/b.go\n--- b/b.go\n+++ a/b.go\n" + hunk,
+	}
+	for _, pair := range []string{"ba", "wi", "wc", "wo", "ic", "21"} {
+		source, destination := pair[:1]+"/main.go", pair[1:]+"/main.go"
+		reversed[pair] = "diff --git " + source + " " + destination + "\n--- " + source + "\n+++ " + destination + "\n" + hunk
+	}
+	for name, patch := range reversed {
+		if changed, err := ParseStdinInRoot(context.Background(), root, []byte(patch)); err == nil || !strings.Contains(err.Error(), "without -R") {
+			t.Errorf("%s: files=%v err=%v, want a reversed-patch error", name, changed.ChangedFiles, err)
+		}
+	}
+	literal := map[string]string{
+		"i/new.go":    "diff --git w/old.go i/new.go\nsimilarity index 100%\nrename from w/old.go\nrename to i/new.go\n",
+		"a/my new.go": "diff --git b/my old.go a/my new.go\nsimilarity index 100%\nrename from b/my old.go\nrename to a/my new.go\n",
+		"b/my a/a.go": "diff --git b/my a/a.go b/my a/a.go\n--- b/my a/a.go\n+++ b/my a/a.go\n" + hunk,
+		"i/my new.go": "diff --git w/my old.go i/my new.go\nsimilarity index 100%\ncopy from w/my old.go\ncopy to i/my new.go\n",
+		"w/my i/a.go": "diff --git w/my i/a.go w/my i/a.go\n--- w/my i/a.go\n+++ w/my i/a.go\n" + hunk,
+	}
+	for want, patch := range literal {
+		if changed, err := ParseStdinInRoot(context.Background(), root, []byte(patch)); err != nil || !slices.Equal(changed.ChangedFiles, []string{want}) {
+			t.Errorf("literal folders: files=%v err=%v, want [%s]", changed.ChangedFiles, err, want)
+		}
+	}
+}
+
+// TestParseStdinInRootResolvesNestedPatchesAndTies checks which files a nested scan sees when Git paths have two possible roots.
+// Returns no value.
+func TestParseStdinInRootResolvesNestedPatchesAndTies(t *testing.T) {
+	repo := t.TempDir()
+	pkg := filepath.Join(repo, "pkg")
+	writeFile(t, repo, "pkg/go.mod", "module example.com/pkg\n\ngo 1.24\n")
+	writeFile(t, repo, "pkg/edited.go", "package pkg\n\nfunc Base() int { return 1 }\n")
+	writeFile(t, repo, "pkg/rename_old.go", "package pkg\n\nfunc Moved() int { return 2 }\n")
+	writeFile(t, repo, "src/twin.go", "package twin\n\nfunc Base() int { return 1 }\n")
+	writeFile(t, repo, "pkg/src/twin.go", "package twin\n\nfunc Base() int { return 1 }\n")
+	writeFile(t, repo, "src/distinct.go", "package distinct\n\nfunc Clean() int { return 0 }\n")
+	writeFile(t, repo, "pkg/src/distinct.go", "package distinct\n\nfunc Base() int { return 1 }\n")
+	runGit(t, repo, "init", "-q")
+	runGit(t, repo, "config", "diff.mnemonicPrefix", "true")
+	runGit(t, repo, "config", "user.email", "test@example.test")
+	runGit(t, repo, "config", "user.name", "test")
+	runGit(t, repo, "add", ".")
+	runGit(t, repo, "commit", "-q", "-m", "initial")
+
+	t.Chdir(pkg)
+	ctx := context.Background()
+
+	// Both path formats select edited.go. A patch relative to pkg also works when the caller selects pkg from its parent.
+	writeFile(t, repo, "pkg/edited.go", "package pkg\n\nfunc Base() int { return 1 }\nfunc Added() int { return 3 }\n")
+	relPatch := runGitOutput(t, pkg, "diff", "--relative", "--unified=0", "--", "edited.go")
+	noRelPatch := runGitOutput(t, pkg, "diff", "--no-relative", "--unified=0", "--", "edited.go")
+	t.Run("target from parent", func(t *testing.T) {
+		t.Chdir(repo)
+		changed, err := ParseStdinInRoot(ctx, pkg, relPatch)
+		if err != nil || !slices.Equal(changed.ChangedFiles, []string{"edited.go"}) {
+			t.Fatalf("parent launch: files=%v err=%v, want [edited.go]", changed.ChangedFiles, err)
+		}
+	})
+	for name, patch := range map[string][]byte{"relative": relPatch, "no-relative": noRelPatch} {
+		changed, err := ParseStdinInRoot(ctx, pkg, patch)
+		if err != nil || !slices.Equal(changed.ChangedFiles, []string{"edited.go"}) {
+			t.Fatalf("%s edit: files=%v err=%v, want [edited.go]", name, changed.ChangedFiles, err)
+		}
+	}
+	runGit(t, repo, "reset", "--hard", "-q", "HEAD")
+
+	// A pure rename has no hunks, so the entire destination file is in scope with either path format.
+	runGit(t, repo, "mv", "pkg/rename_old.go", "pkg/rename_new.go")
+	renameRel := runGitOutput(t, pkg, "diff", "--cached", "-M100%", "--relative")
+	renameNoRel := runGitOutput(t, pkg, "diff", "--cached", "-M100%", "--no-relative")
+	for name, patch := range map[string][]byte{"rename-rel": renameRel, "rename-no-rel": renameNoRel} {
+		changed, err := ParseStdinInRoot(ctx, pkg, patch)
+		if err != nil || !slices.Equal(changed.ChangedFiles, []string{"rename_new.go"}) {
+			t.Fatalf("%s: files=%v err=%v, want [rename_new.go]", name, changed.ChangedFiles, err)
+		}
+		if _, whole := changed.WholeFiles["rename_new.go"]; !whole {
+			t.Fatalf("%s: expected rename_new.go to be marked whole-file", name)
+		}
+	}
+	runGit(t, repo, "reset", "--hard", "-q", "HEAD")
+
+	// Identical content at both paths favors the repository root. That puts src/twin.go outside the selected project.
+	writeFile(t, repo, "src/twin.go", "package twin\n\nfunc Base() int { return 1 }\nfunc Added() int { return 3 }\n")
+	writeFile(t, repo, "pkg/src/twin.go", "package twin\n\nfunc Base() int { return 1 }\nfunc Added() int { return 3 }\n")
+	tiePatch := runGitOutput(t, pkg, "diff", "--relative", "--unified=0", "--", "src/twin.go")
+	if changed, err := ParseStdinInRoot(ctx, pkg, tiePatch); err != nil || len(changed.ChangedFiles) != 0 {
+		t.Fatalf("collision tie: files=%v err=%v, want []", changed.ChangedFiles, err)
+	}
+	runGit(t, repo, "reset", "--hard", "-q", "HEAD")
+
+	// Only the copy under pkg has the new content.
+	writeFile(t, repo, "pkg/src/distinct.go", "package distinct\n\nfunc Base() int { return 1 }\nfunc Added() int { return 3 }\n")
+	distinctPatch := runGitOutput(t, pkg, "diff", "--relative", "--unified=0", "--", "src/distinct.go")
+	if changed, err := ParseStdinInRoot(ctx, pkg, distinctPatch); err != nil || !slices.Equal(changed.ChangedFiles, []string{"src/distinct.go"}) {
+		t.Fatalf("distinct blob: files=%v err=%v, want [src/distinct.go]", changed.ChangedFiles, err)
+	}
+	// The selected version may still be staged after another save changed the working copy.
+	runGit(t, pkg, "add", "src/distinct.go")
+	writeFile(t, repo, "pkg/src/distinct.go", "package distinct\n")
+	if changed, err := ParseStdinInRoot(ctx, pkg, distinctPatch); err != nil || !slices.Equal(changed.ChangedFiles, []string{"src/distinct.go"}) {
+		t.Fatalf("staged blob: files=%v err=%v, want [src/distinct.go]", changed.ChangedFiles, err)
+	}
+	runGit(t, repo, "reset", "--hard", "-q", "HEAD")
+
+	// Each root matches one blob. The extra filename under pkg cannot break a tie on content.
+	writeFile(t, repo, "src/twin.go", "package twin\n\nfunc Base() int { return 1 }\nfunc Added() int { return 3 }\n")
+	writeFile(t, repo, "pkg/edited.go", "package pkg\n\nfunc Base() int { return 1 }\nfunc Added() int { return 3 }\n")
+	mixedPatch := append(
+		runGitOutput(t, repo, "diff", "--no-relative", "--unified=0", "--", "src/twin.go"),
+		runGitOutput(t, pkg, "diff", "--relative", "--unified=0", "--", "edited.go")...,
+	)
+	if changed, err := ParseStdinInRoot(ctx, pkg, mixedPatch); err != nil || len(changed.ChangedFiles) != 0 {
+		t.Fatalf("mixed-root tie: files=%v err=%v, want []", changed.ChangedFiles, err)
+	}
+}
+
+// TestParseStdinRejectsTraversalAndTruncatedRenameWithEdits confirms stdin rejects outside-root paths and truncated +++ headers.
+// Returns no value.
+func TestParseStdinRejectsTraversalAndTruncatedRenameWithEdits(t *testing.T) {
+	traversal := []byte("--- a/old.go\n+++ ../outside.go\n@@ -1 +1 @@\n-old\n+new\n")
+	if _, err := ParseStdin(traversal); err == nil {
+		t.Fatal("expected path traversal stdin patch to fail")
+	}
+	absPath := []byte("--- /dev/null\n+++ /etc/passwd\n@@ -0,0 +1 @@\n+x\n")
+	if _, err := ParseStdin(absPath); err == nil {
+		t.Fatal("expected absolute stdin patch path to fail")
+	}
+	truncatedRename := []byte("diff --git a/old.go b/new.go\nsimilarity index 80%\nrename from old.go\nrename to new.go\n--- a/old.go\n+++ b/new.go\n")
+	if _, err := ParseStdin(truncatedRename); err == nil {
+		t.Fatal("expected rename-with-edits patch truncated before @@ to fail")
+	}
+}
+
+// runGitOutput executes git with args in dir and returns stdout, failing the test on error.
+func runGitOutput(t *testing.T, dir string, args ...string) []byte {
+	t.Helper()
+	if len(args) > 0 && args[0] == "diff" {
+		args = append([]string{"diff", "--src-prefix=a/", "--dst-prefix=b/"}, args[1:]...)
+	}
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git %v failed: %v", args, err)
+	}
+	return out
 }
 
 // runGit executes a git command inside root and fails the test on errors.
@@ -444,5 +710,99 @@ func writeFile(t *testing.T, root, rel, contents string) {
 	}
 	if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestParseStdinHardeningRegressions covers truncated edited renames, unmatched mnemonic prefixes, hunk-body +++ lines, and mode/empty-file sections.
+// Returns no value.
+func TestParseStdinHardeningRegressions(t *testing.T) {
+	// A truncated edited rename carrying distinct index blobs without ---/+++ must fail closed.
+	truncatedRename := []byte("diff --git a/old.go b/new.go\nsimilarity index 81%\nrename from old.go\nrename to new.go\nindex 1111111..2222222 100644\n")
+	if _, err := ParseStdin(truncatedRename); err == nil {
+		t.Fatal("expected truncated edited rename to fail")
+	}
+
+	// An added source line reading "++ /detail" ("+++ /detail" inside a hunk) must not trigger path-traversal refusal.
+	hunkPlusLine := []byte("diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1,1 +1,2 @@\n package main\n+++ /detail\n")
+	if got, err := ParseStdin(hunkPlusLine); err != nil || len(got.ChangedFiles) != 1 || got.ChangedFiles[0] != "main.go" {
+		t.Fatalf("ParseStdin(hunkPlusLine) = (%#v, %v), want main.go", got.ChangedFiles, err)
+	}
+
+	// Git omits hunks for permission changes and empty files. The surviving paths must still be selected.
+	modeAndEmpty := []byte(
+		"diff --git a/script.go b/script.go\nold mode 100644\nnew mode 100755\n" +
+			"diff --git b/my tool.go b/my tool.go\nold mode 100644\nnew mode 100755\n" +
+			"diff --git a/empty.go b/empty.go\nnew file mode 100644\nindex 0000000..e69de29\n" +
+			"diff --git a/gone.go b/gone.go\ndeleted file mode 100644\nindex 473a0f4..0000000\n",
+	)
+	parsedMode, err := ParseStdin(modeAndEmpty)
+	if err != nil {
+		t.Fatalf("ParseStdin(modeAndEmpty) error = %v", err)
+	}
+	if !FileChanged(parsedMode, "script.go") || !FileChanged(parsedMode, "empty.go") {
+		t.Fatalf("modeAndEmpty ChangedFiles = %#v, want script.go and empty.go", parsedMode.ChangedFiles)
+	}
+	if _, whole := parsedMode.WholeFiles["empty.go"]; !whole {
+		t.Fatalf("empty.go not marked WholeFiles: %#v", parsedMode.WholeFiles)
+	}
+	if !FileChanged(parsedMode, "b/my tool.go") || FileChanged(parsedMode, "my tool.go") {
+		t.Errorf("lost literal b/ directory in unprefixed diff: %v", parsedMode.ChangedFiles)
+	}
+
+	// Mnemonic-prefix headers matching no project file must fail closed in ParseStdinInRoot, including paths with spaces.
+	root := t.TempDir()
+	writeFile(t, root, "main.go", "package main\n")
+	unmatchedMnemonic := []byte("diff --git i/missing.go w/missing.go\n--- i/missing.go\n+++ w/missing.go\n@@ -1 +1 @@\n-old\n+new\n")
+	if _, err := ParseStdinInRoot(context.Background(), root, unmatchedMnemonic); err == nil {
+		t.Fatal("expected unmatched mnemonic-prefix stdin patch to fail in ParseStdinInRoot")
+	}
+	spacedMnemonic := []byte("diff --git i/my dir/missing.go w/my dir/missing.go\n--- i/my dir/missing.go\n+++ w/my dir/missing.go\n@@ -1 +1 @@\n-old\n+new\n")
+	if _, err := ParseStdinInRoot(context.Background(), root, spacedMnemonic); err == nil {
+		t.Fatal("expected space-bearing unmatched mnemonic-prefix stdin patch to fail in ParseStdinInRoot")
+	}
+
+	// A git format-patch commit message starting with "new mode " before the first diff --git header must not be rejected.
+	formatPatch := []byte("From 1234 Mon Sep 17 00:00:00 2001\nSubject: [PATCH] modes\n\nnew mode keeps permissions intact.\n\n" +
+		"diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n")
+	if got, err := ParseStdin(formatPatch); err != nil || !FileChanged(got, "main.go") {
+		t.Fatalf("ParseStdin(formatPatch) = (%#v, %v), want main.go", got.ChangedFiles, err)
+	}
+
+	// Reject the whole patch if a section is incomplete or a path would escape the scan root.
+	invalidPatches := map[string]string{
+		"unpaired-mode":                     "diff --git a/f b/f\nnew mode 100755\n",
+		"unpaired-rename":                   "diff --git a/f b/g\nrename to g\n",
+		"mismatched-copy":                   "diff --git a/f b/g\ncopy from f\nrename to g\n",
+		"zero-old-start":                    "--- a/f\n+++ b/f\n@@ -0 +1 @@\n-a\n+b\n",
+		"zero-new-start":                    "--- a/f\n+++ b/f\n@@ -1 +0 @@\n-a\n+b\n",
+		"missing-binary":                    "diff --git a/f b/f\nGIT binary patch\n",
+		"truncated-binary":                  "diff --git a/f b/f\nGIT binary patch\nliteral 12\nKcmZQzU|?Wi00961\n",
+		"short-base85-row":                  "diff --git a/f b/f\nGIT binary patch\nliteral 3\nKcmZQzVg>*J\n\n",
+		"third-binary-block":                "diff --git a/f b/f\nGIT binary patch\nliteral 0\nHcmV?d00001\n\nliteral 0\nHcmV?d00001\n\nliteral 0\nHcmV?d00001\n\n",
+		"out-of-section-binary":             "GIT binary patch\nliteral 0\nHcmV?d00001\n\n",
+		"truncated-binary-files":            "diff --git a/f b/f\nBinary files a/f\n",
+		"invalid-octal-new-mode":            "diff --git a/f b/f\nold mode 100644\nnew mode invalid\n",
+		"invalid-octal-new-file-mode":       "diff --git a/f b/f\nnew file mode 100649\nindex 0000000..e69de29\n",
+		"lone-new-file-mode":                "diff --git a/f b/f\nnew file mode 100644\n",
+		"truncated-addition":                "diff --git a/main.go b/main.go\nnew file mode 100644\nindex 0000000..abc1234\n",
+		"reversed-empty-addition":           "diff --git a/f b/f\nnew file mode 100644\nindex e69de29..0000000\n",
+		"reversed-empty-deletion":           "diff --git a/f b/f\ndeleted file mode 100644\nindex 0000000..e69de29\n",
+		"equal-ids-deletion":                "diff --git a/f b/f\ndeleted file mode 100644\nindex 1234567..1234567\n",
+		"second-index-hides-addition":       "diff --git a/f b/f\nnew file mode 100644\nindex 0000000..1234567\nindex 0000000..e69de29\n",
+		"second-index-after-equal-ids":      "diff --git a/f b/f\nnew file mode 100644\nindex 1234567..1234567\nindex 0000000..e69de29\n",
+		"conflicting-file-modes":            "diff --git a/f b/f\nnew file mode 100644\ndeleted file mode 100644\nindex 0000000..e69de29\n",
+		"surplus-after-marker":              "--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n\\ No newline at end of file\n+extra\n",
+		"similarity-truncated-before-index": "diff --git a/old.go b/new.go\nsimilarity index 74%\nrename from old.go\nrename to new.go\n",
+		"surplus-hunk-line":                 "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n+extra\n",
+		"trailing-minus-header":             "diff --git a/a.go b/a.go\n--- a/a.go\n+++ b/a.go\n@@ -1 +1 @@\n-old\n+new\n--- a/b.go\n",
+		"unpaired-plus-header":              "+++ b/main.go\n@@ -1 +1 @@\n-old\n+new\n",
+		"empty-b-destination":               "diff --git a/main.go b/main.go\n--- a/main.go\n+++ b/\n@@ -1 +1 @@\n-old\n+new\n",
+		"traversal-in-spaced-git-header":    "diff --git a/my file.go b/../escape.go\n--- a/my file.go\n+++ b/../escape.go\n@@ -1 +1 @@\n-old\n+new\n",
+		"traversal-in-rename-from":          "diff --git a/old.go b/new.go\nsimilarity index 100%\nrename from ../old.go\nrename to new.go\n",
+	}
+	for name, patch := range invalidPatches {
+		if _, err := ParseStdin([]byte(patch)); err == nil {
+			t.Fatalf("expected invalid stdin patch %s to fail", name)
+		}
 	}
 }

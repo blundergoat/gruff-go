@@ -34,7 +34,12 @@ func TestCommandsRejectUnusedPositionalArguments(t *testing.T) {
 		{
 			name:            "list-rules",
 			arguments:       []string{"list-rules", "--no-config", "main.go"},
-			expectedMessage: "list-rules takes no positional arguments",
+			expectedMessage: "unknown rule",
+		},
+		{
+			name:            "extra rule ID",
+			arguments:       []string{"list-rules", "size.file-length", "size.file-length"},
+			expectedMessage: "list-rules takes at most one rule ID",
 		},
 		{
 			// The dashboard names scan targets through flags, so an operand here is a target the
@@ -73,6 +78,69 @@ func TestCommandsRejectUnusedPositionalArguments(t *testing.T) {
 				t.Fatalf("stdout = %q, want empty so machine consumers never receive prose", stdout)
 			}
 		})
+	}
+}
+
+// TestSecurityProfile checks which pillars analyse and report score and how the profile overrides project exclusions.
+// CLI selectors can narrow the profile. Including an unrelated rule or excluding every pillar is a usage error. Returns no value.
+func TestSecurityProfile(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "main.go", "package main\n\nfunc main() {}\n")
+	t.Chdir(root)
+	for _, command := range []string{"analyse", "report"} {
+		code, out, stderr := captureCLIResult([]string{command, "main.go", "--no-config", "--profile", "security", "--format", "json"})
+		var envelope struct {
+			Score struct {
+				ScoredPillars []string `json:"scoredPillars"`
+			} `json:"score"`
+		}
+		if err := json.Unmarshal(out, &envelope); err != nil || code != 0 {
+			t.Fatalf("%s: exit %d, %s (%v)", command, code, stderr, err)
+		}
+		if got := strings.Join(envelope.Score.ScoredPillars, ","); got != "security,sensitive-data" {
+			t.Fatalf("%s scored %s", command, got)
+		}
+	}
+	code, _, stderr := captureCLIResult([]string{"analyse", "--profile", "security", "--include-rule", "size.file-length"})
+	if code != 2 || !strings.Contains(stderr, "--include-rule") {
+		t.Fatalf("incompatible rule: exit %d, %s", code, stderr)
+	}
+	writeFile(t, root, ".gruff-go.yaml", `schemaVersion: gruff-go.config.v0.1
+selection:
+  excludePillars: [security]
+rules:
+  security.github-actions-unpinned-action:
+    enabled: false
+`)
+	writeFile(t, root, ".github/workflows/check.yml", "jobs:\n  test:\n    steps:\n      - uses: somevendor/action@main\n")
+	args := []string{"analyse", "--format", "json", "--profile", "security", "--exclude-pillar"}
+	result, code := runBaselineGateAnalyse(t, append(args, "sensitive-data", ".")...)
+	if code != 1 || len(result.Findings) != 1 || result.Findings[0].RuleID != "security.github-actions-unpinned-action" ||
+		len(result.Score.Pillars) != 1 || result.Score.Pillars[0].Pillar != "security" {
+		t.Fatalf("profile overrides: exit %d, findings %+v, pillars %+v", code, result.Findings, result.Score.Pillars)
+	}
+	if code, _, _ := captureCLIResult(append(args, "security,sensitive-data", ".")); code != 2 {
+		t.Fatalf("excluding both profile pillars: exit %d, want 2", code)
+	}
+}
+
+// TestRuleDetail checks that the operand opens a detailed definition in each output format.
+// Returns no value.
+func TestRuleDetail(t *testing.T) {
+	for _, format := range []string{"text", "json"} {
+		code, out, stderr := captureCLIResult([]string{"list-rules", "size.file-length", "--format", format, "--no-config"})
+		if code != 0 || !strings.Contains(string(out), "size.file-length") {
+			t.Fatalf("detail: %s %s", out, stderr)
+		}
+		if format == "text" && !strings.Contains(string(out), "Default severity:") {
+			t.Fatalf("missing rule detail: %s", out)
+		}
+		if format == "json" {
+			var detail ruleListDefinition
+			if err := json.Unmarshal(out, &detail); err != nil || detail.ID != "size.file-length" || detail.Description == "" {
+				t.Fatalf("rule detail: %s (%v)", out, err)
+			}
+		}
 	}
 }
 
@@ -568,14 +636,10 @@ func TestLaunchIgnoresApplyBeforeChangingProject(t *testing.T) {
 	}
 }
 
-// assertLaunchFileScannedBesideExcludedLink runs the hook on own.go and the excluded alias/app.go in the fixture of TestLaunchIgnoresApplyBeforeChangingProject.
-//
-// Every finding must belong to own.go, and alias/app.go must be the only skipped path, matched by the alias/** config pattern.
-// The check runs with the config discovered and again with it passed as --config.
-// Returns no value.
+// assertLaunchFileScannedBesideExcludedLink checks that the hook scans own.go and skips only alias/app.go under the alias/** pattern.
+// It uses t to check both automatic config discovery and an explicit --config. Returns no value.
 func assertLaunchFileScannedBesideExcludedLink(t *testing.T) {
 	t.Helper()
-	// The launch project owns the exclusion whether the CLI discovers its config or the user supplies it.
 	for _, config := range [][]string{nil, {"--config", ".gruff-go.yaml"}} {
 		args := append([]string{"hook", "--format", "json", "own.go", "alias/app.go"}, config...)
 		report, code := runHookReport(t, args...)

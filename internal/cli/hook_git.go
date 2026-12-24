@@ -18,6 +18,23 @@ import (
 	"strings"
 )
 
+// hookSizeCommit resolves mode to the commit used for both the diff and the prior scan in root. ctx bounds the Git command.
+// It returns the commit ID or an error if Git fails or prints more than one line.
+func hookSizeCommit(ctx context.Context, root, mode string) (string, error) {
+	if mode == "working-tree" {
+		mode = "HEAD"
+	}
+	command := exec.CommandContext(ctx, "git", "-c", "core.warnAmbiguousRefs=true", "rev-parse", "--verify", "--end-of-options", mode+"^{commit}")
+	command.Dir = root
+	output, err := command.CombinedOutput()
+	commit := strings.TrimSpace(string(output))
+	// Git can choose a revision and still warn about an ambiguous name. CombinedOutput includes that warning alongside the ID.
+	if err != nil || strings.ContainsAny(commit, "\r\n") {
+		return "", fmt.Errorf("cannot resolve a unique Git commit for %q", mode)
+	}
+	return commit, nil
+}
+
 // gitTreeEntry describes one regular blob entry returned by git ls-tree for base-tree materialization.
 type gitTreeEntry struct {
 	sha  string
@@ -30,7 +47,8 @@ type gitTreeEntry struct {
 // export-ignore (for example on .github/workflows/) never hides committed files from new-only comparison.
 //
 // root is the repository git runs in, ref the commit or tree to export, and paths the hook's inputs (empty exports the whole tree).
-// It returns the temp directory and cleanup func (empty when nothing exists at ref), or an error and nil cleanup if git or file writes fail.
+// It returns the temporary directory and a cleanup function. The directory is empty when all requested files are new.
+// A Git or filesystem failure returns an error and no cleanup function.
 func exportGitTree(ctx context.Context, root, ref string, paths []string) (string, func(), error) {
 	if strings.HasPrefix(ref, "-") {
 		return "", nil, fmt.Errorf("git base ref %q must not start with '-'", ref)

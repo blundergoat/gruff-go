@@ -567,7 +567,7 @@
             "title": "Broad workflow permissions",
             "description": "Flags workflows that grant blanket write access with `permissions: write-all` or a bare `permissions: write`. Scoped grants such as `permissions:` with `contents: write` underneath are not flagged.",
             "pillar": "security",
-            "severity": "advisory",
+            "severity": "warning",
             "confidence": "high",
             "capability": "parser",
             "defaultEnabled": true,
@@ -599,7 +599,7 @@
             "title": "Remote script piped to shell in workflow",
             "description": "Flags workflow run steps that download a remote script with curl/wget/Invoke-WebRequest and pipe it into a shell (for example `curl … | bash`), which executes unreviewed remote code in CI.",
             "pillar": "security",
-            "severity": "advisory",
+            "severity": "warning",
             "confidence": "high",
             "capability": "parser",
             "defaultEnabled": true,
@@ -631,7 +631,7 @@
             "title": "Unpinned GitHub Actions action",
             "description": "Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions/* and github/* are exempt.",
             "pillar": "security",
-            "severity": "advisory",
+            "severity": "warning",
             "confidence": "high",
             "capability": "parser",
             "defaultEnabled": true,
@@ -1500,6 +1500,6 @@
   "suppressions": [],
   "tool": {
     "name": "gruff-go",
-    "version": "0.7.0"
+    "version": "0.8.0"
   }
 }

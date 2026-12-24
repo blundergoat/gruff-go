@@ -36,6 +36,46 @@ func TestAnalyseNoBaselineOverridesBaseline(t *testing.T) {
 	}
 }
 
+// TestBinaryEditReportsNUL checks that Git's binary marker still sends the edited source to the parser.
+// Both commands must report the invalid file even though Git supplies no line numbers. Returns no value.
+func TestBinaryEditReportsNUL(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	hookRunGit(t, root, "init", "-q")
+	writeFile(t, root, "sample.go", "package sample\n")
+	hookRunGit(t, root, "add", "sample.go")
+	writeFile(t, root, "sample.go", "package sample\n// raw: \x00\n")
+
+	report, code := runBaselineGateAnalyse(t, "analyse", "--no-config", "--format", "json", "--diff", "unstaged", ".")
+	if code != 2 || len(report.Diagnostics) != 1 || report.Diagnostics[0].Type != "parse" || !strings.Contains(report.Diagnostics[0].Message, "NUL byte") {
+		t.Errorf("analyse exit %d, diagnostics %+v", code, report.Diagnostics)
+	}
+	hook, code := runHookReport(t, "hook", "--no-config", "--diff", "unstaged", ".")
+	if code != 2 || len(hook.Diagnostics) != 1 || hook.Diagnostics[0].Type != "parse" ||
+		hook.Diagnostics[0].File != "sample.go" || hook.Diagnostics[0].Severity != "fatal" {
+		t.Errorf("hook exit %d, diagnostics %+v", code, hook.Diagnostics)
+	}
+}
+
+// TestAnalyseRangesOverrideStaged runs outside Git so an accidental index check would fail the scan.
+// Several rules can report the same symbol. Every finding must belong to the function selected by line 5.
+// Returns no value.
+func TestAnalyseRangesOverrideStaged(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "two.go", doubleComplexFixture())
+	t.Chdir(root)
+
+	report := runAnalyseReport(t, "analyse", "--format", "json", "--fail-on", "none", "--no-config", "--no-baseline", "--changed-ranges", "5-5", "--diff", "staged", "two.go")
+	if report.Diff.Base != "explicit" || len(report.Findings) == 0 || len(report.Diagnostics) != 0 {
+		t.Fatalf("range scan: diff=%+v, findings=%v, diagnostics=%v", report.Diff, report.Findings, report.Diagnostics)
+	}
+	for _, finding := range report.Findings {
+		if finding.Symbol != "RiskyOne" {
+			t.Fatalf("unexpected finding outside the requested symbol: %+v", finding)
+		}
+	}
+}
+
 // TestAnalyseRefusesChangedRangesItCannotScope pins that analyse exits 2, not a whole-tree scan, on a --changed-ranges value it cannot use.
 //
 // An empty value is malformed for the same reason a garbled one is: the caller asked for a scoped run and named nothing.

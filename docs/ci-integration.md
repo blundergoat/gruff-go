@@ -4,6 +4,8 @@
 
 This page is a copy-paste cheat sheet for common runners and the recommended rollout pattern for existing codebases.
 
+The install commands pin the published `v0.7.0` release. Before moving to `v0.8.0`, review the [GitHub Actions severity changes](../UPGRADING.md) for jobs that use `--fail-on warning`.
+
 > **Flag ordering.** Flags may appear before, between, or after path arguments. `--` ends flag parsing; use `gruff-go analyse -- -leading-dash-path` when a path begins with `-`.
 
 ## Recommended rollout pattern
@@ -81,7 +83,7 @@ jobs:
           go-version: '1.27'  # the Go that builds gruff-go decides which syntax it can parse
 
       - name: Install gruff-go
-        run: go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.6.0
+        run: go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.7.0
 
       - name: Scan (diff-mode for PRs, full for push)
         run: |
@@ -135,7 +137,7 @@ gruff-go:
   image: golang:1.27
   stage: test
   script:
-    - go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.6.0
+    - go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.7.0
     - gruff-go analyse --baseline gruff-baseline.json --format sarif --fail-on none . > gruff-report.sarif
   artifacts:
     when: always
@@ -164,7 +166,7 @@ jobs:
       - checkout
       - run:
           name: Install gruff-go
-          command: go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.6.0
+          command: go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.7.0
       - run:
           name: Scan
           command: gruff-go analyse --baseline gruff-baseline.json .
@@ -188,7 +190,7 @@ pipeline {
     stages {
         stage('gruff-go') {
             steps {
-                sh 'go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.6.0'
+                sh 'go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.7.0'
                 sh 'gruff-go analyse --baseline gruff-baseline.json --format sarif . > gruff-report.sarif'
             }
             post {
@@ -226,11 +228,11 @@ The one flag most CI configurations end up tuning:
 
 - `--fail-on` - the binary default is **per command**, not a single value: `advisory` for the gating command (`analyse`) and `none` for `summary` and the artifact generators (`report`, `dashboard`). A CI job that gates on `summary` passes `--fail-on` or sets `failOn.summary`. [`configuration.md`](configuration.md#failon) carries the authoritative table. `advisory` is the broadest gate: every finding can fail the run. `warning` narrows the gate to warning and error findings; `error` narrows it to error findings only; `none` disables finding-driven exit `1`.
 
-Migrating from 0.5: `--min-severity` is refused in 0.6.0 and returns in 0.7.0 as a display filter. The config key [`minimumSeverity`](configuration.md#minimumseverity) already carries that display floor, and never changes an exit code.
+Replace `--min-severity` with `--fail-on` in older CI scripts. The old flag exits with code `2`. To hide lower-severity findings without changing the exit code, set [`minimumSeverity`](configuration.md#minimumseverity) in `.gruff-go.yaml`.
 
 ### `--fail-on=error` is not a security gate
 
-With the built-in v0.6.0 registry, all 17 default-enabled `security.*` rules are below error: 15 advisory and 2 warning. An error-only gate therefore ignores every built-in `security.*` finding, including `security.shell-command`. No default-enabled `sensitive-data.*` rule reaches error either: since 0.6.0 every one defaults to warning, so an error-only gate ignores every built-in secret finding too.
+The 22 default-enabled `security.*` rules include 17 advisory and 5 warning rules. All 8 default-enabled `sensitive-data.*` rules use warning. With those defaults, `--fail-on error` ignores findings from both groups, including `security.shell-command`.
 
 The below-error invariant is enforced in tests: `TestDefaultSecurityRulesStayBelowError` in `internal/rule/` reads the built-in registry and fails the build if any default-enabled `security.*` rule reaches `error`, citing this section in its failure message. Verify the live counts yourself with `gruff-go list-rules --no-config --format json` (`list-rules` always prints the built-in defaults; `--no-config` skips validating your local `.gruff-go.yaml`).
 

@@ -1,7 +1,7 @@
 // Package cli implements the coding-agent hook command and JSON contract.
 //
-// This file backs gruff-go hook: it resolves hook flags, runs analysis, and applies optional changed-region and baseline context.
-// The JSON on stdout carries the findings the user's current edit should address, and the exit code tells the agent whether to stop.
+// gruff-go hook selects the findings that apply to an edit and writes them as JSON on stdout.
+// The agent uses the exit code to distinguish a clear gate, a blocked edit and a failed scan.
 package cli
 
 import (
@@ -9,11 +9,15 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/blundergoat/gruff-go/internal/analysis"
+	"github.com/blundergoat/gruff-go/internal/diff"
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/report"
+	"github.com/blundergoat/gruff-go/internal/source"
 )
 
 // hookFlagValues captures the normalized choices behind one user hook run.
@@ -25,22 +29,30 @@ type hookFlagValues struct {
 	configPath    string
 	noConfig      bool
 	changedRanges string
-	// changedRangesSet records that the caller passed --changed-ranges, so an empty value is refused as an unreadable scope rather than read as no
-	// filter at all.
+	// changedRangesSet distinguishes a missing option from an empty range, which the hook must reject.
 	changedRangesSet bool
 	diffMode         string
+	diffCount        int
 	diffPatch        []byte
 	baselinePath     string
+	baselineSet      bool
 	includeIgnored   bool
 	deepScanBudget   string
 	// failOn is the lowest severity that blocks the user's edit; the hook's default of none keeps findings advisory.
 	failOn finding.FailThreshold
 	// gates carry the confidence floor and the baseline dimension, which apply beside the severity threshold.
 	gates familyGateValues
-	// failOnDiagnostics makes non-fatal report diagnostics block with exit 1; fatal analysis diagnostics retain exit 2.
+	// sizeCrossings requires one Git selector so the current scan and the prior sizes have a common base.
+	sizeCrossings bool
+	// failOnDiagnostics makes non-fatal report diagnostics block with exit 1. Fatal diagnostics still exit 2.
 	failOnDiagnostics bool
 	paths             []string
 	allPathsExcluded  bool
+	scopeFilesActive  bool
+	scopeFiles        []string
+	scopeExactOnly    bool
+	// stagedFiles keeps Git's original paths for the post-scan check, before mirroring aliases.
+	stagedFiles []string
 }
 
 // runHook executes the agent-hook JSON contract with advisory finding exits.
@@ -77,6 +89,10 @@ func runHook(commandArguments []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	if hasInvalidSizeCrossingFlags(hookFlags) {
+		return writeHookFatal("usage-error", fmt.Errorf("--report-size-crossings requires --diff working-tree or a commit ref without --baseline, --changed-ranges or --fail-on-new"), stdout, stderr)
+	}
+
 	ruleRegistry, ignoredPathPatterns, hookConfig, err := configuredRegistry(hookFlags.configPath, hookFlags.noConfig, hookFlags.paths, stderr)
 	// Invalid project config is returned in-band so the agent can explain it.
 	if err != nil {
@@ -101,6 +117,17 @@ func runHook(commandArguments []string, stdout, stderr io.Writer) int {
 	return runHookScan(hookFlags, hookScan, stdout, stderr)
 }
 
+// hasInvalidSizeCrossingFlags reports whether hookFlags combines --report-size-crossings with incompatible flags or a Git range expression.
+func hasInvalidSizeCrossingFlags(hookFlags hookFlagValues) bool {
+	if !hookFlags.sizeCrossings {
+		return false
+	}
+	isRangeRef := strings.Contains(hookFlags.diffMode, "..") || strings.HasSuffix(hookFlags.diffMode, "^!") ||
+		strings.HasSuffix(hookFlags.diffMode, "^@") || strings.HasSuffix(strings.TrimRight(hookFlags.diffMode, "0123456789"), "^-")
+	return hookFlags.diffCount != 1 || hookFlags.changedRangesSet || hookFlags.baselineSet || hookFlags.gates.failOnNew ||
+		hookFlags.diffMode == "" || hookFlags.diffMode == "-" || hookFlags.diffMode == "staged" || hookFlags.diffMode == "unstaged" || isRangeRef
+}
+
 // runHookScan runs the configured checks and comparison after a developer or agent invokes gruff-go hook.
 // hookFlags selects the project and findings scope. hookScan holds the rules and scan policy for both versions.
 //
@@ -114,38 +141,65 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 	scanFlags := hookFlags
 	scanFlags.paths = targetsForRoot(projectRoot, hookFlags.paths)
 	scanFlags.baselinePath = rootRelativePath(projectRoot, hookFlags.baselinePath)
+	scanContext := context.Background()
+	// Resolve the commit before selecting files so a missing base cannot look like a clean diff or trigger a full scan.
+	if scanFlags.sizeCrossings {
+		scanFlags.diffMode, err = hookSizeCommit(scanContext, projectRoot, scanFlags.diffMode)
+		if err != nil {
+			return writeHookFatal("changed-region", err, stdout, stderr)
+		}
+	}
+	gitBaseWarningWritten := false
+	initialChanges, initialScopeEnabled, diffHandled, fatalExit := preResolveHookDiff(hookPreDiffInput{
+		scanContext:           scanContext,
+		projectRoot:           projectRoot,
+		scanFlags:             &scanFlags,
+		hookScan:              &hookScan,
+		gitBaseWarningWritten: &gitBaseWarningWritten,
+		stdout:                stdout,
+		stderr:                stderr,
+	})
+	if fatalExit != 0 {
+		return fatalExit
+	}
 	analysisReport, err := analyzeHook(projectRoot, scanFlags, hookScan)
 	// Pipeline failures mean the user's requested project could not be analyzed.
 	if err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
+	scanFlags.sizeCrossings = canCompareSizes(scanFlags, analysisReport)
+	if scanFlags.sizeCrossings && hasBoundedDeepScan(analysisReport.Diagnostics) {
+		return writeHookFatal("changed-region", fmt.Errorf("cannot compare function sizes after bounded-deep-scan skipped structural analysis"), stdout, stderr)
+	}
+	// The hook reads files from disk. Check again for unstaged edits that could have shifted line numbers during analysis.
+	if err := diff.CheckStagedFiles(scanContext, projectRoot, scanFlags.stagedFiles); err != nil {
+		return writeHookFatal("changed-region", err, stdout, stderr)
+	}
 	// Compare only eligible paths. If all explicit operands were ignored, an empty list must never trigger a whole-project Git scan.
 	operands := scanFlags.paths
 	scanFlags.paths, hookScan.baseAliases = pathsRelativeToProject(projectRoot, operands, analysisReport.Paths.Skipped)
 	scanFlags.allPathsExcluded = len(operands) != 0 && len(scanFlags.paths) == 0
-	scanContext := context.Background()
-	gitBaseWarningWritten := false
-	changedLines, changedScopeEnabled, err := resolveHookChanged(scanContext, projectRoot, analysisReport.Paths.Scanned, scanFlags)
-	// In HEAD, working-tree or staged mode, matching git-base error text disables changed-region filtering here; other errors stay fatal.
-	if err != nil {
-		// Non-degradable diff errors cannot produce trustworthy changed-region results.
-		// Errors outside the git-base fallback, such as --diff main when git cannot resolve main, end as fatal changed-region JSON with exit 2.
-		if !isDegradableHookGitBaseError(hookFlags.diffMode, err) {
-			return writeHookFatal("changed-region", err, stdout, stderr)
+	changedLines := initialChanges
+	changedScopeEnabled := initialScopeEnabled
+	if !diffHandled {
+		changedLines, changedScopeEnabled, err = resolveHookChanged(scanContext, projectRoot, analysisReport.Paths.Scanned, scanFlags)
+		// In HEAD, working-tree or staged mode, matching git-base error text disables changed-region filtering here; other errors stay fatal.
+		if err != nil {
+			// Non-degradable diff errors cannot produce trustworthy changed-region results.
+			// Errors outside the git-base fallback, such as --diff main when git cannot resolve main, end as fatal changed-region JSON with exit 2.
+			if !isDegradableHookGitBaseError(scanFlags.diffMode, err) {
+				return writeHookFatal("changed-region", err, stdout, stderr)
+			}
+			writeHookGitBaseWarning(stderr, err, &gitBaseWarningWritten)
+			changedScopeEnabled = false
 		}
-		writeHookGitBaseWarning(stderr, err, &gitBaseWarningWritten)
-		changedScopeEnabled = false
 	}
-	findingBaseline, err := resolveHookFindingBaseline(scanContext, projectRoot, scanFlags, hookScan)
-	// In HEAD, working-tree or staged mode, matching git-base error text disables baseline filtering here; other baseline errors stay fatal.
+	findingBaseline, err := resolveHookFindingBaseline(scanContext, projectRoot, scanFlags, hookScan, analysisReport.Findings)
 	if err != nil {
-		// Non-git baseline failures cannot produce a trustworthy new-only result.
-		// An unreadable --baseline file ends as fatal baseline JSON with exit 2 unless its error text matches the git-base fallback.
-		if !isDegradableHookGitBaseError(hookFlags.diffMode, err) {
-			return writeHookFatal("baseline", err, stdout, stderr)
+		if fatalCode := handleHookBaselineError(scanFlags, err, stdout, stderr, &gitBaseWarningWritten); fatalCode != 0 {
+			return fatalCode
 		}
-		writeHookGitBaseWarning(stderr, err, &gitBaseWarningWritten)
 		findingBaseline = hookFindingBaseline{}
 	}
 	// If an agent asks for only new findings without a usable comparison, exit 2 so its checks cannot pass on an unknown result.
@@ -174,6 +228,21 @@ func runHookScan(hookFlags hookFlagValues, hookScan hookBaseScan, stdout, stderr
 		return 2
 	}
 	return hookExitCode(payload, hookFlags)
+}
+
+// handleHookBaselineError handles baseline resolution error err for scanFlags, emitting a fatal hook JSON payload to stdout/stderr or recording a degradable warning via gitBaseWarningWritten.
+// Returns 0 when execution can continue with an empty baseline, or a non-zero exit code when the run must abort.
+func handleHookBaselineError(scanFlags hookFlagValues, err error, stdout, stderr io.Writer, gitBaseWarningWritten *bool) int {
+	// Ordinary hooks can warn about a missing HEAD. A size comparison needs a usable prior measurement.
+	if scanFlags.sizeCrossings {
+		return writeHookFatal("changed-region", err, stdout, stderr)
+	}
+	// Non-git baseline failures cannot produce a trustworthy new-only result.
+	if !isDegradableHookGitBaseError(scanFlags.diffMode, err) {
+		return writeHookFatal("baseline", err, stdout, stderr)
+	}
+	writeHookGitBaseWarning(stderr, err, gitBaseWarningWritten)
+	return 0
 }
 
 // hookExitCode decides what the hook tells the calling agent, from the findings it actually published.
@@ -221,6 +290,153 @@ func writeHookFatal(diagnosticType string, hookError error, stdout, stderr io.Wr
 	return 2
 }
 
+// hookPreDiffInput bundles the context, flags, scan policy, warning flag, and streams needed to pre-resolve a hook --diff scope.
+type hookPreDiffInput struct {
+	scanContext           context.Context
+	projectRoot           string
+	scanFlags             *hookFlagValues
+	hookScan              *hookBaseScan
+	gitBaseWarningWritten *bool
+	stdout                io.Writer
+	stderr                io.Writer
+}
+
+// preResolveHookDiff uses input to select reportable files before parsing. An empty diff selects no files.
+// It returns the changed lines, whether to filter findings, whether the caller can skip later resolution, and the fatal exit code or zero.
+func preResolveHookDiff(input hookPreDiffInput) (diff.ChangedLines, bool, bool, int) {
+	if input.scanFlags.changedRangesSet || input.scanFlags.changedRanges != "" || input.scanFlags.diffMode == "" {
+		return diff.ChangedLines{}, false, false, 0
+	}
+	// Resolve diff on a copy of scanFlags so analyzeHook still sees original explicit operands and reports ignored-path details accurately.
+	diffFlags := *input.scanFlags
+	discovery, err := source.Discover(source.Options{
+		Context:        input.scanContext,
+		Root:           input.projectRoot,
+		Paths:          diffFlags.paths,
+		IgnorePatterns: input.hookScan.ignoredPathPatterns,
+		IncludeIgnored: diffFlags.includeIgnored,
+	})
+	if err != nil {
+		return diff.ChangedLines{}, false, true, writeHookFatal("discovery", err, input.stdout, input.stderr)
+	}
+	operands := diffFlags.paths
+	skipped := make([]analysis.SkippedPath, 0, len(discovery.Skipped))
+	for _, item := range discovery.Skipped {
+		skipped = append(skipped, analysis.SkippedPath{Path: item.Path, Reason: item.Reason, Source: item.Source, Pattern: item.Pattern})
+	}
+	diffPaths, baseAliases := pathsRelativeToProject(input.projectRoot, operands, skipped)
+	if diffFlags.diffMode != "-" {
+		diffFlags.paths = appendAliasedPaths(input.projectRoot, diffPaths, baseAliases)
+		diffFlags.allPathsExcluded = len(operands) != 0 && len(diffPaths) == 0
+	}
+	changedLines, changedScopeEnabled, err := resolveHookChanged(input.scanContext, input.projectRoot, nil, diffFlags)
+	if err != nil {
+		if !isDegradableHookGitBaseError(diffFlags.diffMode, err) {
+			return diff.ChangedLines{}, false, true, writeHookFatal("changed-region", err, input.stdout, input.stderr)
+		}
+		// A missing Git base can leave the scan unfiltered. Mark the diff as handled so the caller does not retry it after parsing.
+		writeHookGitBaseWarning(input.stderr, err, input.gitBaseWarningWritten)
+		return diff.ChangedLines{}, false, true, 0
+	}
+	if changedScopeEnabled {
+		if diffFlags.diffMode == "staged" {
+			input.scanFlags.stagedFiles = changedLines.ChangedFiles
+		}
+		changedLines = mirrorAliasedChanges(changedLines, diffPaths, baseAliases)
+		input.scanFlags.scopeFilesActive = true
+		input.scanFlags.scopeFiles = changedLines.ChangedFiles
+		input.scanFlags.scopeExactOnly = diffFlags.diffMode == "-"
+	}
+	return changedLines, changedScopeEnabled, true, 0
+}
+
+// appendAliasedPaths appends direct symlink alias names from aliases beneath projectRoot to paths so untracked symlinks stay visible to Git.
+// Paths traversing through a symlinked directory (such as link/a.go) are omitted because Git rejects pathspecs beyond a symbolic link.
+// Returns a slice containing paths followed by any direct symlink alias values not already present in paths.
+func appendAliasedPaths(projectRoot string, paths []string, aliases map[int]string) []string {
+	if len(aliases) == 0 {
+		return paths
+	}
+	combined := append([]string(nil), paths...)
+	seen := make(map[string]bool, len(combined))
+	for _, path := range combined {
+		seen[path] = true
+	}
+	for index := range paths {
+		alias, ok := aliases[index]
+		if !ok || seen[alias] {
+			continue
+		}
+		info, err := os.Lstat(filepath.Join(projectRoot, filepath.FromSlash(alias)))
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			continue
+		}
+		seen[alias] = true
+		combined = append(combined, alias)
+	}
+	return combined
+}
+
+// mirrorAliasedChanges duplicates diff entries in changed between each physical target and its symlink alias so discovery paths match diff entries.
+// physicalPaths maps each index in aliases to the real project-relative target; returns the original or merged diff.ChangedLines.
+func mirrorAliasedChanges(changed diff.ChangedLines, physicalPaths []string, aliases map[int]string) diff.ChangedLines {
+	if len(aliases) == 0 || len(changed.ChangedFiles) == 0 {
+		return changed
+	}
+	mirrored := diff.ChangedLines{
+		Base:        changed.Base,
+		LinesByFile: map[string]map[int]struct{}{},
+		WholeFiles:  map[string]struct{}{},
+	}
+	for index, physical := range physicalPaths {
+		alias, ok := aliases[index]
+		if !ok || alias == "" || physical == "" || alias == physical {
+			continue
+		}
+		mirrorChangedPrefix(&mirrored, changed, physical, alias)
+		mirrorChangedPrefix(&mirrored, changed, alias, physical)
+	}
+	if len(mirrored.LinesByFile) == 0 && len(mirrored.WholeFiles) == 0 {
+		return changed
+	}
+	return diff.Merge(changed.Base, changed, mirrored)
+}
+
+// mirrorChangedPrefix copies entries from changed matching fromPath (or fromPath/...) into dst under toPath (or toPath/...).
+// Returns no value.
+func mirrorChangedPrefix(dst *diff.ChangedLines, changed diff.ChangedLines, fromPath string, toPath string) {
+	prefix := fromPath + "/"
+	for file, lines := range changed.LinesByFile {
+		if rewritten, matched := rewriteAliasPath(file, fromPath, prefix, toPath); matched {
+			existing, ok := dst.LinesByFile[rewritten]
+			if !ok {
+				existing = map[int]struct{}{}
+				dst.LinesByFile[rewritten] = existing
+			}
+			for line := range lines {
+				existing[line] = struct{}{}
+			}
+		}
+	}
+	for file := range changed.WholeFiles {
+		if rewritten, matched := rewriteAliasPath(file, fromPath, prefix, toPath); matched {
+			dst.WholeFiles[rewritten] = struct{}{}
+		}
+	}
+}
+
+// rewriteAliasPath rewrites file from physical (or physical/...) to alias (or alias/...) when it matches physical or prefix.
+// Returns the rewritten path and true when matched, or empty string and false otherwise.
+func rewriteAliasPath(file string, physical string, prefix string, alias string) (string, bool) {
+	if file == physical {
+		return alias, true
+	}
+	if strings.HasPrefix(file, prefix) {
+		return alias + "/" + strings.TrimPrefix(file, prefix), true
+	}
+	return "", false
+}
+
 // analyzeHook runs the primary tree with the same scan policy used for a git-base comparison.
 //
 // root anchors discovery. hookFlags supplies paths and includeIgnored; scan supplies the registry, ignore patterns, sensitive exclusions and
@@ -239,6 +455,9 @@ func analyzeHook(root string, hookFlags hookFlagValues, scan hookBaseScan) (anal
 		SensitiveExclusions: scan.sensitiveExclusions,
 		DeepScanBudget:      scan.deepScanBudget,
 		IncludeIgnored:      hookFlags.includeIgnored,
+		ScopeFilesActive:    hookFlags.scopeFilesActive,
+		ScopeFiles:          hookFlags.scopeFiles,
+		ScopeExactOnly:      hookFlags.scopeExactOnly,
 	})
 }
 
@@ -246,7 +465,7 @@ func analyzeHook(root string, hookFlags hookFlagValues, scan hookBaseScan) (anal
 //
 // commandArguments is the raw hook argument list, run through normalizeAnalyseDiffArgs first; usage errors are written to stderr.
 //
-// With --diff -, it also reads the unified diff from stdin before analysis starts.
+// With --diff -, it reads stdin unless size crossings were requested. runHook rejects that combination without consuming the pipe.
 // It returns the parsed values and true, or the zero hookFlagValues and false, which makes runHook exit 2 before analysis.
 func parseHookFlags(commandArguments []string, stderr io.Writer) (hookFlagValues, bool) {
 	flagSet := flag.NewFlagSet("hook", flag.ContinueOnError)
@@ -257,11 +476,19 @@ func parseHookFlags(commandArguments []string, stderr io.Writer) (hookFlagValues
 	configPath := flagSet.String("config", "", "gruff config file (.gruff-go.yaml)")
 	noConfig := flagSet.Bool("no-config", false, "skip auto-loading default gruff config")
 	changedRanges := flagSet.String("changed-ranges", "", "explicit changed line ranges such as 3-3,8-10")
-	diffMode := flagSet.String("diff", "", "changed-region/new-only source: working-tree, staged, unstaged, base ref, or - for unified diff on stdin")
+	sizeCrossings := flagSet.Bool("report-size-crossings", false, "report oversized functions entering the upper band against a Git commit")
+	// Ordinary hooks use the last --diff. A size comparison must reject multiple selectors in either order.
+	var diffMode string
+	diffCount := 0
+	flagSet.Func("diff", "changed-region/new-only source: working-tree, staged, unstaged, base ref, or - for unified diff on stdin", func(mode string) error {
+		diffMode = mode
+		diffCount++
+		return nil
+	})
 	baselinePath := flagSet.String("baseline", "", "baseline file to apply for stable-identity new-only")
 	includeIgnored := flagSet.Bool("include-ignored", false, "include gitignored and default-ignored files; paths.ignore still applies")
 	deepScanBudget := flagSet.String("deep-scan-budget", "", "override both deep-scan bounds as LINES:BYTES, or disable with off")
-	_ = flagSet.String("min-severity", "", "refused in 0.6.0; use --fail-on")
+	_ = flagSet.String("min-severity", "", minSeverityFlagHelp)
 	failOn := flagSet.String("fail-on", string(finding.FailThresholdNone), "lowest severity that exits 1; the hook's default of none keeps findings advisory")
 	minConfidence := flagSet.String("min-confidence", "", "lowest confidence that reaches the exit gate: low, medium or high")
 	failOnNew := flagSet.Bool("fail-on-new", false, "exit 1 when any published finding is new against the applied baseline")
@@ -286,7 +513,11 @@ func parseHookFlags(commandArguments []string, stderr io.Writer) (hookFlagValues
 	if !gatesValid {
 		return hookFlagValues{}, false
 	}
-	diffPatch, patchRead := readDiffPatchIfRequested(*diffMode, stderr)
+	var diffPatch []byte
+	patchRead := true
+	if !*sizeCrossings {
+		diffPatch, patchRead = readDiffPatchIfRequested(diffMode, stderr)
+	}
 	// A failed stdin patch read leaves no reliable changed-region input.
 	if !patchRead {
 		return hookFlagValues{}, false
@@ -298,9 +529,12 @@ func parseHookFlags(commandArguments []string, stderr io.Writer) (hookFlagValues
 		noConfig:          *noConfig,
 		changedRanges:     *changedRanges,
 		changedRangesSet:  flagProvided(flagSet, "changed-ranges"),
-		diffMode:          *diffMode,
+		sizeCrossings:     *sizeCrossings,
+		diffMode:          diffMode,
+		diffCount:         diffCount,
 		diffPatch:         diffPatch,
 		baselinePath:      *baselinePath,
+		baselineSet:       flagProvided(flagSet, "baseline"),
 		includeIgnored:    *includeIgnored,
 		deepScanBudget:    *deepScanBudget,
 		failOn:            failThreshold,

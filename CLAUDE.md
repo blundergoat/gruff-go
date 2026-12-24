@@ -1,6 +1,6 @@
-# gruff-go - Go code-quality scanner (v0.7.0)
+# gruff-go - Go code-quality scanner (v0.8.0)
 
-<!-- goat-flow version: 1.21.0 -->
+<!-- goat-flow version: 1.22.0 -->
 
 `gruff-go` is a parser-only Go static analysis CLI. Its mission is to govern AI-generated code: used as a coding-agent hook, it forces output a human who didn't write it can verify, trust, and sign off on — legible, secure where review misses, and honestly tested (no low-signal test bloat). Judge every default, threshold, and rule against that goal; full framing in [`.goat-flow/architecture.md`](.goat-flow/architecture.md) → Mission, recorded in [ADR-011](.goat-flow/learning-loop/decisions/ADR-011-mission-ai-generated-code-verifiability.md). The Go application lives under `cmd/gruff-go` (entrypoint) and `internal/` (analysis pipeline, rule registry, scoring, report rendering, dashboard). GOAT Flow lives alongside for agent guardrails and project memory under `.goat-flow/`, `.claude/`, `.agents/`, and `.github/`.
 
@@ -26,8 +26,8 @@ This checkout is the target project. Installed GOAT Flow package templates under
 - Keep `CLAUDE.md` concise; move domain and architecture detail to cold-path docs.
 - Use `rg`/`rg --files` for search. Open matching learning-loop entries before acting.
 - When a goat-* skill is active, its Step 0 replaces READ and selects mode/depth; SCOPE still gates writes, so the skill's mode or explicit user approval must permit them. Resume this loop at ACT.
-- Rules under `internal/rule/` ship `DefaultEnabled: true` per [ADR-007](.goat-flow/learning-loop/decisions/ADR-007-comprehensive-default-rule-pack.md). Default `--fail-on` is `advisory` after ADR-009, so every default-enabled rule fires on default scans regardless of severity tier. A new rule that would dominate default scans (high finding count or unproven precision) should ship `DefaultEnabled: false`, not at a higher severity tier to dodge the gate.
-- Version literals live in four places (`internal/cli/cli.go`, `internal/analysis/report.go`, `internal/report/machine_test.go`, `package.json`). Use `scripts/bump-version.sh <new-version>` rather than editing them by hand.
+- Most rules under `internal/rule/` ship `DefaultEnabled: true`. Convention-only rules are opt-in ([ADR-016](.goat-flow/learning-loop/decisions/ADR-016-default-pack-retune-to-verifiability-mission.md)), and rules that proved imprecise are opt-in or retired ([ADR-021](.goat-flow/learning-loop/decisions/ADR-021-rules-wrong-more-often-than-right-are-retired.md)). Default `--fail-on` is `advisory` after ADR-009, so every default-enabled rule fires on default scans regardless of severity tier. A new rule that would dominate default scans (high finding count or unproven precision) should ship `DefaultEnabled: false`, not at a higher severity tier to dodge the gate.
+- `scripts/bump-version.sh <new-version>` updates the version in `internal/cli/cli.go`, `internal/analysis/report.go`, `internal/report/machine_test.go`, `package.json`, `package-lock.json` and the CLI goldens; do not edit those by hand. It does not update `CONTRIBUTING.md`, `docs/output-formats.md`, or line 1 of `CLAUDE.md` and `.github/copilot-instructions.md`, and its final check fails until they match.
 
 ## Commit Messages
 When the user asks for a draft commit message, use Conventional `type(scope): subject` - imperative, ≤72 chars, concrete verbs not weak ones (*enhance, improve, update*); one change per subject. On a `<type>/<digits>` branch - feat, fix, chore, refactor, docs, test, perf, build, ci, or security - the subject starts `#<digits> `, from the branch name only; otherwise no prefix. Never add `Co-Authored-By:`, `Claude-Session:`, or other attribution lines; `attribution` in `.claude/settings.json` disables Claude's mechanically. Full rules: `docs/coding-standards/git-commit-message.md`.
@@ -43,7 +43,7 @@ When the user asks for a draft commit message, use Conventional `type(scope): su
 - `make check` - gofmt + go vet + go test ./... (Go edit-time floor).
 - `go run ./cmd/gruff-go analyse .` - dogfood scan; must return grade A with zero findings on `main`.
 - `UPDATE_GOLDEN=1 go test ./internal/cli/...` - regenerate CLI golden snapshots after a rendered-format change. Always review the diff.
-- `scripts/bump-version.sh <new-version>` - update every in-tree version literal in one shot and regenerate goldens.
+- `scripts/bump-version.sh <new-version>` - update the source and package version literals and regenerate goldens; version mentions in prose stay hand-edited.
 - `node .goat-flow/hooks/deny-dangerous.mjs --self-test && node .goat-flow/hooks/deny-git-mutations.mjs --self-test && node .goat-flow/hooks/gruff-code-quality.mjs --self-test=smoke && node .goat-flow/hooks/post-turn-safety.mjs --self-test` - verify all four hooks `.goat-flow/config.yaml` enables. `post-turn-safety.mjs` accepts bare `--self-test` only; `--self-test=smoke` prints usage and exits 2 without running.
 - `node node_modules/@blundergoat/goat-flow/dist/cli/cli.js audit . --agent claude` - GOAT Flow setup audit.
 
@@ -75,7 +75,7 @@ On completion or "passing" claims, comply with the **Rationalisations to reject*
 ## Definition of Done
 - Changed files are listed in the final response.
 - `bash scripts/preflight-checks.sh` passes, or its exact blocker is recorded; `make check` remains the floor after Go source changes.
-- `CHANGELOG.md` carries an entry in the top unreleased section (`## vX.Y.Z - Unreleased`) for any user-visible change.
+- `CHANGELOG.md` carries an entry under `## [Unreleased]` for any user-visible change.
 - Router Table paths resolve on disk.
 - New footgun, lesson, decision, or pattern entries include evidence.
 

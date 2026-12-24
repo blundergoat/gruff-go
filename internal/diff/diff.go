@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"os/exec"
 	"path/filepath"
@@ -46,22 +47,16 @@ type FilterResult struct {
 }
 
 // hunkPattern matches the unified-diff hunk header used to recover old and new line ranges.
-// It captures optional old count, new-side start, and optional new count, so @@ -4,2 +3,0 @@ yields oldCount=2, start=3, newCount=0.
-var hunkPattern = regexp.MustCompile(`@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
+// Each side has a start and an optional count that defaults to one.
+var hunkPattern = regexp.MustCompile(`@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
 
 // patchParseState carries state while streaming a unified diff, including active hunk line counters.
 // Tracking hunk line counts keeps unchanged context lines out of ChangedLines and prevents added "++ " content from hijacking file headers.
 type patchParseState struct {
-	currentFile  string
-	newFile      bool
-	sourcePrefix byte // Git source prefix letter (a, c, i, o or w) for the current file, or 0 when the patch has none
-	inHunk       bool
-	oldRemaining int
-	newRemaining int
-	newLine      int
-	hunkStart    int
-	hunkNewCount int
-	hunkSawBody  bool
+	currentFile, renameTarget, headerDest                        string
+	wholeFile, modeChange, deleted, inHunk, hunkSawBody          bool
+	sourcePrefix                                                 byte // Possible Git path prefix, or 0 when the patch has none.
+	oldRemaining, newRemaining, newLine, hunkStart, hunkNewCount int
 }
 
 // gitDiffArgs builds the hardened git diff argument prefix that keeps paths unquoted, prefix-normalized, textconv-free, and ANSI-free.
@@ -69,11 +64,8 @@ type patchParseState struct {
 // extra supplies mode-specific arguments such as "--cached" or a base revision placed before the "--" path separator.
 // It returns a fresh slice starting with "-c core.quotepath=false diff" and fixed a/ and b/ prefixes so user git config cannot break parsing.
 func gitDiffArgs(extra ...string) []string {
-	args := make([]string, 0, 10+len(extra))
-	args = append(args, "-c", "core.quotepath=false", "diff", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-textconv", "--unified=0", "--no-ext-diff", "--relative")
-	args = append(args, extra...)
-	args = append(args, "--")
-	return args
+	base := []string{"-c", "core.quotepath=false", "diff", "--src-prefix=a/", "--dst-prefix=b/", "--no-color", "--no-textconv", "--unified=0", "--no-ext-diff", "--relative"}
+	return append(append(base, extra...), "--")
 }
 
 // FromGit runs git diff against base and returns the changed lines under paths, with file paths relative to root.
@@ -101,7 +93,8 @@ func FromGit(ctx context.Context, root string, base string, paths []string) (Cha
 // falling back to staged plus unstaged diffs in an unborn repository. Staged or unstaged gives only that diff, and other modes name a base revision.
 // Untracked files under paths, or all of root when paths is empty, join the working-tree and base-revision results as wholly changed.
 //
-// It returns ChangedLines whose Base is mode, or working-tree when mode is empty. It fails with the first error from a git command run in root.
+// It returns ChangedLines with Base set to mode or, by default, working-tree.
+// It returns an error if a required Git command fails in root or if a file selected by staged mode has unstaged edits.
 func FromMode(ctx context.Context, root string, mode string, paths []string) (ChangedLines, error) {
 	switch mode {
 	case "", "working-tree":
@@ -131,17 +124,8 @@ func FromMode(ctx context.Context, root string, mode string, paths []string) (Ch
 		if err != nil {
 			return ChangedLines{}, err
 		}
-		// Because analysis reads working-tree files from disk, fail closed if any staged file also has unstaged edits that diverge from the index.
-		diverged, err := unstagedOverlap(ctx, root, staged.ChangedFiles)
-		if err != nil {
+		if err := CheckStagedFiles(ctx, root, staged.ChangedFiles); err != nil {
 			return ChangedLines{}, err
-		}
-		// A staged file the user kept editing on disk would be scanned with lines that do not match the staged diff, so the run stops with advice.
-		if len(diverged) > 0 {
-			return ChangedLines{}, fmt.Errorf(
-				"staged diff cannot be checked against working-tree files because %s also has unstaged edits; stage or stash unstaged changes, or use --diff working-tree",
-				strings.Join(diverged, ", "),
-			)
 		}
 		return staged, nil
 	case "unstaged":
@@ -208,9 +192,7 @@ func Merge(base string, sets ...ChangedLines) ChangedLines {
 			if _, ok := merged.LinesByFile[file]; !ok {
 				merged.LinesByFile[file] = map[int]struct{}{}
 			}
-			for line := range lines {
-				merged.LinesByFile[file][line] = struct{}{}
-			}
+			maps.Copy(merged.LinesByFile[file], lines)
 		}
 	}
 	merged.refreshChangedFiles()
@@ -219,23 +201,41 @@ func Merge(base string, sets ...ChangedLines) ChangedLines {
 
 // Parse converts a unified-diff patch into a ChangedLines map keyed by file path.
 //
-// It returns ChangedLines with base as Base: new files are marked whole, and other files collect their added-side hunk lines.
+// It returns ChangedLines with base as Base. New and binary files are marked whole, and other files collect their added-side hunk lines.
 // A pure-deletion hunk records its anchor line instead. Deleted files are skipped, and an empty patch gives empty maps.
 func Parse(base string, patch []byte) ChangedLines {
-	result := ChangedLines{
-		Base:        base,
-		LinesByFile: map[string]map[int]struct{}{},
-		WholeFiles:  map[string]struct{}{},
-	}
+	result := ChangedLines{Base: base, LinesByFile: map[string]map[int]struct{}{}, WholeFiles: map[string]struct{}{}}
 	state := patchParseState{}
-	// Strip a single trailing newline so EOF does not emit a phantom empty line into an active hunk.
-	trimmedPatch := bytes.TrimSuffix(patch, []byte("\n"))
-	for _, raw := range bytes.Split(trimmedPatch, []byte("\n")) {
+	for _, raw := range bytes.Split(bytes.TrimSuffix(patch, []byte("\n")), []byte("\n")) {
 		parsePatchLine(&result, &state, strings.TrimSuffix(string(raw), "\r"))
 	}
-	finishHunk(&result, &state)
+	finishSection(&result, &state)
 	result.refreshChangedFiles()
 	return result
+}
+
+// ParseStdinInRoot returns the changed lines in patch relative to root. Plain unified paths already use root. ctx can cancel Git lookups.
+// Git patches can start at the repository root or in a nested directory. Matching blob IDs take priority over filenames. Ties favor the repository.
+// Malformed patches return empty ChangedLines and an error. So do mnemonic Git patches with destinations but no matching project files, and patches that git diff -R reversed.
+func ParseStdinInRoot(ctx context.Context, root string, patch []byte) (ChangedLines, error) {
+	changed, err := ParseStdin(patch)
+	if err != nil {
+		return changed, err
+	}
+	if hasReversedGitHeader(patch) {
+		return ChangedLines{}, fmt.Errorf("stdin patch is reversed; pipe git diff --src-prefix=a/ --dst-prefix=b/ without -R, or swap the two revisions")
+	}
+	resolved := changed
+	siblingOnly := false
+	if len(changed.ChangedFiles) > 0 && len(splitGitDiffSections(patch)) > 0 {
+		resolved, siblingOnly = resolveGitStdinRoot(ctx, root, patch, changed)
+	}
+	// With Git prefixes such as i/ and w/, check that at least one destination exists before accepting an empty scan.
+	// A deletion-only patch has no destination to verify.
+	if !siblingOnly && len(changed.ChangedFiles) > 0 && hasMnemonicGitHeader(patch) && countExistingFiles(root, "", resolved.ChangedFiles) == 0 {
+		return ChangedLines{}, fmt.Errorf("stdin patch uses Git's mnemonic path prefixes (diff.mnemonicPrefix) that match no project path; pipe git diff --src-prefix=a/ --dst-prefix=b/ instead")
+	}
+	return resolved, nil
 }
 
 // ParseStdin reads the patch a developer pipes to --diff=- and returns its changed lines without running Git.
@@ -251,53 +251,452 @@ func ParseStdin(patch []byte) (ChangedLines, error) {
 	if err := validateStdinPatch(patch); err != nil {
 		return ChangedLines{}, err
 	}
-	return Parse("stdin", patch), nil
+	parsed := Parse("stdin", patch)
+	// Reject traversal or absolute paths before returning or probing disk during nested-root resolution.
+	for _, path := range patchCandidatePaths(patch, parsed) {
+		if !isSafeRelativePatchPath(path) {
+			return ChangedLines{}, fmt.Errorf("stdin patch contains a path outside the project: %s", path)
+		}
+	}
+	return parsed, nil
+}
+
+// isSafeRelativePatchPath reports whether path stays inside a candidate project root without parent traversal, NUL bytes, or absolute prefixes.
+func isSafeRelativePatchPath(path string) bool {
+	hasDrive := len(path) >= 2 && path[1] == ':' && ((path[0] >= 'a' && path[0] <= 'z') || (path[0] >= 'A' && path[0] <= 'Z'))
+	cleaned := filepath.Clean(filepath.FromSlash(path))
+	return path != "" && path != "." && cleaned != "." && !strings.ContainsAny(path, "\x00\r\n") &&
+		!strings.HasPrefix(path, "/") && !hasDrive && !slices.Contains(strings.Split(path, "/"), "..") &&
+		filepath.IsLocal(filepath.FromSlash(path))
+}
+
+// pendingContent records why a Git file section still needs a hunk or binary marker.
+// An addition or deletion can also end with an index line that proves the file was empty.
+type pendingContent uint8
+
+const (
+	// noContentNeeded leaves any outstanding path or metadata checks in force.
+	noContentNeeded pendingContent = iota
+	// pendingAddition accepts an empty new blob with an absent old side.
+	pendingAddition
+	// pendingDeletion accepts an empty old blob with an absent new side.
+	pendingDeletion
+	// pendingEdit requires a hunk or binary marker, even after another index line.
+	pendingEdit
+)
+
+// stdinValidateState tracks one patch as validateStdinPatch reads it line by line.
+// sectionPending also covers incomplete headers, even when the file needs no content.
+type stdinValidateState struct {
+	expectedMetadata                                                                           string
+	hasChange, hasGitHeader, hasDest, awaitingNewPath, awaitingHunk, sectionPending, afterHunk bool
+	requiredContent                                                                            pendingContent
+	sourcePrefix                                                                               byte
+	oldRem, newRem, hunkLine                                                                   int
 }
 
 // validateStdinPatch checks that non-empty stdin unified-diff bytes in patch carry valid file headers and complete hunk bodies.
 // It returns nil when patch is a complete unified diff, or an error naming the invalid or truncated line when validation fails.
 func validateStdinPatch(patch []byte) error {
-	trimmed := bytes.TrimSuffix(patch, []byte("\n"))
-	lines := bytes.Split(trimmed, []byte("\n"))
-	hasChangeRecord, hasGitHeader, hasDestination := false, false, false
-	previousLine := ""
-	oldRem, newRem, hunkHeaderLine := 0, 0, 0
-	for lineIndex, raw := range lines {
-		line := strings.TrimSuffix(string(raw), "\r")
-		// Inside a hunk, every line must be a body line until the counts its @@ header promised are used up.
-		if oldRem > 0 || newRem > 0 {
-			if consumed := consumeStdinHunkLine(line, &oldRem, &newRem); consumed {
-				previousLine = line
-				continue
+	lines := bytes.Split(bytes.TrimSuffix(patch, []byte("\n")), []byte("\n"))
+	var state stdinValidateState
+	for lineIndex := 0; lineIndex < len(lines); lineIndex++ {
+		line := strings.TrimSuffix(string(lines[lineIndex]), "\r")
+		// Inside a hunk, every line must consume the declared old/new counts before another header can appear.
+		if state.oldRem > 0 || state.newRem > 0 {
+			if !consumeStdinHunkLine(line, &state.oldRem, &state.newRem) {
+				return fmt.Errorf("stdin patch has a truncated hunk starting at line %d", state.hunkLine)
 			}
-			return fmt.Errorf("stdin patch has a truncated hunk starting at line %d", hunkHeaderLine)
+			state.afterHunk = state.oldRem == 0 && state.newRem == 0
+			continue
 		}
-		switch {
-		case strings.HasPrefix(line, "diff --git "):
-			hasGitHeader, hasDestination = true, false
-		case strings.HasPrefix(line, "+++ ") && strings.HasPrefix(previousLine, "--- "):
-			hasDestination = strings.TrimSpace(line[4:]) != "" && strings.TrimSpace(previousLine[4:]) != ""
-		case strings.HasPrefix(line, "@@"):
-			oldCount, newCount, ok := parseStdinHunkCounts(line, len(lines))
-			// A hunk needs a ---/+++ file pair before it and a header whose counts fit inside the patch.
-			if !hasDestination || !ok {
-				return fmt.Errorf("stdin patch has an invalid hunk at line %d", lineIndex+1)
+		if err := validateStdinHeaderLine(&state, line, lineIndex+1, len(lines)); err != nil {
+			return err
+		}
+		if line == "GIT binary patch" {
+			end, err := binaryPatchEnd(lines, lineIndex+1)
+			if err != nil {
+				return err
 			}
-			oldRem, newRem, hunkHeaderLine = oldCount, newCount, lineIndex+1
-			hasChangeRecord = true
-		case hasGitHeader && isGitMetadataChange(line):
-			hasChangeRecord = true
+			lineIndex = end
 		}
-		previousLine = line
 	}
-	// A patch that ends mid-hunk was cut off, so the last hunk's changed lines cannot be trusted.
-	if oldRem > 0 || newRem > 0 {
-		return fmt.Errorf("stdin patch has a truncated hunk starting at line %d", hunkHeaderLine)
+	// Ending mid-hunk or with an unfinished section would silently hide changes the user expected to scan.
+	if state.oldRem > 0 || state.newRem > 0 {
+		return fmt.Errorf("stdin patch has a truncated hunk starting at line %d", state.hunkLine)
 	}
-	if !hasChangeRecord {
+	if state.awaitingNewPath || state.awaitingHunk || state.sectionPending || state.expectedMetadata != "" {
+		return fmt.Errorf("stdin patch ended after an incomplete file section")
+	}
+	if !state.hasChange {
 		return fmt.Errorf("stdin did not contain a unified diff")
 	}
 	return nil
+}
+
+// binaryHeader matches the type and byte count at the start of a Git binary block.
+var binaryHeader = regexp.MustCompile("^(literal|delta) [0-9]+$")
+
+// binaryData matches one length marker followed by groups of five encoded characters.
+var binaryData = regexp.MustCompile("^[A-Za-z]([!-~]{5})+$")
+
+// gitModePattern matches a valid six-digit octal Git file mode such as 100644 or 100755.
+var gitModePattern = regexp.MustCompile("^[0-7]{6}$")
+
+// isValidBinaryRow reports whether row matches Git's base85 grammar and the exact encoded length for its leading length letter.
+func isValidBinaryRow(row string) bool {
+	if !binaryData.MatchString(row) {
+		return false
+	}
+	marker := row[0]
+	var decodedBytes int
+	if marker <= 'Z' {
+		decodedBytes = int(marker-'A') + 1
+	} else {
+		decodedBytes = int(marker-'a') + 27
+	}
+	return len(row) == 1+((decodedBytes+3)/4)*5
+}
+
+// binaryPatchEnd returns the index of the blank line ending the forward and optional reverse blocks in lines.
+// start points just after the marker. An error means that a block was incomplete or malformed.
+func binaryPatchEnd(lines [][]byte, start int) (int, error) {
+	line := func(i int) string { return strings.TrimSuffix(string(lines[i]), "\r") }
+	for block := 0; block < 2; block++ {
+		if start >= len(lines) || !binaryHeader.MatchString(line(start)) {
+			return 0, fmt.Errorf("stdin patch has an invalid binary block header")
+		}
+		end := start + 1
+		for end < len(lines) && isValidBinaryRow(line(end)) {
+			end++
+		}
+		if end == start+1 || end >= len(lines) || line(end) != "" {
+			return 0, fmt.Errorf("stdin patch has an incomplete binary block")
+		}
+		start = end + 1
+		if start >= len(lines) || !(strings.HasPrefix(line(start), "literal ") || strings.HasPrefix(line(start), "delta ")) {
+			return end, nil
+		}
+	}
+	return 0, fmt.Errorf("stdin patch has extra binary blocks")
+}
+
+// validateStdinPathHeader handles --- and +++ file-header lines in state at 1-based lineNum.
+// It returns handled=true when line was a path header (or failed waiting for +++), along with any validation error.
+func validateStdinPathHeader(state *stdinValidateState, line string, lineNum int) (bool, error) {
+	if state.awaitingNewPath {
+		if !strings.HasPrefix(line, "+++ ") {
+			return true, fmt.Errorf("stdin patch is missing a new-file header at line %d", lineNum)
+		}
+		destRaw, _, _ := strings.Cut(strings.TrimPrefix(line, "+++ "), "\t")
+		trimmed := unquoteGitPath(strings.TrimSpace(destRaw))
+		if trimmed == "" || (trimmed != "/dev/null" && parseNewFile(line, state.sourcePrefix) == "") {
+			return true, fmt.Errorf("stdin patch has an invalid new-file header at line %d", lineNum)
+		}
+		state.awaitingNewPath, state.hasDest, state.awaitingHunk, state.sectionPending, state.afterHunk = false, true, true, true, false
+		state.sourcePrefix = 0
+		return true, nil
+	}
+	if strings.HasPrefix(line, "+++ ") {
+		// An unpaired destination header cannot borrow an earlier file's section.
+		return true, fmt.Errorf("stdin patch has an unpaired new-file header at line %d", lineNum)
+	}
+	if !strings.HasPrefix(line, "--- ") {
+		return false, nil
+	}
+	srcRaw, _, _ := strings.Cut(strings.TrimPrefix(line, "--- "), "\t")
+	trimmed := unquoteGitPath(strings.TrimSpace(srcRaw))
+	if state.awaitingHunk || trimmed == "" {
+		return true, fmt.Errorf("stdin patch has an invalid old-file header at line %d", lineNum)
+	}
+	if trimmed != "/dev/null" {
+		state.sourcePrefix = gitSourcePrefix(trimmed)
+	}
+	state.hasGitHeader, state.hasDest, state.awaitingNewPath, state.sectionPending, state.afterHunk = false, false, true, true, false
+	return true, nil
+}
+
+// validMetadataPair checks line against the previous header in state and records the next expected header.
+// It returns false when either half of a Git metadata pair is missing, mismatched, or carries a non-octal mode.
+func validMetadataPair(state *stdinValidateState, line string) bool {
+	// Git emits each old/new mode or from/to pair only inside an open diff --git extended header, never in email preambles.
+	if !state.hasGitHeader || state.hasDest {
+		return state.expectedMetadata == ""
+	}
+	if state.expectedMetadata != "" {
+		value, ok := strings.CutPrefix(line, state.expectedMetadata)
+		expected := state.expectedMetadata
+		state.expectedMetadata = ""
+		if !ok || value == "" {
+			return false
+		}
+		return expected != "new mode " || gitModePattern.MatchString(value)
+	}
+	for _, pair := range [][2]string{{"old mode ", "new mode "}, {"rename from ", "rename to "}, {"copy from ", "copy to "}} {
+		if value, ok := strings.CutPrefix(line, pair[0]); ok {
+			state.expectedMetadata = pair[1]
+			if value == "" {
+				return false
+			}
+			return pair[0] != "old mode " || gitModePattern.MatchString(value)
+		}
+		if strings.HasPrefix(line, pair[1]) {
+			return false
+		}
+	}
+	return true
+}
+
+// validateStdinHeaderLine validates one non-hunk line in state at 1-based lineNum inside a patch of lineCount lines.
+// It returns an error when a section, hunk header, surplus body line, or mnemonic prefix violates the stdin contract, or nil otherwise.
+func validateStdinHeaderLine(state *stdinValidateState, line string, lineNum int, lineCount int) error {
+	if !validMetadataPair(state, line) {
+		return fmt.Errorf("stdin patch has unpaired Git metadata at line %d", lineNum)
+	}
+	if handled, err := validateStdinPathHeader(state, line, lineNum); handled {
+		return err
+	}
+	switch {
+	case strings.HasPrefix(line, "diff --git "):
+		// Starting a new file cannot complete an unfinished section from the previous file.
+		if state.awaitingHunk || state.sectionPending {
+			return fmt.Errorf("stdin patch is missing a hunk before line %d", lineNum)
+		}
+		if oldPrefix, newPrefix, ok := mnemonicGitHeaderPair(line); ok && oldPrefix == '1' && newPrefix == '2' {
+			return fmt.Errorf("stdin patch uses unsupported Git mnemonic path prefixes at line %d", lineNum)
+		}
+		state.sourcePrefix = gitSourcePrefix(gitHeaderSourcePath(strings.TrimPrefix(line, "diff --git ")))
+		state.hasGitHeader, state.hasDest, state.sectionPending, state.afterHunk = true, false, true, false
+		state.requiredContent = noContentNeeded
+	case strings.HasPrefix(line, "@@"):
+		oldCount, newCount, ok := parseStdinHunkCounts(line, lineCount)
+		// A hunk without a preceding ---/+++ pair or with out-of-range counts cannot locate findings reliably.
+		if !state.hasDest || !ok {
+			return fmt.Errorf("stdin patch has an invalid hunk at line %d", lineNum)
+		}
+		state.oldRem, state.newRem, state.hunkLine = oldCount, newCount, lineNum
+		state.hasChange, state.awaitingHunk, state.sectionPending = true, false, false
+		state.requiredContent = noContentNeeded
+		state.afterHunk = oldCount == 0 && newCount == 0
+	case state.afterHunk && strings.HasPrefix(line, "\\ "):
+		// The no-newline marker consumes no lines. The hunk's declared counts are still exhausted.
+		return nil
+	case state.afterHunk && isSurplusHunkBodyLine(line):
+		// Trailing body lines after a hunk's counts reach zero indicate a malformed or over-counted diff.
+		return fmt.Errorf("stdin patch hunk exceeds its declared line count at line %d", lineNum)
+	default:
+		if handled, err := validateStdinGitMetadata(state, line, lineNum); handled {
+			return err
+		}
+		state.afterHunk = false
+	}
+	return nil
+}
+
+// validateStdinGitMetadata handles index, similarity, binary-marker, and Git extended-header metadata lines for state at lineNum.
+// Returns true and any validation error when line matched a Git metadata/binary form, or false and nil otherwise.
+func validateStdinGitMetadata(state *stdinValidateState, line string, lineNum int) (bool, error) {
+	switch {
+	case state.hasGitHeader && !state.hasDest && strings.HasPrefix(line, "index "):
+		if next := contentAfterIndex(line, state.requiredContent); next != state.requiredContent {
+			state.requiredContent = next
+			state.sectionPending = next != noContentNeeded
+		}
+		return true, nil
+	case state.hasGitHeader && !state.hasDest && similarityNeedsContentDiff(line):
+		state.requiredContent, state.sectionPending, state.afterHunk = pendingEdit, true, false
+		return true, nil
+	case !state.hasGitHeader && line == "GIT binary patch":
+		return true, fmt.Errorf("stdin patch has a binary marker outside a Git section at line %d", lineNum)
+	case state.hasGitHeader && strings.HasPrefix(line, "Binary files ") && !isBinaryMarker(line):
+		return true, fmt.Errorf("stdin patch has a truncated binary marker at line %d", lineNum)
+	case state.hasGitHeader && isGitMetadataChange(line):
+		if err := validateGitFileMode(line, lineNum); err != nil {
+			return true, err
+		}
+		switch {
+		case isBinaryMarker(line):
+			state.requiredContent = noContentNeeded
+		case state.requiredContent != noContentNeeded:
+			// More change metadata cannot prove the earlier change was empty.
+			state.requiredContent = pendingEdit
+		case strings.HasPrefix(line, "new file mode "):
+			state.requiredContent = pendingAddition
+		case strings.HasPrefix(line, "deleted file mode "):
+			state.requiredContent = pendingDeletion
+		}
+		state.hasChange, state.sectionPending, state.afterHunk = true, state.requiredContent != noContentNeeded, false
+		return true, nil
+	default:
+		return false, nil
+	}
+}
+
+// isSurplusHunkBodyLine reports whether line looks like an extra hunk body line (+, -, or context) rather than a Git email signature separator.
+func isSurplusHunkBodyLine(line string) bool {
+	return line != "-- " && (strings.HasPrefix(line, "+") || strings.HasPrefix(line, "-") || strings.HasPrefix(line, " "))
+}
+
+// similarityNeedsContentDiff reports whether line is a Git similarity (<100%) or dissimilarity header that promises a content diff.
+func similarityNeedsContentDiff(line string) bool {
+	if strings.HasPrefix(line, "dissimilarity index ") {
+		return true
+	}
+	if !strings.HasPrefix(line, "similarity index ") {
+		return false
+	}
+	pct, err := strconv.Atoi(strings.TrimSuffix(strings.TrimSpace(strings.TrimPrefix(line, "similarity index ")), "%"))
+	return err != nil || pct < 100
+}
+
+// contentAfterIndex returns the content still required by pending after reading the Git index line.
+// For an empty addition, Git puts zeros on the old side and the empty blob ID on the new side. A deletion reverses them.
+func contentAfterIndex(line string, pending pendingContent) pendingContent {
+	match := gitIndexChangedPattern.FindStringSubmatch(line)
+	if match == nil {
+		if pending != noContentNeeded || gitPartialIndexPattern.MatchString(line) {
+			return pendingEdit
+		}
+		return pending
+	}
+	oldID, newID := match[1], match[2]
+	switch {
+	case pending == pendingAddition && strings.Trim(oldID, "0") == "" && emptyGitBlob(newID):
+		return noContentNeeded
+	case pending == pendingDeletion && strings.Trim(newID, "0") == "" && emptyGitBlob(oldID):
+		return noContentNeeded
+	case pending == noContentNeeded && oldID == newID:
+		// Equal IDs can confirm a metadata-only change, but cannot undo an earlier request for content.
+		return noContentNeeded
+	default:
+		return pendingEdit
+	}
+}
+
+// emptyGitBlob reports whether id names the empty blob in a SHA-1 or SHA-256 Git repository.
+// Git abbreviates object names to at least four hex digits.
+func emptyGitBlob(id string) bool {
+	return len(id) >= 4 && (strings.HasPrefix("e69de29bb2d1d6434b8b29ae775ad8c2e48c5391", id) ||
+		strings.HasPrefix("473a0f4c3be8a93681a267e3b1e9a7dcda1185436fe141f7749120a303721813", id))
+}
+
+// isMnemonicPair reports whether oldPrefix and newPrefix form a Git diff.mnemonicPrefix pair.
+func isMnemonicPair(oldPrefix, newPrefix byte) bool {
+	return (oldPrefix == 'c' && (newPrefix == 'i' || newPrefix == 'w')) ||
+		((oldPrefix == 'i' || oldPrefix == 'o') && newPrefix == 'w') || (oldPrefix == '1' && newPrefix == '2')
+}
+
+// reversedPrefixPattern matches the paths in a diff --git header after git diff -R swaps a/ and b/, or the letters of diff.mnemonicPrefix.
+var reversedPrefixPattern = regexp.MustCompile(`^"?(?:b/.* "?a|w/.* "?[ico]|i/.* "?c|2/.* "?1)/`)
+
+// hasReversedGitHeader reports whether git diff -R wrote patch with swapped prefixes, such as b/ before a/.
+// Its line numbers usually describe the old text, so matching them against the files on disk would check the wrong lines or none.
+func hasReversedGitHeader(patch []byte) bool {
+	return slices.ContainsFunc(splitGitDiffSections(patch), func(section []string) bool {
+		paths := strings.TrimPrefix(section[0], "diff --git ")
+		mid := len(paths) / 2
+		// With --no-prefix an edit repeats one path, and a folder such as "b/my a/" can look like two prefixes.
+		if !reversedPrefixPattern.MatchString(paths) || paths[:mid] == paths[mid+1:] {
+			return false
+		}
+		// A real move from b/ to a/ repeats its full destination here. Git never writes its own prefixes on these lines.
+		return !slices.ContainsFunc(section[1:], func(line string) bool {
+			destination, isRename := strings.CutPrefix(line, "rename to ")
+			if !isRename {
+				destination, isRename = strings.CutPrefix(line, "copy to ")
+			}
+			return isRename && strings.HasSuffix(paths, " "+destination)
+		})
+	})
+}
+
+// samePathGitHeaderPrefixes extracts matching single-letter prefixes and the shared path from equal-path diff --git rest tails, even with spaces.
+// Returns source prefix, destination prefix, shared relative path, and true when matched, or zero values and false otherwise.
+func samePathGitHeaderPrefixes(rest string) (byte, byte, string, bool) {
+	trimmed := strings.TrimSpace(rest)
+	for index := 1; index < len(trimmed)-1; index++ {
+		if trimmed[index] != ' ' {
+			continue
+		}
+		left, right := unquoteGitPath(trimmed[:index]), unquoteGitPath(trimmed[index+1:])
+		if len(left) >= 3 && len(right) >= 3 && left[1] == '/' && right[1] == '/' && left[2:] == right[2:] {
+			return left[0], right[0], left[2:], true
+		}
+	}
+	return 0, 0, "", false
+}
+
+// mnemonicGitHeaderPair extracts a diff.mnemonicPrefix source/destination pair from a diff --git header line.
+// It returns the source letter, destination letter, and true when they form a mnemonic pair, or zero values and false otherwise.
+func mnemonicGitHeaderPair(line string) (byte, byte, bool) {
+	rest := strings.TrimPrefix(line, "diff --git ")
+	if oldPrefix, newPrefix, _, ok := samePathGitHeaderPrefixes(rest); ok {
+		return oldPrefix, newPrefix, isMnemonicPair(oldPrefix, newPrefix)
+	}
+	first, tail := splitGitHeaderToken(rest)
+	second, _ := splitGitHeaderToken(strings.TrimLeft(tail, " "))
+	oldPath, newPath := unquoteGitPath(first), unquoteGitPath(second)
+	if len(oldPath) < 3 || len(newPath) < 3 || oldPath[1] != '/' || newPath[1] != '/' {
+		return 0, 0, false
+	}
+	return oldPath[0], newPath[0], isMnemonicPair(oldPath[0], newPath[0])
+}
+
+// hasMnemonicGitHeader reports whether any non-hunk diff --git line in patch uses Git mnemonic prefix pairs.
+func hasMnemonicGitHeader(patch []byte) bool {
+	return slices.ContainsFunc(splitGitDiffSections(patch), func(section []string) bool {
+		_, _, ok := mnemonicGitHeaderPair(section[0])
+		return ok
+	})
+}
+
+// splitGitHeaderToken splits the leading quoted or space-delimited token from header and returns that token and the remaining tail.
+func splitGitHeaderToken(header string) (string, string) {
+	if strings.HasPrefix(header, "\"") {
+		for index := 1; index < len(header); index++ {
+			if header[index] == '\\' {
+				index++
+			} else if header[index] == '"' {
+				return header[:index+1], header[index+1:]
+			}
+		}
+		return header, ""
+	}
+	token, rest, _ := strings.Cut(header, " ")
+	return token, rest
+}
+
+// sharedGitPath returns the common path of both sides of header, including spaces, or "" for different paths.
+// Without Git prefixes, the identical directory name on both sides belongs to the path.
+func sharedGitPath(header string) string {
+	// With --no-prefix Git repeats the same pathname on either side of the middle space, even when the name itself contains spaces.
+	mid := len(header) / 2
+	if mid > 0 && header[mid] == ' ' && header[:mid] == header[mid+1:] {
+		return unquoteGitPath(header[:mid])
+	}
+	oldPrefix, newPrefix, shared, ok := samePathGitHeaderPrefixes(header)
+	if !ok {
+		return ""
+	}
+	if oldPrefix == newPrefix {
+		return string(oldPrefix) + "/" + shared
+	}
+	if (oldPrefix == 'a' && newPrefix == 'b') || isMnemonicPair(oldPrefix, newPrefix) {
+		return shared
+	}
+	return ""
+}
+
+// gitHeaderDestPath extracts the normalized destination path from a diff --git header body using sourcePrefix to strip mnemonic prefixes.
+// It returns the cleaned relative destination path, or empty when none is present.
+func gitHeaderDestPath(header string, sourcePrefix byte) string {
+	// Equal-path headers (a/<p> b/<p> or mnemonic i/<p> w/<p>) preserve filenames that contain spaces or " b/".
+	if shared := sharedGitPath(header); shared != "" {
+		return cleanHeaderPath(shared)
+	}
+	_, rest := splitGitHeaderToken(header)
+	second, _ := splitGitHeaderToken(strings.TrimLeft(rest, " "))
+	return cleanHeaderPath(stripGitDestinationPrefix(unquoteGitPath(strings.TrimSpace(second)), sourcePrefix))
 }
 
 // consumeStdinHunkLine decrements oldRem and newRem for one valid hunk body line, returning false when line does not belong to the active hunk.
@@ -329,37 +728,48 @@ func parseStdinHunkCounts(line string, patchLineCount int) (int, int, bool) {
 	if bounds == nil || !strings.HasPrefix(line, bounds[0]) {
 		return 0, 0, false
 	}
-	oldCount := 1
-	if bounds[1] != "" {
-		parsed, err := strconv.Atoi(bounds[1])
-		// A count larger than the whole patch can never be filled, so the header is rejected up front.
-		if err != nil || parsed < 0 || parsed > patchLineCount {
-			return 0, 0, false
-		}
-		oldCount = parsed
-	}
-	start, startErr := strconv.Atoi(bounds[2])
-	newCount := 1
-	if bounds[3] != "" {
-		parsed, err := strconv.Atoi(bounds[3])
-		if err != nil || parsed < 0 || parsed > patchLineCount {
-			return 0, 0, false
-		}
-		newCount = parsed
-	}
-	// A start line that would overflow when the count is added is rejected rather than wrapping to a bogus line.
-	if startErr != nil || start > math.MaxInt-newCount {
+	oldCount, okOld := parseBoundedCount(bounds[2], patchLineCount)
+	newCount, okNew := parseBoundedCount(bounds[4], patchLineCount)
+	oldStart, oldErr := strconv.Atoi(bounds[1])
+	start, startErr := strconv.Atoi(bounds[3])
+	if !okOld || !okNew || oldErr != nil || startErr != nil || start > math.MaxInt-newCount ||
+		(oldStart == 0 && oldCount != 0) || (start == 0 && newCount != 0) {
 		return 0, 0, false
 	}
 	return oldCount, newCount, true
 }
 
+// parseBoundedCount parses optional unified-diff count raw (defaulting to 1 when empty) bounded by maxCount.
+// It returns the parsed count and true when valid and within [0, maxCount], or 0 and false otherwise.
+func parseBoundedCount(raw string, maxCount int) (int, bool) {
+	if raw == "" {
+		return 1, true
+	}
+	parsed, err := strconv.Atoi(raw)
+	return parsed, err == nil && parsed >= 0 && parsed <= maxCount
+}
+
+// validateGitFileMode checks new-file and deleted-file mode lines at lineNum against Git's six-digit octal grammar.
+// Returns an error when line carries a non-octal mode value, or nil otherwise.
+func validateGitFileMode(line string, lineNum int) error {
+	for _, prefix := range []string{"new file mode ", "deleted file mode "} {
+		if value, ok := strings.CutPrefix(line, prefix); ok && !gitModePattern.MatchString(value) {
+			return fmt.Errorf("stdin patch has an invalid Git file mode at line %d", lineNum)
+		}
+	}
+	return nil
+}
+
+// isBinaryMarker reports whether line signals a complete binary change in a regular Git diff or a patch made with --binary.
+func isBinaryMarker(line string) bool {
+	return line == "GIT binary patch" || (strings.HasPrefix(line, "Binary files ") && strings.Contains(line, " and ") && strings.HasSuffix(line, " differ"))
+}
+
 // isGitMetadataChange reports whether line identifies a valid kind of Git change that can appear without text hunks.
-// It lets an ordinary empty-file, rename, permission, or binary change produce an empty changed-line scope.
 func isGitMetadataChange(line string) bool {
 	return strings.HasPrefix(line, "new file mode ") || strings.HasPrefix(line, "deleted file mode ") ||
 		strings.HasPrefix(line, "new mode ") || strings.HasPrefix(line, "rename to ") || strings.HasPrefix(line, "copy to ") ||
-		strings.HasPrefix(line, "Binary files ") || line == "GIT binary patch"
+		isBinaryMarker(line)
 }
 
 // parsePatchLine updates result and state from one unified-diff line.
@@ -374,32 +784,70 @@ func parsePatchLine(result *ChangedLines, state *patchParseState, line string) {
 	}
 	switch {
 	case strings.HasPrefix(line, "diff --git "):
-		finishHunk(result, state)
-		state.currentFile = ""
-		state.newFile = false
-		state.sourcePrefix = gitSourcePrefix(gitHeaderSourcePath(strings.TrimPrefix(line, "diff --git ")))
-	// A file added by this diff is marked whole, so every finding in it survives the changed-lines filter.
-	case strings.HasPrefix(line, "new file mode "):
-		state.newFile = true
+		finishSection(result, state)
+		header := strings.TrimPrefix(line, "diff --git ")
+		state.currentFile, state.renameTarget = "", ""
+		state.wholeFile, state.modeChange, state.deleted = false, false, false
+		state.sourcePrefix = gitSourcePrefix(gitHeaderSourcePath(header))
+		state.headerDest = gitHeaderDestPath(header, state.sourcePrefix)
+	// Git gives no line numbers for binary edits. Keep the whole destination so the parser can still report invalid source.
+	case strings.HasPrefix(line, "new file mode "), isBinaryMarker(line):
+		state.wholeFile = true
+	case strings.HasPrefix(line, "new mode "):
+		state.modeChange = true
+	case strings.HasPrefix(line, "deleted file mode "):
+		state.deleted = true
+	// Pure rename-only and copy-only sections carry no +++/@@ hunks; record their destination for whole-file selection at section end.
+	case strings.HasPrefix(line, "rename to "), strings.HasPrefix(line, "copy to "):
+		_, dest, _ := strings.Cut(line, " to ")
+		state.renameTarget = cleanHeaderPath(dest)
 	case strings.HasPrefix(line, "--- "):
 		finishHunk(result, state)
-		// Plain diff -u patches omit "diff --git " headers, so refresh newFile and source-prefix tracking from each source header.
+		// Plain diff -u patches omit Git headers, so each source header determines whether the file is new.
 		sourcePath, _, _ := strings.Cut(strings.TrimPrefix(line, "--- "), "\t")
 		trimmedSource := unquoteGitPath(strings.TrimSpace(sourcePath))
-		state.newFile = trimmedSource == "/dev/null"
+		state.wholeFile = trimmedSource == "/dev/null"
 		// A new file's source is /dev/null, so it keeps the prefix letter its diff --git header showed.
-		if !state.newFile {
+		if !state.wholeFile {
 			state.sourcePrefix = gitSourcePrefix(trimmedSource)
 		}
 	case strings.HasPrefix(line, "+++ "):
 		finishHunk(result, state)
 		state.currentFile = parseNewFile(line, state.sourcePrefix)
+		state.renameTarget = ""
 		state.sourcePrefix = 0
-		markParsedFile(result, state.currentFile, state.newFile)
+		markParsedFile(result, state.currentFile, state.wholeFile)
 	case state.currentFile != "" && strings.HasPrefix(line, "@@ "):
 		finishHunk(result, state)
 		beginHunk(state, line)
 	}
+}
+
+// finishSection closes any active hunk in state and records surviving destinations without text hunks in result.
+// Returns no value.
+func finishSection(result *ChangedLines, state *patchParseState) {
+	finishHunk(result, state)
+	if state.currentFile == "" && !state.deleted {
+		switch {
+		case state.renameTarget != "":
+			markParsedFile(result, state.renameTarget, true)
+		case state.wholeFile && state.headerDest != "":
+			markParsedFile(result, state.headerDest, true)
+		case state.modeChange && state.headerDest != "":
+			markParsedFile(result, state.headerDest, false)
+		}
+	}
+	state.renameTarget, state.headerDest = "", ""
+}
+
+// cleanHeaderPath unquotes a Git metadata path in raw (such as rename to / copy to) and strips leading ./ prefixes.
+// Returns the cleaned relative path string, or empty when raw is blank.
+func cleanHeaderPath(raw string) string {
+	cleaned := unquoteGitPath(strings.TrimSpace(raw))
+	for strings.HasPrefix(cleaned, "./") {
+		cleaned = strings.TrimPrefix(cleaned, "./")
+	}
+	return cleaned
 }
 
 // consumeHunkLine updates result and state for one line inside an active unified-diff hunk and reports whether line belonged to that hunk.
@@ -439,6 +887,15 @@ func consumeHunkLine(result *ChangedLines, state *patchParseState, line string) 
 	return true
 }
 
+// markDeletionGap marks the boundary line(s) around a pure-deletion hunk starting at hunkStart for file in result.
+// Returns no value.
+func markDeletionGap(result *ChangedLines, file string, hunkStart int) {
+	result.LinesByFile[file][max(1, hunkStart)] = struct{}{}
+	if hunkStart > 0 {
+		result.LinesByFile[file][hunkStart+1] = struct{}{}
+	}
+}
+
 // recordDeletionAnchor marks the post-deletion line(s) in result for a removed line inside the active hunk tracked by state.
 //
 // Pure-deletion -U0 hunks (hunkNewCount == 0) anchor max(1, hunkStart) and hunkStart+1 (when hunkStart > 0) to cover adjacent and shifted lines.
@@ -446,19 +903,11 @@ func consumeHunkLine(result *ChangedLines, state *patchParseState, line string) 
 // Returns no value.
 func recordDeletionAnchor(result *ChangedLines, state *patchParseState) {
 	file := state.currentFile
-	if file == "" {
+	if _, whole := result.WholeFiles[file]; file == "" || whole {
 		return
 	}
-	// A wholly changed file, such as a new one, already keeps every finding, so no line anchor is needed.
-	if _, whole := result.WholeFiles[file]; whole {
-		return
-	}
-	// A pure deletion has no new lines, so the lines either side of the gap are anchored to keep the edited function in scope.
 	if state.hunkNewCount == 0 {
-		result.LinesByFile[file][max(1, state.hunkStart)] = struct{}{}
-		if state.hunkStart > 0 {
-			result.LinesByFile[file][state.hunkStart+1] = struct{}{}
-		}
+		markDeletionGap(result, file, state.hunkStart)
 		return
 	}
 	result.LinesByFile[file][max(1, state.newLine)] = struct{}{}
@@ -476,22 +925,11 @@ func beginHunk(state *patchParseState, line string) {
 	if len(matches) == 0 {
 		return
 	}
-	oldCount := 1
-	if matches[1] != "" {
-		oldCount, _ = strconv.Atoi(matches[1])
-	}
-	start, _ := strconv.Atoi(matches[2])
-	newCount := 1
-	if matches[3] != "" {
-		newCount, _ = strconv.Atoi(matches[3])
-	}
-	state.inHunk = true
-	state.oldRemaining = oldCount
-	state.newRemaining = newCount
-	state.newLine = start
-	state.hunkStart = start
-	state.hunkNewCount = newCount
-	state.hunkSawBody = false
+	oldCount, _ := parseBoundedCount(matches[2], math.MaxInt)
+	start, _ := strconv.Atoi(matches[3])
+	newCount, _ := parseBoundedCount(matches[4], math.MaxInt)
+	state.inHunk, state.oldRemaining, state.newRemaining = true, oldCount, newCount
+	state.newLine, state.hunkStart, state.hunkNewCount, state.hunkSawBody = start, start, newCount, false
 }
 
 // finishHunk closes the active hunk in state and records fallback lines into result for header-only hunks without body lines.
@@ -505,37 +943,26 @@ func finishHunk(result *ChangedLines, state *patchParseState) {
 	}
 	state.inHunk = false
 	file := state.currentFile
-	// Skip recording when no destination file was established or the entire file is already marked whole.
-	if file == "" {
+	if _, whole := result.WholeFiles[file]; file == "" || whole || state.hunkSawBody {
 		return
 	}
-	if _, whole := result.WholeFiles[file]; whole {
+	if state.hunkNewCount == 0 {
+		markDeletionGap(result, file, state.hunkStart)
 		return
 	}
-	// Header-only hunks without body lines fall back to the header's declared new range (or deletion anchors for a zero-line deletion).
-	if !state.hunkSawBody {
-		if state.hunkNewCount == 0 {
-			result.LinesByFile[file][max(1, state.hunkStart)] = struct{}{}
-			// Lines left above the deletion mean the line after the gap is anchored too; a deletion at the top of the file anchors line 1 only.
-			if state.hunkStart > 0 {
-				result.LinesByFile[file][state.hunkStart+1] = struct{}{}
-			}
-			return
-		}
-		for offset := 0; offset < state.hunkNewCount; offset++ {
-			result.LinesByFile[file][state.hunkStart+offset] = struct{}{}
-		}
+	for offset := 0; offset < state.hunkNewCount; offset++ {
+		result.LinesByFile[file][state.hunkStart+offset] = struct{}{}
 	}
 }
 
-// markParsedFile records whether a parsed destination file should be tracked by line hunks or treated as wholly changed.
-// When newFile is true, file joins the WholeFiles of result, else result gets an empty LinesByFile entry if absent; an empty file name is ignored.
+// markParsedFile records a non-empty destination file in result for whole-file or line-level review.
+// When wholeFile is true, file joins WholeFiles. Otherwise it gets an empty LinesByFile entry if absent. An empty file name is ignored.
 // Returns no value.
-func markParsedFile(result *ChangedLines, file string, newFile bool) {
+func markParsedFile(result *ChangedLines, file string, wholeFile bool) {
 	if file == "" {
 		return
 	}
-	if newFile {
+	if wholeFile {
 		result.WholeFiles[file] = struct{}{}
 		return
 	}
@@ -556,9 +983,9 @@ func Filter(findings []finding.Finding, changed ChangedLines) FilterResult {
 		// Only findings overlapping the requested change belong in this patch report.
 		if MatchesFinding(item, changed) {
 			kept = append(kept, item)
-			continue
+		} else {
+			filtered++
 		}
-		filtered++
 	}
 	return FilterResult{Findings: kept, FilteredFindings: filtered}
 }
@@ -580,32 +1007,19 @@ func MatchesFinding(item finding.Finding, changed ChangedLines) bool {
 	}
 	// A developer can touch a later member of a test group while the finding still points at its first member.
 	for _, line := range item.GroupMemberLines() {
-		// Any edited member is enough to keep its duplicate group in scope.
-		if _, changed := lines[line]; changed {
+		if _, touched := lines[line]; touched {
 			return true
 		}
 	}
-	start := item.Location.Line
-	end := item.Location.EndLine
-	if end == 0 || end < start {
-		end = start
-	}
-	for line := start; line <= end; line++ {
-		if _, ok := lines[line]; ok {
-			return true
-		}
-	}
-	return false
+	return RangeChanged(changed, item.File, item.Location.Line, item.Location.EndLine)
 }
 
 // FileChanged reports whether any hunk or whole-file marker exists for file.
 // changed is the set to consult; a file listed in LinesByFile counts even when its line set is empty.
 func FileChanged(changed ChangedLines, file string) bool {
-	if _, ok := changed.WholeFiles[file]; ok {
-		return true
-	}
-	_, ok := changed.LinesByFile[file]
-	return ok
+	_, whole := changed.WholeFiles[file]
+	_, lined := changed.LinesByFile[file]
+	return whole || lined
 }
 
 // RangeChanged reports whether lines start through end of file overlap the changed set.
@@ -648,13 +1062,10 @@ func parseNewFile(line string, sourcePrefix byte) string {
 	return cleanPath
 }
 
-// gitSourcePrefix returns the single-letter Git source prefix (a, i, c, o or w) that path starts with, or 0 when it has none.
+// gitSourcePrefix returns the possible Git prefix at the start of path, or 0 when it has none.
+// A b/ source distinguishes an unprefixed path in a literal b directory from Git's usual a/ and b/ pair.
 func gitSourcePrefix(path string) byte {
-	if len(path) < 2 || path[1] != '/' {
-		return 0
-	}
-	switch path[0] {
-	case 'a', 'i', 'c', 'o', 'w':
+	if len(path) >= 2 && path[1] == '/' && strings.IndexByte("abicow", path[0]) >= 0 {
 		return path[0]
 	}
 	return 0
@@ -662,39 +1073,19 @@ func gitSourcePrefix(path string) byte {
 
 // gitHeaderSourcePath returns the first (source) path of a "diff --git" header body, decoding a Git-quoted path such as "a/caf\303\251.go".
 func gitHeaderSourcePath(header string) string {
-	// A quoted source path ends at its closing quote, because the path itself may contain spaces.
-	if strings.HasPrefix(header, "\"") {
-		for index := 1; index < len(header); index++ {
-			// An escaped character, such as \" inside the name, never closes the quoted path.
-			if header[index] == '\\' {
-				index++
-				continue
-			}
-			if header[index] == '"' {
-				return unquoteGitPath(header[:index+1])
-			}
-		}
-		return header
-	}
-	source, _, _ := strings.Cut(header, " ")
-	return source
+	token, _ := splitGitHeaderToken(header)
+	return unquoteGitPath(token)
 }
 
 // stripGitDestinationPrefix returns path without Git's destination prefix, or path unchanged when none applies.
 //
-// A b/ prefix is always removed; a mnemonic prefix (w/, i/, c/, o/) only when sourcePrefix is a different letter, as in c/ to w/.
-// A --no-prefix patch for a real top-level folder named w/ has the same letter on both sides, so its path is kept intact.
+// A --no-prefix patch for a real folder named b/ or w/ has the same sourcePrefix on both sides.
 func stripGitDestinationPrefix(path string, sourcePrefix byte) string {
-	// The standard b/ destination prefix is always Git's, so it is always removed.
-	if strings.HasPrefix(path, "b/") {
+	if sourcePrefix != 'b' && strings.HasPrefix(path, "b/") {
 		return path[2:]
 	}
-	// Strip only a mnemonic pair such as i/ to w/; an a/ source pairs with b/, which is handled above.
-	if sourcePrefix != 0 && sourcePrefix != 'a' && len(path) >= 2 && path[1] == '/' && path[0] != sourcePrefix {
-		switch path[0] {
-		case 'w', 'i', 'c', 'o':
-			return path[2:]
-		}
+	if len(path) >= 2 && path[1] == '/' && isMnemonicPair(sourcePrefix, path[0]) {
+		return path[2:]
 	}
 	return path
 }
@@ -702,54 +1093,76 @@ func stripGitDestinationPrefix(path string, sourcePrefix byte) string {
 // unquoteGitPath decodes a Git C-style double-quoted path literal (including octal byte escapes and escaped quotes) into raw UTF-8 text.
 // An unquoted or malformed string is returned unchanged.
 func unquoteGitPath(raw string) string {
-	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
-		return raw
+	if len(raw) >= 2 && raw[0] == '"' && raw[len(raw)-1] == '"' {
+		if decoded, err := strconv.Unquote(raw); err == nil {
+			return decoded
+		}
 	}
-	decoded, err := strconv.Unquote(raw)
-	if err != nil {
-		return raw
-	}
-	return decoded
+	return raw
 }
 
-// unstagedOverlap returns the sorted subset of changedFiles inside root that also have unstaged diffs between the Git index and working tree.
-// It returns nil and nil when changedFiles is empty or clean, or an error when running git diff in root fails.
-func unstagedOverlap(ctx context.Context, root string, changedFiles []string) ([]string, error) {
-	// With nothing staged there is no file whose staged and on-disk copies could disagree.
-	if len(changedFiles) == 0 {
-		return nil, nil
-	}
-	args := make([]string, 0, 5+len(changedFiles))
-	args = append(args, "diff", "--name-only", "-z", "--relative", "--")
-	args = append(args, changedFiles...)
+// runGitCommand executes git with args in root (canceled by ctx) and returns stdout or an error labeled with errLabel.
+func runGitCommand(ctx context.Context, root string, errLabel string, args []string) ([]byte, error) {
 	// #nosec G204 -- arguments are passed directly to git without shell expansion.
 	command := exec.CommandContext(ctx, "git", args...)
 	command.Dir = root
 	output, err := command.Output()
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
-			return nil, fmt.Errorf("git diff failed: %s", strings.TrimSpace(string(exitErr.Stderr)))
+			return nil, fmt.Errorf("%s failed: %s", errLabel, strings.TrimSpace(string(exitErr.Stderr)))
 		}
 		return nil, err
 	}
-	overlap := []string{}
+	return output, nil
+}
+
+// splitNullPaths splits NUL-separated git stdout bytes in output into slash-normalized paths.
+// Returns a non-nil slice of non-empty slash-separated path strings.
+func splitNullPaths(output []byte) []string {
+	paths := []string{}
 	// Git separates names with NUL bytes, so names containing spaces or newlines come through intact.
 	for _, entry := range bytes.Split(output, []byte{0}) {
 		if len(entry) > 0 {
-			overlap = append(overlap, filepath.ToSlash(string(entry)))
+			paths = append(paths, filepath.ToSlash(string(entry)))
 		}
 	}
+	return paths
+}
+
+// appendGitPathArgs appends paths to args, or "." when paths is empty, returning the updated slice.
+func appendGitPathArgs(args []string, paths []string) []string {
+	if len(paths) == 0 {
+		return append(args, ".")
+	}
+	return append(args, paths...)
+}
+
+// CheckStagedFiles asks Git whether changedFiles under root have unstaged edits. An empty list skips Git, and ctx can cancel the check.
+// Run it before and after parsing to catch edits while the scanner reads from disk. It returns an error on a mismatch or a failed Git check.
+func CheckStagedFiles(ctx context.Context, root string, changedFiles []string) error {
+	if len(changedFiles) == 0 {
+		return nil
+	}
+	output, err := runGitCommand(ctx, root, "git diff", append([]string{"--literal-pathspecs", "diff", "--name-only", "-z", "--relative", "--"}, changedFiles...))
+	if err != nil {
+		return err
+	}
+	overlap := splitNullPaths(output)
+	if len(overlap) == 0 {
+		return nil
+	}
 	slices.Sort(overlap)
-	return overlap, nil
+	return fmt.Errorf(
+		"staged diff cannot be checked against working-tree files because %s also has unstaged edits; stage or stash unstaged changes, or use --diff working-tree",
+		strings.Join(overlap, ", "),
+	)
 }
 
 // gitHasHead reports whether the git repository at root has a resolvable HEAD commit.
 // ctx cancels the probe; unborn repositories without an initial commit report false so FromMode falls back to staged plus unstaged diffs.
 func gitHasHead(ctx context.Context, root string) bool {
-	// #nosec G204 -- fixed git subcommand with no user-controlled arguments.
-	command := exec.CommandContext(ctx, "git", "rev-parse", "--verify", "--quiet", "HEAD")
-	command.Dir = root
-	return command.Run() == nil
+	_, err := runGitCommand(ctx, root, "git rev-parse", []string{"rev-parse", "--verify", "--quiet", "HEAD"})
+	return err == nil
 }
 
 // gitDiff runs git with the prepared diff args in root, scoped to paths or the whole tree, and parses stdout into ChangedLines.
@@ -757,23 +1170,10 @@ func gitHasHead(ctx context.Context, root string) bool {
 // ctx cancels the git subprocess so a hung git does not outlive an aborted scan.
 // It returns the ChangedLines parsed from git's stdout, with base only as its Base label and never passed to git; empty output gives empty maps.
 //
-// It fails with an error holding git's trimmed stderr when git exits non-zero, so the caller can report why the diff could not be computed.
-// It also fails with the exec error when git cannot be started.
+// It fails with an error holding git's trimmed stderr when git exits non-zero, or with the exec error when git cannot be started.
 func gitDiff(ctx context.Context, root string, base string, args []string, paths []string) (ChangedLines, error) {
-	if len(paths) == 0 {
-		args = append(args, ".")
-	} else {
-		args = append(args, paths...)
-	}
-	// #nosec G204 -- arguments are passed directly to git without shell expansion.
-	command := exec.CommandContext(ctx, "git", args...)
-	command.Dir = root
-	output, err := command.Output()
+	output, err := runGitCommand(ctx, root, "git diff", appendGitPathArgs(args, paths))
 	if err != nil {
-		// Running gruff-go outside a git repository makes git exit non-zero and lands here, and the error carries git's own message.
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			return ChangedLines{}, fmt.Errorf("git diff failed: %s", strings.TrimSpace(string(exitErr.Stderr)))
-		}
 		return ChangedLines{}, err
 	}
 	return Parse(base, output), nil
@@ -787,29 +1187,11 @@ func gitDiff(ctx context.Context, root string, base string, args []string, paths
 // With no untracked files the slice is empty, not nil.
 // It fails with an error holding git's trimmed stderr when git exits non-zero, or with the exec error when git cannot be started.
 func untrackedFiles(ctx context.Context, root string, paths []string) ([]string, error) {
-	args := []string{"ls-files", "-z", "--others", "--exclude-standard", "--"}
-	if len(paths) == 0 {
-		args = append(args, ".")
-	} else {
-		args = append(args, paths...)
-	}
-	// #nosec G204 -- arguments are passed directly to git without shell expansion.
-	command := exec.CommandContext(ctx, "git", args...)
-	command.Dir = root
-	output, err := command.Output()
+	output, err := runGitCommand(ctx, root, "git ls-files", appendGitPathArgs([]string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, paths))
 	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			return nil, fmt.Errorf("git ls-files failed: %s", strings.TrimSpace(string(exitErr.Stderr)))
-		}
 		return nil, err
 	}
-	files := []string{}
-	for _, entry := range bytes.Split(output, []byte{0}) {
-		if len(entry) > 0 {
-			files = append(files, filepath.ToSlash(string(entry)))
-		}
-	}
-	return files, nil
+	return splitNullPaths(output), nil
 }
 
 // parseRangeSet parses a --changed-ranges string such as 3-3,8-10 into the set of 1-based line numbers it covers.
@@ -858,10 +1240,8 @@ func parseRangeSet(raw string) (map[int]struct{}, error) {
 // copyLineSet returns an independent copy of a line set so a caller can store or mutate it without aliasing the source map.
 // lines is that source; a nil or empty lines gives an empty, non-nil map.
 func copyLineSet(lines map[int]struct{}) map[int]struct{} {
-	out := map[int]struct{}{}
-	for line := range lines {
-		out[line] = struct{}{}
-	}
+	out := make(map[int]struct{}, len(lines))
+	maps.Copy(out, lines)
 	return out
 }
 
@@ -869,16 +1249,19 @@ func copyLineSet(lines map[int]struct{}) map[int]struct{} {
 // Every constructor in this file calls it last, so ChangedFiles stays consistent after the line maps are filled.
 // Returns no value.
 func (changed *ChangedLines) refreshChangedFiles() {
-	seen := map[string]struct{}{}
-	changed.ChangedFiles = changed.ChangedFiles[:0]
+	seen := make(map[string]struct{}, len(changed.LinesByFile)+len(changed.WholeFiles))
 	for file := range changed.LinesByFile {
 		seen[file] = struct{}{}
 	}
 	for file := range changed.WholeFiles {
 		seen[file] = struct{}{}
 	}
-	for file := range seen {
-		changed.ChangedFiles = append(changed.ChangedFiles, file)
-	}
-	slices.Sort(changed.ChangedFiles)
+	changed.ChangedFiles = slices.Sorted(maps.Keys(seen))
 }
+
+// gitIndexBlobPattern extracts the post-change blob hash prefix from a Git diff index header line.
+var (
+	gitIndexBlobPattern    = regexp.MustCompile(`^index [0-9a-f]+\.\.([0-9a-f]+)`)
+	gitIndexChangedPattern = regexp.MustCompile(`^index ([0-9a-f]{4,})\.\.([0-9a-f]{4,})(?: [0-7]{6})?$`)
+	gitPartialIndexPattern = regexp.MustCompile(`^index [0-9a-f]*\.{0,2}[0-9a-f]* ?$`)
+)

@@ -440,16 +440,16 @@ func (PackageCommentRule) Definition() Definition {
 	}
 }
 
-// AnalyzeProject emits one finding per Go package whose production files carry no package comment; a licence header alone does not count.
-//
-// The units are grouped by directory and package name; directories containing an unparsed Go sibling are skipped to avoid false positives.
-// ctx prefers a reportable file as the line-1 anchor; it returns the findings in no fixed order, skipping test-only _test packages.
+// AnalyzeProject groups units by directory and package name and returns findings for missing package comments in no fixed order.
+// A licence header alone does not count. Directories with unparsed Go files and test-only packages named with an _test suffix are skipped.
+// ctx selects a reportable file for the finding on line 1 when possible.
 func (PackageCommentRule) AnalyzeProject(units []parser.Unit, ctx Context) []finding.Finding {
 	type packageState struct {
 		name        string
 		dir         string
 		file        string
 		primaryFile string
+		files       []string
 		hasDoc      bool
 		hasCode     bool
 		hasNonTest  bool
@@ -469,12 +469,13 @@ func (PackageCommentRule) AnalyzeProject(units []parser.Unit, ctx Context) []fin
 		key := dir + ":" + unit.AST.Name.Name
 		state := packages[key]
 		state.dir = dir
+		// Keep every sibling for baseline matching. A later scan may display the same finding on a different file.
+		state.files = append(state.files, unit.File.Path)
 		// The lexically first file is the fallback anchor, so the finding lands on the same file every run.
 		if state.file == "" || unit.File.Path < state.file {
 			state.file = unit.File.Path
 		}
-		// Prefer a reportable file as the anchor so an explicit-file scan still reports a genuine package-comment violation instead of dropping a finding
-		// anchored to a context-only sibling.
+		// An explicit file scan drops findings on context-only siblings, so prefer the first file the scan can report.
 		if ctx.isReportable(unit.File.Path) && (state.primaryFile == "" || unit.File.Path < state.primaryFile) {
 			state.primaryFile = unit.File.Path
 		}
@@ -503,10 +504,11 @@ func (PackageCommentRule) AnalyzeProject(units []parser.Unit, ctx Context) []fin
 			file = state.file
 		}
 		findings = append(findings, finding.Finding{
-			Message:  fmt.Sprintf("package %s has no package comment", state.name),
-			File:     file,
-			Location: &finding.Location{Line: 1},
-			Metadata: map[string]any{"package": state.name},
+			Message:      fmt.Sprintf("package %s has no package comment", state.name),
+			PackageFiles: state.files,
+			File:         file,
+			Location:     &finding.Location{Line: 1},
+			Metadata:     map[string]any{"package": state.name},
 		})
 	}
 	return findings

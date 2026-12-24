@@ -50,11 +50,11 @@ Generated Go files are skipped by default when their leading comments contain bo
 | [`naming.package-underscore`](#namingpackage-underscore) | naming | advisory | parser | - | Package names containing underscores. |
 | [`naming.receiver-consistency`](#namingreceiver-consistency) | naming | advisory | parser | - | Methods on the same type with inconsistent receiver names or pointer/value forms. |
 | [`security.archive-path-traversal`](#securityarchive-path-traversal) | security | advisory | parser | - | Archive entry paths joined into extraction destinations without containment evidence. |
-| [`security.github-actions-broad-permissions`](#securitygithub-actions-broad-permissions) | security | advisory | parser | - | Workflows granting blanket write access (permissions: write-all or bare write). |
+| [`security.github-actions-broad-permissions`](#securitygithub-actions-broad-permissions) | security | warning | parser | - | Workflows granting blanket write access (permissions: write-all or bare write). |
 | [`security.github-actions-pull-request-target`](#securitygithub-actions-pull-request-target) | security | advisory | parser | - | pull_request_target jobs that check out the pull request's code and then run it. |
-| [`security.github-actions-remote-shell`](#securitygithub-actions-remote-shell) | security | advisory | parser | - | Workflow run steps piping a remote download into a shell. |
+| [`security.github-actions-remote-shell`](#securitygithub-actions-remote-shell) | security | warning | parser | - | Workflow run steps piping a remote download into a shell. |
 | [`security.github-actions-secrets-in-pr`](#securitygithub-actions-secrets-in-pr) | security | advisory | parser | - | pull_request_target workflows referencing a named secret other than GITHUB_TOKEN. |
-| [`security.github-actions-unpinned-action`](#securitygithub-actions-unpinned-action) | security | advisory | parser | - | Third-party actions pinned to a mutable branch ref instead of a tag or SHA. |
+| [`security.github-actions-unpinned-action`](#securitygithub-actions-unpinned-action) | security | warning | parser | - | Third-party actions pinned to a mutable branch ref instead of a tag or SHA. |
 | [`security.http-client-no-timeout`](#securityhttp-client-no-timeout) | security | advisory | parser | - | `http.Client` literals in production files without `Timeout`. |
 | [`security.http-server-no-timeout`](#securityhttp-server-no-timeout) | security | advisory | parser | - | Production `http.Server` literals and `ListenAndServe` helpers without explicit timeout controls. |
 | [`security.jwt-verify-bypass`](#securityjwt-verify-bypass) | security | advisory | parser | - | JWT parsing with signature verification off, or unverified claims used beyond logging or direct returns. |
@@ -389,7 +389,16 @@ The rule reads the doc comment as plain prose: a parameter counts as named when 
 
 Checks return and error descriptions on documented functions, receiver methods, methods declared in exported interfaces, and package-level function variables. For a signature without results, prose such as “Returns no value” satisfies the rule.
 
-The rule reads the doc comment as plain prose and requires no tag format. A non-error result counts as described when a sentence uses a return word (`return`, `returns`, `returned`, `returning`, `result`, `results`, `reports`, `yields`, `gives`) or an idiomatic third-person Go verb (`creates`, `builds`, `checks`, `parses`, `converts`, `transforms`, `fetches`, `merges`, `extracts`, `loads`) whose object is not an error, or when the comment names a named result. An `error` result counts as explained when the comment uses a failure word (`error`, `errors`, `err`, `fail`, `fails`, `failed`, `failing`, `failure`, `failures`) or names the named error result, so "returns an error when the file is missing" explains the error case but does not describe a returned value. The rule inspects the same documented callables as `docs.missing-param-doc` and reports one finding per callable.
+Explain the result in plain prose. A summary such as “Creates a router” or “Converts a row into an API payload” identifies the result.
+“Converts a price by a multiplier” describes the calculation alone. Add a sentence such as “It returns the charged total in cents.”
+
+For a group such as `(low, high int)`, name both results or describe the list, for example “Returns the smallest and largest readings.”
+A plural or a count after the return word also covers the group, as in “Returns the bounds of the sample” or “Returns both readings.”
+You can also describe the values in separate sentences. Mentioning only `low` leaves the second value unexplained.
+An alternative such as “or an error” describes the failure case and does not count as another value.
+
+Explain errors separately. “Returns an error when the file is missing” describes the error alone.
+Naming the error result or using a failure word such as `fails` also counts. The rule reports at most one finding per callable.
 
 **Remediation.** Say what the callable returns, including when it returns no value. If it can return an error, say when.
 
@@ -740,7 +749,7 @@ Each finding's metadata carries the archive entry expression and the missing che
 ### `security.github-actions-broad-permissions`
 
 - **Pillar:** security
-- **Default severity:** advisory
+- **Default severity:** warning
 - **Default-enabled:** yes
 - **Confidence:** high
 - **Capability:** parser
@@ -768,7 +777,7 @@ Flags workflows triggered by `pull_request_target` with a job that checks out th
 ### `security.github-actions-remote-shell`
 
 - **Pillar:** security
-- **Default severity:** advisory
+- **Default severity:** warning
 - **Default-enabled:** yes
 - **Confidence:** high
 - **Capability:** parser
@@ -798,7 +807,7 @@ An own job or step `if:` guard can silence a secret reference when exact `github
 ### `security.github-actions-unpinned-action`
 
 - **Pillar:** security
-- **Default severity:** advisory
+- **Default severity:** warning
 - **Default-enabled:** yes
 - **Confidence:** high
 - **Capability:** parser
@@ -1545,6 +1554,7 @@ A rule's confidence follows its measured precision: high at an error-adjusted sc
 | `security.jwt-verify-bypass` | medium | too-few |
 | `security.open-redirect-candidate` | medium | too-few |
 | `security.path-traversal-file-access` | medium | unmeasured |
+| `security.permissive-file-mode` | high | too-few |
 | `security.plaintext-transport-literal` | medium | insufficient |
 | `security.request-body-without-limit` | medium | too-few |
 | `security.request-controlled-url` | medium | unmeasured |

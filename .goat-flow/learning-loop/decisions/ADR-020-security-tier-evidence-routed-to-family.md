@@ -7,6 +7,12 @@
 
 ## Decision
 
+**0.8.0 follow-up.** The family decision of 2026-12-16 in `FAMILY-CONTRACT.md` §12
+(search for `Go's security tier for its six high-confidence advisory rules`) raised
+`security.github-actions-broad-permissions`, `security.github-actions-remote-shell`
+and `security.github-actions-unpinned-action` to warning. The other three reviewed
+rules remain advisory. The original evidence and local decision follow.
+
 gruff-go keeps its `security.*` severity tiers exactly as shipped. No rule severity,
 `DefaultEnabled`, threshold, scoring weight, or `.gruff-go.yaml` value changes on the strength of
 this record.

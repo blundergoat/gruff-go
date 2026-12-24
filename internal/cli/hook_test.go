@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -41,6 +42,9 @@ func TestHookCapabilitiesAdvertiseContract(t *testing.T) {
 			// v2 adds four advertisements, and each must be true of this port rather than merely present.
 			if !got.Supports.BaselineV3 || !got.Supports.ConfidenceGate || !got.Supports.DeepScanBudget || !got.Supports.Diagnostics {
 				t.Fatalf("capabilities = %#v, want the four gruff.hook.v2 additions advertised", got)
+			}
+			if !got.Supports.SizeBandCrossings || got.Flags.SizeBandCrossings != "--report-size-crossings" {
+				t.Fatalf("missing size crossing advertisement: %#v", got)
 			}
 			if got.Flags.ChangedRanges != "--changed-ranges" || got.Flags.Diff != "--diff" || got.Flags.Baseline != "--baseline" {
 				t.Fatalf("flags = %#v", got.Flags)
@@ -146,11 +150,8 @@ func TestHookFindingFieldsMetadataEnumsAndAdvisoryExit(t *testing.T) {
 	}
 }
 
-// TestHookStableIdentityAndBaselineNewOnly covers B3 for baseline new-only.
-//
-// A growing long file must keep its size.file-length stableIdentity while its fingerprint changes, so its baselined finding stays hidden.
-// A file that newly crosses the 1000-line threshold after its baseline was written must still be reported.
-// Returns no value.
+// TestHookStableIdentityAndBaselineNewOnly checks that a growing file keeps its stableIdentity even when its fingerprint changes.
+// A saved baseline hides the existing size finding. A file crossing 1000 lines for the first time still triggers it. Returns no value.
 func TestHookStableIdentityAndBaselineNewOnly(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -191,11 +192,36 @@ func TestHookStableIdentityAndBaselineNewOnly(t *testing.T) {
 	}
 }
 
-// TestHookDiffNewOnlyUsesStableIdentity covers B3 for git diff new-only.
-//
-// Under hook --diff HEAD, a committed long file that grows must not resurface its size.file-length finding.
-// A committed 1000-line file that grows to 1001 lines newly crosses the threshold, so its finding must be returned.
-// Returns no value.
+// TestDiffPackageReview checks that saved and Git baselines recognize the same missing package comment when a new sibling reports it.
+// A package with the same name in another directory must still fail the gate. Returns no value.
+func TestDiffPackageReview(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	hookRunGit(t, root, "init", "-q")
+	writeFile(t, root, "pkg/a.go", "package pkg\n")
+	hookRunGit(t, root, "add", "pkg")
+	hookRunGit(t, root, "-c", "user.name=test", "-c", "user.email=test@example.test", "commit", "-qm", "base")
+	generateUserBaseline(t, "baseline.json", "pkg")
+	writeFile(t, root, "pkg/b.go", "package pkg\n")
+	report, code := runBaselineGateAnalyse(t, "analyse", "--format", "json", "--diff", "HEAD", "--baseline", "baseline.json", "--fail-on-new", "pkg")
+	if code != 0 || report.Baseline.UnchangedFindings != 1 || report.Summary.AnalysedFiles != 1 {
+		t.Errorf("saved baseline: exit %d, scanned %d, baseline %+v", code, report.Summary.AnalysedFiles, report.Baseline)
+	}
+	for _, target := range []string{"pkg", "pkg/b.go"} {
+		hook, code := runHookReport(t, "hook", "--diff", "HEAD", "--fail-on-new", target)
+		if code != 0 || hook.Run.AnalysedFiles != 1 || len(hook.Findings) != 0 {
+			t.Errorf("git baseline for %s: exit %d, scanned %d, findings %+v", target, code, hook.Run.AnalysedFiles, hook.Findings)
+		}
+	}
+	writeFile(t, root, "other/b.go", "package pkg\n")
+	hook, code := runHookReport(t, "hook", "--diff", "HEAD", "--fail-on-new", "other")
+	if code != 1 || findHookFinding(hook, "docs.package-comment") == nil {
+		t.Fatalf("new package: exit %d, findings %+v", code, hook.Findings)
+	}
+}
+
+// TestHookDiffNewOnlyUsesStableIdentity checks that hook --diff HEAD hides an existing file length finding as the file grows.
+// A change from 1000 to 1001 lines crosses the threshold for the first time and must be reported. Returns no value.
 func TestHookDiffNewOnlyUsesStableIdentity(t *testing.T) {
 	root := t.TempDir()
 	t.Chdir(root)
@@ -226,6 +252,67 @@ func TestHookDiffNewOnlyUsesStableIdentity(t *testing.T) {
 	}
 	if findHookFinding(newlyCrossed, "size.file-length") == nil {
 		t.Fatalf("diff new-only did not return newly crossing file-length finding: %#v", newlyCrossed.Findings)
+	}
+}
+
+// TestHookSizeCrossings checks refusals before the first commit and the warning gate on either side of the 120-line boundary.
+// It returns no value.
+func TestHookSizeCrossings(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	hookRunGit(t, root, "init", "-q")
+	hookRunGit(t, root, "config", "user.email", "test@example.test")
+	hookRunGit(t, root, "config", "user.name", "test")
+	const request = "--report-size-crossings"
+	for _, options := range [][]string{
+		{"--diff", "staged"}, {"--diff", "unstaged"}, {"--diff", "-"},
+		{"--diff", "staged", "--diff", "HEAD"}, {"--diff=HEAD", "--diff=staged"},
+		{"--diff", "HEAD~1..HEAD"}, {"--diff", "HEAD...other"},
+		{"--diff", "HEAD^!"}, {"--diff", "HEAD^@"}, {"--diff", "HEAD^-"},
+		{"--diff", "HEAD^-1"}, {"--diff", "HEAD^-12"},
+		{"--diff", "HEAD", "--baseline="},
+	} {
+		report, code := runHookReport(t, append([]string{"hook", request}, options...)...)
+		if code != 2 || len(report.Findings) != 0 || len(report.Diagnostics) != 1 || report.Diagnostics[0].Type != "usage-error" {
+			t.Fatalf("options %v: %d %#v", options, code, report)
+		}
+	}
+	// A valid request before the first commit fails when Git resolves HEAD.
+	missing, code := runHookReport(t, "hook", request, "--diff", "HEAD", ".")
+	if code != 2 || len(missing.Findings) != 0 || len(missing.Diagnostics) != 1 || missing.Diagnostics[0].Type != "changed-region" {
+		t.Fatalf("missing HEAD: %d %#v", code, missing)
+	}
+	write := func(lines int) {
+		source := "package main\n\n// Grow changes the input.\nfunc Grow(value int) int {\n"
+		writeFile(t, root, "growth.go", source+strings.Repeat("\tvalue++\n", lines-3)+"\treturn value\n}\n")
+	}
+	// Start above the 80-line limit so the edit tests growth of an existing violation.
+	write(90)
+	hookRunGit(t, root, "add", "growth.go")
+	hookRunGit(t, root, "commit", "-q", "-m", "function in lower band")
+	hookRunGit(t, root, "config", "core.warnAmbiguousRefs", "false")
+	hookRunGit(t, root, "branch", "collision")
+	hookRunGit(t, root, "tag", "collision")
+	if report, code := runHookReport(t, "hook", request, "--diff", "collision", "."); code != 2 || len(report.Diagnostics) != 1 || report.Diagnostics[0].Type != "changed-region" || len(report.Findings) != 0 {
+		t.Fatalf("ambiguous ref: exit %d, diagnostics %v, findings %v", code, report.Diagnostics, report.Findings)
+	}
+	for _, lines := range []int{119, 120, 121} {
+		write(lines)
+		args := []string{"hook", "--no-config", "--diff", "working-tree", "--fail-on", "warning", "growth.go"}
+		legacy, _ := runHookReport(t, args...)
+		if findHookFinding(legacy, "size.function-length") != nil {
+			t.Fatal("unrequested crossing")
+		}
+		report, code := runHookReport(t, append(args, request)...)
+		if (code == 1) != (lines >= 120) || code == 2 || (findHookFinding(report, "size.function-length") != nil) != (lines >= 120) {
+			t.Fatalf("%d lines: %d %#v", lines, code, report)
+		}
+	}
+	// Exceeding the scan budget prevents a size comparison, but the user first needs to hear that a file is unreadable.
+	writeFile(t, root, "nul.go", "package main\n\x00\n")
+	broken, code := runHookReport(t, "hook", "--no-config", request, "--diff", "working-tree", "--deep-scan-budget", "1:1", ".")
+	if code != 2 || !slices.ContainsFunc(broken.Diagnostics, func(row hookDiagnostic) bool { return row.Type == "parse" }) {
+		t.Fatalf("unreadable file: %d %#v", code, broken.Diagnostics)
 	}
 }
 
@@ -787,4 +874,86 @@ rules:
 			t.Errorf("%s reported in %s despite explicit opt-out", item.RuleID, item.File)
 		}
 	}
+}
+
+// TestHookDirectoryDiffStdinSkipsBrokenFileWhenDiffSelectsNothing proves hook <dir> --diff - skips unrelated broken files when zero files match.
+// Returns no value.
+func TestHookDirectoryDiffStdinSkipsBrokenFileWhenDiffSelectsNothing(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeFile(t, root, "pkg/clean.go", "package pkg\n")
+	writeFile(t, root, "pkg/broken.go", "package (\n")
+	writeFile(t, root, "other/outside.go", "package other\n")
+
+	unscopedReport, unscopedCode := runHookReport(t, "hook", "--no-config", "--format", "json", "pkg")
+	if unscopedCode != 2 || len(unscopedReport.Diagnostics) == 0 {
+		t.Fatalf("unscoped hook pkg: code=%d diagnostics=%+v, want exit 2 with parse diagnostic", unscopedCode, unscopedReport.Diagnostics)
+	}
+
+	deletionPatch := "diff --git a/pkg/removed.go b/pkg/removed.go\ndeleted file mode 100644\n--- a/pkg/removed.go\n+++ /dev/null\n@@ -1 +0,0 @@\n-package pkg\n"
+	outsidePatch := "diff --git a/other/outside.go b/other/outside.go\n--- a/other/outside.go\n+++ b/other/outside.go\n@@ -1 +1 @@\n-package other\n+package other\n"
+	mnemonicDeletion := strings.NewReplacer("a/pkg/", "i/pkg/", "b/pkg/", "w/pkg/").Replace(deletionPatch)
+	for name, patch := range map[string]string{"empty": "", "deletion": deletionPatch, "mnemonic": mnemonicDeletion, "outside": outsidePatch} {
+		report, code := runHookReportWithStdin(t, patch, "hook", "--no-config", "--diff", "-", "--format", "json", "--fail-on-diagnostics", "pkg")
+		if code != 0 || report.Run.AnalysedFiles != 0 || len(report.Findings) != 0 || len(report.Diagnostics) != 0 {
+			t.Fatalf("%s zero-match hook: code=%d analysed=%d findings=%d diagnostics=%+v", name, code, report.Run.AnalysedFiles, len(report.Findings), report.Diagnostics)
+		}
+	}
+
+	malformedReport, malformedCode := runHookReportWithStdin(t, "upstream patch unavailable\n", "hook", "--no-config", "--diff", "-", "--format", "json", "pkg")
+	if malformedCode != 2 || len(malformedReport.Findings) != 0 || len(malformedReport.Diagnostics) != 1 || malformedReport.Diagnostics[0].Type != "changed-region" {
+		t.Fatalf("malformed stdin hook: code=%d findings=%d diagnostics=%+v", malformedCode, len(malformedReport.Findings), malformedReport.Diagnostics)
+	}
+
+	// A stdin patch adding a path whose name matches a directory prefix must not expand to files inside that directory.
+	prefixPatch := "diff --git a/pkg b/pkg\nnew file mode 100644\n--- /dev/null\n+++ b/pkg\n@@ -0,0 +1 @@\n+notes\n"
+	prefixReport, prefixCode := runHookReportWithStdin(t, prefixPatch, "hook", "--no-config", "--diff", "-", "--format", "json", "--fail-on-diagnostics", "pkg")
+	if prefixCode != 0 || prefixReport.Run.AnalysedFiles != 0 || len(prefixReport.Diagnostics) != 0 {
+		t.Fatalf("stdin directory-name collision hook: code=%d analysed=%d diagnostics=%+v", prefixCode, prefixReport.Run.AnalysedFiles, prefixReport.Diagnostics)
+	}
+}
+
+// TestHookSymlinkDirOperandWorkingTreeDiffDoesNotPassBeyondSymlinkPathspec verifies `hook link/a.go --diff working-tree` avoids Git symlink errors.
+// Returns no value.
+func TestHookSymlinkDirOperandWorkingTreeDiffDoesNotPassBeyondSymlinkPathspec(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, root, "real/a.go", "package real\n\n// Value returns one.\nfunc Value() int { return 1 }\n")
+	runGit(t, root, "init", "-q")
+	runGit(t, root, "config", "user.email", "test@example.com")
+	runGit(t, root, "config", "user.name", "Test")
+	runGit(t, root, "add", ".")
+	runGit(t, root, "commit", "-q", "-m", "init")
+	if err := os.Symlink(filepath.Join(root, "real"), filepath.Join(root, "link")); err != nil {
+		t.Skipf("symlink unavailable: %v", err)
+	}
+	writeFile(t, root, "real/a.go", "package real\n\n// Value returns two.\nfunc Value() int { return 2 }\n")
+	t.Chdir(root)
+
+	report, code := runHookReport(t, "hook", "--no-config", "--diff", "working-tree", "--format", "json", "--fail-on-diagnostics", "link/a.go")
+	if code != 0 || report.Run.AnalysedFiles != 1 || len(report.Diagnostics) != 0 {
+		t.Fatalf("symlink dir operand hook: code=%d analysed=%d diagnostics=%+v", code, report.Run.AnalysedFiles, report.Diagnostics)
+	}
+}
+
+// runHookReportWithStdin runs gruff-go with stdinText piped to os.Stdin using CLI arguments args and reports fatal pipe errors on t.
+// Returns the decoded hookReport payload and the process exit code.
+func runHookReportWithStdin(t *testing.T, stdinText string, args ...string) (hookReport, int) {
+	t.Helper()
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.WriteString(stdinText); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	previousStdin := os.Stdin
+	os.Stdin = reader
+	defer func() {
+		os.Stdin = previousStdin
+		_ = reader.Close()
+	}()
+	return runHookReport(t, args...)
 }

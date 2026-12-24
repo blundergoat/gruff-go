@@ -84,21 +84,21 @@ func TestSummaryAndReportHelpOmitRefusedMinSeverity(t *testing.T) {
 	}
 }
 
-// TestHookRefusesMinSeverityWithMigrationMessage verifies gruff-go hook --min-severity emits the ratified 0.6.0 refusal message.
+// TestRefuseMinSeverityWithMigrationMessage checks that old scripts stop before scanning and get a working replacement.
 // Returns no value.
-func TestHookRefusesMinSeverityWithMigrationMessage(t *testing.T) {
-	var stdout, stderr bytes.Buffer
-	code := Main([]string{"hook", "--min-severity", "error", "."}, &stdout, &stderr)
-	if code != 2 {
-		t.Fatalf("hook --min-severity exit = %d, want 2", code)
-	}
-	if !strings.Contains(stderr.String(), "--fail-on") {
-		t.Fatalf("stderr = %q, want migration refusal naming --fail-on", stderr.String())
+func TestRefuseMinSeverityWithMigrationMessage(t *testing.T) {
+	for _, command := range []string{"analyse", "summary", "report", "hook"} {
+		var stdout, stderr bytes.Buffer
+		code := Main([]string{command, "--min-severity", "error", "."}, &stdout, &stderr)
+		message := stderr.String()
+		if code != 2 || stdout.Len() != 0 || !strings.Contains(message, "--fail-on") ||
+			!strings.Contains(message, "minimumSeverity") || strings.Contains(message, "0.7.0") {
+			t.Errorf("%s --min-severity: exit %d, stdout=%q, stderr=%q", command, code, stdout.String(), message)
+		}
 	}
 
 	// Passing --help as the value to --min-severity must not trigger help exit 0.
-	stdout.Reset()
-	stderr.Reset()
+	var stdout, stderr bytes.Buffer
 	if code := Main([]string{"hook", "--min-severity", "--help"}, &stdout, &stderr); code != 2 {
 		t.Fatalf("hook --min-severity --help exit = %d, want 2", code)
 	}

@@ -2,8 +2,35 @@
 
 ## [Unreleased]
 
+## v0.8.0 - 2026-12-24
+
+### Added
+
+- `hook --report-size-crossings` reports oversized functions that reach the upper size band.
+- `analyse` and `report` accept `--profile security` to run and score only security and sensitive-data rules. `--profile default` preserves the configured selection.
+- `list-rules <rule-id>` shows details for one rule. An unknown ID exits with code `2`.
+
+### Changed
+
+- **BREAKING** Three GitHub Actions rules now default to `warning` and can fail a build that uses `--fail-on warning`. Their severity weight rises from 1 to 4. The affected rules are `security.github-actions-broad-permissions`, `security.github-actions-remote-shell` and `security.github-actions-unpinned-action`.
+  - Existing `severity: advisory` overrides keep the previous behaviour. See [Upgrading](UPGRADING.md) to adopt the new defaults or keep the old ones.
+  - The default exit thresholds remain `advisory` for `analyse` and `none` for `hook`.
+- **BREAKING** `analyse --diff`, `analyse --since` and `hook --diff` now report every finding in a file that you move or rename without editing. A gate that used to pass can now fail. If you use a baseline, regenerate it after the move to accept the old findings.
+- `gruff-go init` now seeds `paths.ignore` with local agent-tooling globs (`.agents/**`, `.antigravitycli/**`, `.claude/**`, `.codex/**`, `.goat-flow/**`), leaving `.github/**` unignored so workflow security rules run. Existing `paths.ignore` entries stay preserved on `init --force`.
+
 ### Fixed
 
+- The `--min-severity` error now points to `--fail-on` for exit codes and the `minimumSeverity` config key for display. Older flag aliases that still work no longer warn of removal in a past release.
+- `docs.missing-return-doc` now accepts grouped results explained by a mix of names, prose, or conversions such as “converts polar input into Cartesian coordinates.” Describing one result twice still leaves the other unexplained, and conversion summaries that omit the output are flagged.
+- `analyse --diff -` and `hook --diff -` now handle paths relative to a nested project or the repository root, including when you select the project from its parent directory, and recognise `eol=lf`/`eol=crlf` checkouts.
+- `analyse --diff -` and `hook --diff -` now include the whole destination file for a pure rename and check whole files on binary edits, exiting `2` when a Go source file contains a NUL byte. Directory scans count only selected files in `analysedFiles` and skip parsing when no files match.
+- Piped diffs now accept `git format-patch` preambles and deletion-only patches with Git's mnemonic prefixes, while rejecting truncated additions, invalid octal modes, truncated binary markers, malformed binary blocks, and extra hunk lines after a `No newline at end of file` marker.
+- `analyse --diff -` and `hook --diff -` now exit with code `2` for a reversed Git patch (`git diff -R`). Its line numbers may not match your files. Pipe the patch without `-R`, or swap the two revisions.
+- `analyse --diff -` and `hook --diff -` now exit with code `2` if the patch names an added or deleted file without its content, as `git diff -D` does for deletions. Pipe the patch without `-D`. Empty files still pass.
+- `hook --report-size-crossings` now rejects `^!`, `^@`, and `^-` revision shorthands as `usage-error` and fails closed when `bounded-deep-scan` skips structural analysis.
+- Diff scans now keep reviewed package findings (`naming.package-underscore`, `docs.comment-rubric`, and missing package comments) suppressed when the same finding moves to another file in the package.
+- `--diff staged` now rechecks for unstaged edits after parsing so a save during the scan can invalidate the result.
+- Scans limited by `--profile security` or rule and pillar selectors no longer mark unchecked baseline findings as resolved or stale.
 - Scans through a directory symlink now honour `paths.ignore` entries for files under the link, including during `hook --diff` comparisons. If the link points to the project root, these exclusions no longer count unread baseline findings as resolved.
 - `security.timing-safe-comparison` no longer flags a callback just because it shares a name with a package function that returns a digest.
 
@@ -60,7 +87,7 @@ Coordinated family release: `v3` analysis, summary and baseline schemas, `gruff.
 - **BREAKING: Composite scores have two decimals and are `null` when no Go file was evaluated** - Empty or unparseable targets used to report `100` / `A`.
 - **BREAKING: `score.pillars` lists every rule-backed pillar** - Each row has an `applicable` flag, so count finding-bearing pillars by `findings`.
 - **BREAKING: Rule confidence follows measured precision** - Eight rules change score weight and `--min-confidence` results: `complexity.cognitive` drops to `low`; `docs.exported-symbol-comment`, `docs.suppression-without-rationale` and `naming.identifier-quality` rise to `high`; `security.http-client-no-timeout`, `security.tls-insecure-config`, `test-quality.sleep-in-test` and `test-quality.tempdir-misuse` drop to `medium`.
-- **BREAKING: Exit gates move from a `minimumSeverity:` map to `failOn:`** - A 0.5 map exits `2`, `minimumSeverity` is now only a display floor, and `--min-severity` is refused until it returns in `0.7.0` as a display filter; run `gruff-go migrate-config`.
+- **BREAKING: Exit gates move from a `minimumSeverity:` map to `failOn:`** - A 0.5 map exits `2`. Run `gruff-go migrate-config` to move the thresholds. The scalar `minimumSeverity` key filters the display. The CLI rejects `--min-severity` and directs users to `--fail-on`.
 - **BREAKING: `allowlists.secretPreviews` and `sensitiveData.previewAllowlist` are removed** - Either key exits `2`, including the empty list 0.5 `init` wrote; `gruff-go migrate-config` removes them.
 - **BREAKING: Configs without `schemaVersion` exit `2`** - Run `gruff-go init --force` to add it and keep your tuning.
 - **BREAKING: `summary` exits `0` unless gated** - Pass `--fail-on` or set `failOn.summary` (0.5 `init` configs already set it); `analyse` still gates at `advisory`.
