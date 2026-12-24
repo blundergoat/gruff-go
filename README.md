@@ -35,7 +35,7 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 | Severity gate | `--fail-on` with `advisory`, `warning`, `error`, `none` |
 | Dashboard | `127.0.0.1:8765` by default |
 
-See the [0.8.0 changes](CHANGELOG.md#v080) and [upgrade guide](UPGRADING.md) before updating CI. Three GitHub Actions rules now default to `warning` and can fail a build that uses `--fail-on warning`.
+See the [0.8.0 changes](CHANGELOG.md) and [upgrade guide](UPGRADING.md) before updating CI. Three GitHub Actions rules now default to `warning` and can fail a build that uses `--fail-on warning`.
 
 ## Requirements
 
@@ -116,7 +116,7 @@ Run `go tool gruff-go help <command>` for command-specific flags.
 
 On `analyse` and `report`, omitting `--profile` is the same as using `--profile default`. Both keep the project's rule selection and scoring. Use `--profile security` to run only security and sensitive-data rules, even if project settings disable them. Only pillars with active rules count toward the profile grade.
 
-On `analyse`, `--include-rule`, `--exclude-rule`, `--include-pillar` and `--exclude-pillar` choose which rules run. With `--profile security`, the command exits with code `2` if you include a rule or pillar outside the profile or exclude every rule.
+On `analyse`, `--include-rule`, `--exclude-rule`, `--include-pillar` and `--exclude-pillar` choose which rules run. With `--profile security`, the command exits with code `2` if you include a rule or pillar outside the profile or exclude every rule. Don't save your usual baseline with `--profile security` or `--include-rule`. The save replaces the whole file with only what that run found, so every other review is lost. Use a separate file name instead.
 
 ### Choosing which findings to show
 

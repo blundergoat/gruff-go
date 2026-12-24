@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## v0.8.0
+## v0.8.0 - 2026-12-24
 
 ### Added
 
@@ -26,6 +26,7 @@
 - `analyse --diff -` and `hook --diff -` now include the whole destination file for a pure rename and check whole files on binary edits, exiting `2` when a Go source file contains a NUL byte. Directory scans count only selected files in `analysedFiles` and skip parsing when no files match.
 - Piped diffs now accept `git format-patch` preambles and deletion-only patches with Git's mnemonic prefixes, while rejecting truncated additions, invalid octal modes, truncated binary markers, malformed binary blocks, and extra hunk lines after a `No newline at end of file` marker.
 - `analyse --diff -` and `hook --diff -` now exit with code `2` for a reversed Git patch (`git diff -R`). Its line numbers may not match your files. Pipe the patch without `-R`, or swap the two revisions.
+- `analyse --diff -` and `hook --diff -` now exit with code `2` if the patch names an added or deleted file without its content, as `git diff -D` does for deletions. Pipe the patch without `-D`. Empty files still pass.
 - `hook --report-size-crossings` now rejects `^!`, `^@`, and `^-` revision shorthands as `usage-error` and fails closed when `bounded-deep-scan` skips structural analysis.
 - Diff scans now keep reviewed package findings (`naming.package-underscore`, `docs.comment-rubric`, and missing package comments) suppressed when the same finding moves to another file in the package.
 - `--diff staged` now rechecks for unstaged edits after parsing so a save during the scan can invalidate the result.
