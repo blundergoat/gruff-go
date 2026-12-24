@@ -15,6 +15,7 @@
 - **BREAKING** Three GitHub Actions rules now default to `warning` and can fail a build that uses `--fail-on warning`. Their severity weight rises from 1 to 4. The affected rules are `security.github-actions-broad-permissions`, `security.github-actions-remote-shell` and `security.github-actions-unpinned-action`.
   - Existing `severity: advisory` overrides keep the previous behaviour. See [Upgrading](UPGRADING.md) to adopt the new defaults or keep the old ones.
   - The default exit thresholds remain `advisory` for `analyse` and `none` for `hook`.
+- **BREAKING** `analyse --diff`, `analyse --since` and `hook --diff` now report every finding in a file that you move or rename without editing. A gate that used to pass can now fail. If you use a baseline, regenerate it after the move to accept the old findings.
 - `gruff-go init` now seeds `paths.ignore` with local agent-tooling globs (`.agents/**`, `.antigravitycli/**`, `.claude/**`, `.codex/**`, `.goat-flow/**`), leaving `.github/**` unignored so workflow security rules run. Existing `paths.ignore` entries stay preserved on `init --force`.
 
 ### Fixed
