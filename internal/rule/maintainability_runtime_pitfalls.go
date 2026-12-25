@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"slices"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/parser"
@@ -16,6 +17,7 @@ import (
 // LogFatalLibraryRule flags process termination from reusable library code, as rule maintainability.log-fatal-library.
 //
 // It reports log.Fatal, log.Fatalf, log.Fatalln and os.Exit calls; cmd paths, main packages, tests, testdata and example paths are exempt.
+// So is a function named for ending the process, and an exit that runs because a signal arrived.
 type LogFatalLibraryRule struct{}
 
 // Definition declares the maintainability.log-fatal-library rule for process exits outside commands.
@@ -47,15 +49,18 @@ func (LogFatalLibraryRule) AnalyzeUnit(unit parser.Unit, ctx Context) []finding.
 	if len(logPackages) == 0 && len(osPackages) == 0 {
 		return nil
 	}
+	signalPackages := packageImportNames(unit.AST, "os/signal", "signal")
 	findings := []finding.Finding{}
 	for _, decl := range unit.AST.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil {
+		if !ok || fn.Body == nil || isNamedForExit(fn.Name.Name) {
 			continue
 		}
+		handlers := signalHandlers(fn, signalPackages)
 		ast.Inspect(fn.Body, func(node ast.Node) bool {
 			call, ok := node.(*ast.CallExpr)
-			if !ok {
+			// Once the signal has arrived there is no caller to return an error to. A failure to start up still has one.
+			if !ok || slices.ContainsFunc(handlers, func(handler codeRange) bool { return handler.from < call.Pos() && call.Pos() < handler.to }) {
 				return true
 			}
 			name, ok := fatalLibraryCallName(call, logPackages, osPackages)
@@ -121,6 +126,69 @@ func (LoopVariableAddressRule) AnalyzeUnit(unit parser.Unit, ctx Context) []find
 	return findings
 }
 
+// isNamedForExit reports whether name says that ending the process is the function's job, as in exitProcess or Fatalf.
+// Telling such a function to return an error would remove its reason to exist.
+func isNamedForExit(name string) bool {
+	for _, word := range identifierTokens(name) {
+		switch word {
+		case "exit", "fatal", "fatalf", "fatalln", "die":
+			return true
+		}
+	}
+	return false
+}
+
+// codeRange is the source between two positions.
+type codeRange struct{ from, to token.Pos }
+
+// signalHandlers returns the parts of fn that run because a signal arrived.
+//
+// Each starts at a receive from a channel that fn passes to signal.Notify, and ends with the closure or select case around that receive,
+// or with fn itself. A receive in a function or closure that returns an error starts none, because a caller is still waiting for that error.
+// signalPackages holds the import names of os/signal; a function that never calls Notify through them gives nil.
+func signalHandlers(fn *ast.FuncDecl, signalPackages map[string]bool) []codeRange {
+	channels := map[string]bool{}
+	ast.Inspect(fn.Body, func(node ast.Node) bool {
+		if call, ok := node.(*ast.CallExpr); ok && len(call.Args) > 0 && selectorCallMatches(call, signalPackages, "Notify") {
+			channels[formatExpr(call.Args[0])] = true
+		}
+		return true
+	})
+	if len(channels) == 0 {
+		return nil
+	}
+	handlers := []codeRange{}
+	var visit func(scope ast.Node, returnsError bool)
+	visit = func(scope ast.Node, returnsError bool) {
+		ast.Inspect(scope, func(node ast.Node) bool {
+			var source ast.Expr
+			switch current := node.(type) {
+			case *ast.FuncLit:
+				visit(current.Body, resultListEndsWithError(current.Type.Results))
+				return false
+			case *ast.CommClause:
+				// The other cases of a select run without this signal.
+				if node != scope {
+					visit(node, returnsError)
+					return false
+				}
+			case *ast.UnaryExpr:
+				if current.Op == token.ARROW {
+					source = current.X
+				}
+			case *ast.RangeStmt:
+				source = current.X
+			}
+			if source != nil && !returnsError && channels[formatExpr(source)] {
+				handlers = append(handlers, codeRange{from: source.Pos(), to: scope.End()})
+			}
+			return true
+		})
+	}
+	visit(fn.Body, resultListEndsWithError(fn.Type.Results))
+	return handlers
+}
+
 // fatalLibraryCallName returns the rendered callee and true for os.Exit, log.Fatal, log.Fatalf or log.Fatalln matched by import-name spelling.
 // Shadowed import names also match; the callee's identity is not resolved.
 //
@@ -167,7 +235,8 @@ func loopVariableAddressBlock(unit parser.Unit, body *ast.BlockStmt, symbol stri
 // rangeVariableAddressFindings emits findings for range variable addresses in shapes that can let them outlive the iteration.
 //
 // body is one range loop body and rangeVars its variable names; unit and symbol go into each finding.
-// It returns one finding per bare &name of a range variable that is returned, stored into a field, index or dereference, sent, or appended.
+// It returns one finding per bare &name of a range variable that is stored into a field, index or dereference, sent, or appended.
+// Returning &name ends the loop, so no later iteration can change what the caller holds.
 //
 // Matching is by syntax alone: a parenthesized address is missed, and a store is not proven to escape.
 // Nested function literals and range loops are not entered, and the result is an empty slice when nothing matches.
@@ -180,12 +249,6 @@ func rangeVariableAddressFindings(unit parser.Unit, body *ast.BlockStmt, symbol 
 		// An outer loop variable's address taken inside an inner range loop is missed: the inner loop's own pass checks only its own variables.
 		case *ast.RangeStmt:
 			return false
-		case *ast.ReturnStmt:
-			for _, result := range value.Results {
-				if name, ok := addressOfRangeVariable(result, rangeVars); ok {
-					findings = append(findings, loopVariableAddressFinding(unit, result, symbol, name, "return"))
-				}
-			}
 		case *ast.AssignStmt:
 			for index, rhs := range value.Rhs {
 				if index >= len(value.Lhs) || !assignmentStoresAddress(value.Lhs[index]) {

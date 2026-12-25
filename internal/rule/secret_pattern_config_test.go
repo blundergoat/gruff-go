@@ -25,6 +25,10 @@ func TestSensitiveDataRuleSkipsConfigCommentsAndPlaceholders(t *testing.T) {
 		{"uncommented your- placeholder", `api_key = "your-minimax-api-key"`},
 		{"changeme placeholder", `client_secret = "changeme-please-before-deploy"`},
 		{"replace-me placeholder", `auth_token = "replace-me-with-a-real-token"`},
+		{"environment lookup in a code sample", `"code": "new Client({ apiKey: process.env.ANTHROPIC_API_KEY })"`},
+		{"page about secrets", `- secret: reference/commands/secret.md`},
+		{"two environment lookups on one line", `config: { password: "process.env.DATABASE_PASSWORD", secret: "process.env.APP_SECRET" }`},
+		{"name of a stored AWS secret", `"valueFrom": "arn:aws:secretsmanager:eu-west-1:111122223333:secret:proxy/database-url-a1b2c3"`},
 	}
 	for _, tt := range skip {
 		t.Run(tt.name, func(t *testing.T) {
@@ -44,6 +48,19 @@ func TestSensitiveDataRuleSkipsConfigCommentsAndPlaceholders(t *testing.T) {
 	}
 	if got := (SensitiveDataRule{}).AnalyzeUnit(realCredential, Context{}); len(got) != 1 {
 		t.Fatalf("real uncommented credential should still flag, got %#v", got)
+	}
+	// A signed token has dots too, but its parts hold digits.
+	realCredential.Source = `access_token = "` + secretPatternFixtureValue() + "." + secretPatternFixtureValue() + "\"\n"
+	if got := (SensitiveDataRule{}).AnalyzeUnit(realCredential, Context{}); len(got) != 1 {
+		t.Fatalf("credential with dots should still flag, got %#v", got)
+	}
+	// A harmless first value must not hide the key behind it, and two keys on a line still give one finding.
+	realKey := `api_key: "` + secretPatternFixtureValue() + `"`
+	for _, first := range []string{`password: "process.env.DATABASE_PASSWORD"`, realKey} {
+		realCredential.Source = "config: { " + first + ", " + realKey + " }\n"
+		if got := (SensitiveDataRule{}).AnalyzeUnit(realCredential, Context{}); len(got) != 1 {
+			t.Fatalf("a real key later on the line should flag once, got %#v", got)
+		}
 	}
 }
 

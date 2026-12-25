@@ -302,9 +302,14 @@ func nearbyLineHasRationale(lines []string, index int) bool {
 }
 
 // explicitRationaleComment reports whether text starts with reason:, rationale: or because:, in any case, followed by a reason word.
+// So does staticcheck's lint:ignore U1000 kept for tests, where the reason follows the check names.
 // Leading space is ignored; a bare marker, or text without one, reports false.
 func explicitRationaleComment(text string) bool {
 	trimmed := strings.TrimSpace(text)
+	if checks, ok := strings.CutPrefix(trimmed, "lint:ignore "); ok {
+		_, reason, _ := strings.Cut(strings.TrimSpace(checks), " ")
+		return hasReasonWord(reason)
+	}
 	lower := strings.ToLower(trimmed)
 	for _, prefix := range []string{"reason:", "rationale:", "because:"} {
 		if strings.HasPrefix(lower, prefix) {

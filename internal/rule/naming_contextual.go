@@ -174,9 +174,14 @@ func (c contextualGenericContext) rangeFinding(unit parser.Unit, stmt *ast.Range
 		return finding.Finding{}, false
 	}
 	source := rangeExpressionName(stmt.X)
+	elements := fmt.Sprintf("elements from %q", source)
+	// A literal or other unnamed range has no name worth quoting back to the reader.
+	if source == unnamedRangeExpression {
+		elements = "what it holds"
+	}
 	position := unit.FileSet.Position(ident.NamePos)
 	return finding.Finding{
-		Message:  fmt.Sprintf("range variable %q is generic in a %d-line loop; rename it to describe elements from %q", ident.Name, bodyLines, source),
+		Message:  fmt.Sprintf("range variable %q is generic in a %d-line loop; rename it to describe %s", ident.Name, bodyLines, elements),
 		File:     unit.File.Path,
 		Location: &finding.Location{Line: position.Line, Column: position.Column},
 		Symbol:   ident.Name,
@@ -227,7 +232,8 @@ func (c contextualGenericContext) accumulatorFindings(unit parser.Unit, fn *ast.
 // accumulatorDecls inspects a function body for accumulator-style short variable declarations.
 //
 // fn is the function whose body is walked, skipping nested function literals, and functionLines is copied into every record.
-// It returns one record per := identifier matching an accumulator name case-insensitively, in source order, or an empty slice when none match.
+// It returns one record per := identifier that matches an accumulator name case-insensitively and is built up afterwards, in source order,
+// or an empty slice when none match. A name that only holds one call's answer, such as if out := next(); out != nil, is left out.
 func (c contextualGenericContext) accumulatorDecls(fn *ast.FuncDecl, functionLines int) []accumulatorDecl {
 	decls := []accumulatorDecl{}
 	ast.Inspect(fn.Body, func(node ast.Node) bool {
@@ -239,9 +245,14 @@ func (c contextualGenericContext) accumulatorDecls(fn *ast.FuncDecl, functionLin
 			if item.Tok != token.DEFINE {
 				return true
 			}
-			for _, lhs := range item.Lhs {
+			for index, lhs := range item.Lhs {
 				ident, ok := lhs.(*ast.Ident)
 				if !ok || ident.Name == "_" || !c.accumulatorNames[strings.ToLower(ident.Name)] {
+					continue
+				}
+				// In out, err := next() one call supplies both names.
+				first := item.Rhs[min(index, len(item.Rhs)-1)]
+				if !startsCollection(first) && !accumulatesInto(fn.Body, ident) {
 					continue
 				}
 				decls = append(decls, accumulatorDecl{
@@ -254,6 +265,70 @@ func (c contextualGenericContext) accumulatorDecls(fn *ast.FuncDecl, functionLin
 		return true
 	})
 	return decls
+}
+
+// accumulatesInto reports whether body builds declared up after its := declaration, rather than reading one value once.
+//
+// Assigning to the variable, its fields or its elements counts, as do passing it to append and calling a Set method on it or its parts.
+// Another variable with the same name does not count.
+func accumulatesInto(body *ast.BlockStmt, declared *ast.Ident) bool {
+	found := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch current := node.(type) {
+		case *ast.CallExpr:
+			found = found || isBuiltinAppendCall(current) && rootsInVariable(current.Args[0], declared) ||
+				strings.HasPrefix(callFunctionName(current), "Set") && rootsInVariable(current.Fun, declared)
+		case *ast.IncDecStmt:
+			found = found || rootsInVariable(current.X, declared)
+		case *ast.AssignStmt:
+			for _, target := range current.Lhs {
+				found = found || target != ast.Expr(declared) && rootsInVariable(target, declared)
+			}
+		}
+		return !found
+	})
+	return found
+}
+
+// startsCollection reports whether value is a composite literal, its address, or a call to make, new or make's reflect equivalents.
+func startsCollection(value ast.Expr) bool {
+	if address, ok := value.(*ast.UnaryExpr); ok && address.Op == token.AND {
+		value = address.X
+	}
+	if _, ok := value.(*ast.CompositeLit); ok {
+		return true
+	}
+	call, ok := value.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	switch callFunctionName(call) {
+	case "make", "new", "MakeSlice", "MakeMap", "MakeMapWithSize":
+		return true
+	}
+	return false
+}
+
+// rootsInVariable reports whether expr is the variable declared, or something reached from it by fields, elements, dereferences or method calls.
+func rootsInVariable(expr ast.Expr, declared *ast.Ident) bool {
+	for {
+		switch current := expr.(type) {
+		case *ast.SelectorExpr:
+			expr = current.X
+		case *ast.IndexExpr:
+			expr = current.X
+		case *ast.StarExpr:
+			expr = current.X
+		case *ast.ParenExpr:
+			expr = current.X
+		case *ast.CallExpr:
+			expr = current.Fun
+		case *ast.Ident:
+			return current.Name == declared.Name && current.Obj == declared.Obj
+		default:
+			return false
+		}
+	}
 }
 
 // blockBodyLines counts the code lines strictly inside a block, excluding its braces.
@@ -283,10 +358,13 @@ func (c contextualGenericContext) nodeLineCount(unit parser.Unit, node ast.Node)
 	return countLinesInRange(c.codeLines, start, end)
 }
 
+// unnamedRangeExpression stands in for a range expression without a name of its own, such as a composite literal.
+const unnamedRangeExpression = "range expression"
+
 // rangeExpressionName extracts a readable name from a range expression for use in finding messages.
 //
 // expr is the expression being ranged over; it returns its identifier or selector name, unwrapping calls, indexes, pointers and parentheses.
-// Any other form, such as a literal or composite literal, gives the placeholder "range expression".
+// Any other form, such as a literal or composite literal, gives unnamedRangeExpression.
 func rangeExpressionName(expr ast.Expr) string {
 	switch item := expr.(type) {
 	case *ast.Ident:
@@ -306,7 +384,7 @@ func rangeExpressionName(expr ast.Expr) string {
 	case *ast.ParenExpr:
 		return rangeExpressionName(item.X)
 	}
-	return "range expression"
+	return unnamedRangeExpression
 }
 
 // lowerStringSetWithDefault returns a lowercased set of values, falling back to fallback when values is empty.

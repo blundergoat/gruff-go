@@ -413,6 +413,19 @@ func TestMatcherNoGitignore(t *testing.T) {
 	}
 }
 
+// TestMatcherSkipsDevices checks that a .gitignore that links to a device counts as missing, because reading one may never end.
+// The null device stands in for an endless one, so a failing test still ends.
+// Returns no value.
+func TestMatcherSkipsDevices(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Symlink(os.DevNull, filepath.Join(root, ".gitignore")); err != nil {
+		t.Skip("this system does not allow links")
+	}
+	if file := NewMatcher(root).load(""); file != nil {
+		t.Fatalf("load = %#v, want nothing read", file)
+	}
+}
+
 // TestMatcherCRLFLineEndings verifies CRLF-terminated rules are parsed correctly.
 // Returns no value.
 func TestMatcherCRLFLineEndings(t *testing.T) {

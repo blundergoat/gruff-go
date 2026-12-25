@@ -2,6 +2,42 @@
 
 ## [Unreleased]
 
+### Changed
+
+- `sensitive-data.private-key` also reports OpenPGP private keys.
+
+### Fixed
+
+- **Fewer false positives in documentation rules** - `docs.missing-return-doc` accepts a summary that hands the value back in other words, such as “constructs a new sink”, “looks up the user”, “tests whether the key is set” or “fields of the user”, and an error returned by its Go name, such as `ErrCacheMiss`. `docs.missing-param-doc` matches a conventional short name to its full word, such as `dir` to “directory”.
+- **Fewer false positives in test rules**:
+  - `test-quality.helper-missing-t-helper` no longer reports suite test methods, functions that fail only inside closures, or test bodies that every test calls on its own.
+  - `test-quality.sleep-in-test` reports a sleep only with evidence that it guesses how long started work takes: a `go` statement, `wg.Go(…)` or `Start…` call before it, a duration written out on the spot, and no loop or callback around it. A test may need real time to pass for many reasons a parser cannot see, so every other sleep is left alone, including some that are guesses.
+  - `test-quality.tempdir-misuse` no longer reports a short directory made for a Unix socket.
+- **Fewer false positives in security rules**:
+  - `security.open-redirect-candidate` and `security.request-controlled-url` work out what a target can look like and stay quiet when no visitor text can change the site, as in `"https://" + r.Host + r.URL.Path`, `loginURL + "?next=" + next` or `baseURL + r.URL.Path`. A redirect to the request's own path, as in `r.URL.Path + "/"`, reports only in middleware. Both rules also recognise a validator that returns an error.
+  - Rules about incoming requests skip a function that sends the request it was given, such as a retrying HTTP client.
+  - `security.http-client-no-timeout` and `security.http-server-no-timeout` accept a timeout set on the same variable afterwards.
+  - `security.shell-command` skips a script written out in full at the call.
+  - `security.weak-crypto` skips the SHA-1 answer of a WebSocket handshake, and digests that only name a cache entry.
+  - `security.plaintext-transport-literal` skips hosts without a dot or ending in `.sock`, which mostly stand in for a Unix socket.
+  - `security.xxe-candidate` accepts `xml.HTMLEntity`, `security.permissive-file-mode` accepts opening an existing file with the flags `0`, and `dependency.go-mod-remote-replace` accepts `..` as a local folder.
+  - `sensitive-data.secret-pattern` skips values that only name a secret, such as `process.env.OPENAI_API_KEY` or an AWS Secrets Manager ARN.
+  - `security.github-actions-unpinned-action` skips actions of the project's own GitHub owner. It reads the owner from the module path in `go.mod`.
+  - `sensitive-data.private-key` skips a block that is empty or holds only a mask, such as `...` or `****`, or a placeholder such as `<your key here>`. In Go code it also skips a PEM header that a `strings` or `bytes` call only looks for, as in `strings.HasPrefix(key, header)`, that a regular expression describes, or that the code puts around a key it receives.
+- **Fewer false positives elsewhere**:
+  - `naming.contextual-generic` calls a variable an accumulator only when the function builds it up, and no longer quotes an invented source name when a loop ranges over a literal.
+  - `maintainability.log-fatal-library` skips functions named for ending the process and exits that run because a signal arrived.
+  - `maintainability.context-todo-production` skips test helpers that import `testing`.
+  - `maintainability.ignored-error` accepts a discard whose comment gives a reason.
+  - The four `dead-code.unused-private-*` rules count uses in files the scan leaves out, such as generated code, assembly and linked files. `dead-code.unused-private-function` skips functions that `//export`, `//go:wasmexport` or `//go:linkname` hands to other code.
+  - `dead-code.unreachable-code` reports once for all statements after the same exit.
+  - `naming.identifier-quality` accepts a placeholder name that repeats a word of its type or of the call that made it, such as `obj` for a `types.Object`.
+  - `docs.suppression-without-rationale` accepts the reason in a staticcheck `//lint:ignore` line beside the directive.
+  - `maintainability.loop-variable-address` no longer reports `return &item`, which ends the loop.
+  - `security.tls-insecure-config` skips `InsecureSkipVerify: true` when the same literal supplies a `VerifyConnection` callback that can refuse a connection.
+- `complexity.cognitive` and `complexity.nesting-depth` now measure labelled loops, which they used to skip together with everything inside them. A function with a labelled loop can cross the limit for the first time.
+- A config file, `.gitignore` or default baseline that is a pipe or a link to a device no longer makes gruff-go hang or run out of memory. Scans treat such a file as missing, and `init --force` and `--generate-baseline` do not overwrite it.
+
 ## v0.8.0 - 2026-12-24
 
 ### Added

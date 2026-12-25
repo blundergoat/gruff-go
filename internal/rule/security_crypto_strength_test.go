@@ -87,6 +87,50 @@ func buildKey() {
 			want: 1,
 		},
 		{
+			name: "websocket handshake answer",
+			code: `// Package sample is a test package.
+package sample
+
+import "crypto/sha1"
+
+var keyGUID = []byte("258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+
+func acceptKey(challengeKey string) []byte {
+	hash := sha1.New()
+	hash.Write([]byte(challengeKey))
+	hash.Write(keyGUID)
+	return hash.Sum(nil)
+}
+`,
+			want: 0,
+		},
+		{
+			name: "cache key",
+			code: `// Package sample is a test package.
+package sample
+
+import "crypto/md5"
+
+func SearchCacheKey(keyword string) [16]byte {
+	return md5.Sum([]byte(keyword))
+}
+`,
+			want: 0,
+		},
+		{
+			name: "cache key made from a token",
+			code: `// Package sample is a test package.
+package sample
+
+import "crypto/md5"
+
+func SearchCacheKey(accessToken string) [16]byte {
+	return md5.Sum([]byte(accessToken))
+}
+`,
+			want: 1,
+		},
+		{
 			name: "md5 checksum",
 			code: `// Package sample is a test package.
 package sample

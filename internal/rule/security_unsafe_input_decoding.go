@@ -109,7 +109,8 @@ func unsafeDecodeSource(call *ast.CallExpr, gobPackages, yamlPackages map[string
 // XXECandidateRule flags an explicit Entity field in an xml.Decoder literal, or an Entity assignment on a variable set from xml.NewDecoder.
 //
 // The Go standard library encoding/xml does not expand external entities, so a plain decoder is never flagged.
-// The assigned map is never inspected, so Entity: nil or an empty map is reported too, and no decoding call is required.
+// Of the maps only xml.HTMLEntity, a fixed table of characters, stays quiet. Entity: nil or an empty map is reported too, with or without a
+// decoding call.
 type XXECandidateRule struct{}
 
 // Definition declares security.xxe-candidate for an explicit Entity field or assignment on an XML decoder, including nil and empty maps.
@@ -134,7 +135,7 @@ func (XXECandidateRule) Definition() Definition {
 // Otherwise the result holds a finding per xml.Decoder composite literal setting Entity anywhere in the file and per matching Entity assignment.
 //
 // An assignment matches when its receiver name was given an xml.NewDecoder result in its own or an enclosing body under a function declaration.
-// Shadowing is not resolved and the assigned value is never inspected, so dec.Entity = nil on such a name is reported too.
+// Shadowing is not resolved, and any value but xml.HTMLEntity counts, so dec.Entity = nil on such a name is reported too.
 // The result is empty when neither kind of evidence is found.
 func (XXECandidateRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
 	if unit.AST == nil || unit.FileSet == nil || !isProductionCodePath(unit.File.Path) {
@@ -181,8 +182,8 @@ func (XXECandidateRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Findi
 					return false // a closure is visited as its own scope below
 				}
 				if assign, ok := node.(*ast.AssignStmt); ok {
-					for _, lhs := range assign.Lhs {
-						if isDecoderEntityTarget(lhs, visible) {
+					for index, lhs := range assign.Lhs {
+						if isDecoderEntityTarget(lhs, visible) && !(index < len(assign.Rhs) && isHTMLEntityTable(assign.Rhs[index], xmlPackages)) {
 							emit(lhs.Pos())
 						}
 					}
@@ -274,7 +275,7 @@ func isDecoderEntityTarget(lhs ast.Expr, decoderVars map[string]bool) bool {
 // isXMLDecoderLiteralWithEntity reports whether literal constructs an xml.Decoder with an Entity field set in the composite literal.
 //
 // xmlPackages holds the names encoding/xml is imported under, and the literal type must select Decoder from one of them.
-// The Entity value is never inspected, so Entity: nil or an empty map also gives true.
+// Of the Entity values only xml.HTMLEntity gives false, so Entity: nil or an empty map also gives true.
 func isXMLDecoderLiteralWithEntity(literal *ast.CompositeLit, xmlPackages map[string]bool) bool {
 	selector, ok := literal.Type.(*ast.SelectorExpr)
 	if !ok || selector.Sel.Name != "Decoder" {
@@ -290,8 +291,19 @@ func isXMLDecoderLiteralWithEntity(literal *ast.CompositeLit, xmlPackages map[st
 			continue
 		}
 		if key, ok := keyValue.Key.(*ast.Ident); ok && key.Name == "Entity" {
-			return true
+			return !isHTMLEntityTable(keyValue.Value, xmlPackages)
 		}
 	}
 	return false
+}
+
+// isHTMLEntityTable reports whether value is xml.HTMLEntity, encoding/xml's own table of HTML names such as &nbsp; and the characters they stand for.
+// xmlPackages holds the names encoding/xml is imported under.
+func isHTMLEntityTable(value ast.Expr, xmlPackages map[string]bool) bool {
+	selector, ok := value.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "HTMLEntity" {
+		return false
+	}
+	receiver, ok := selector.X.(*ast.Ident)
+	return ok && xmlPackages[receiver.Name]
 }

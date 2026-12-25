@@ -191,7 +191,7 @@ Flags empty control-flow blocks (`if {}`, `for {}`, `switch {}`, etc.) that usua
 - **Capability:** parser
 - **Tags:** `control-flow`
 
-Flags statements that follow `return`, `panic`, `break`, `continue`, or `goto` in the same lexical block. It also treats an `if`/`else`, `switch`, type switch, or `select` as terminal when every syntactic branch exits. Switch and type-switch checks require a `default` case and skip `fallthrough` shapes so reachable-after-branch code is not mislabelled. Labels reset the same-block check because a `goto` may target the label.
+Flags statements that follow `return`, `panic`, `break`, `continue`, or `goto` in the same lexical block. It also treats an `if`/`else`, `switch`, type switch, or `select` as terminal when every syntactic branch exits. Switch and type-switch checks require a `default` case and skip `fallthrough` shapes so reachable-after-branch code is not mislabelled. Labels reset the same-block check because a `goto` may target the label. One finding covers all statements after the same exit.
 
 **Remediation.** Remove the unreachable statement or move it before the terminating control-flow statement.
 
@@ -204,7 +204,7 @@ Flags statements that follow `return`, `panic`, `break`, `continue`, or `goto` i
 - **Capability:** parser
 - **Tags:** `candidate`, `cross-file`, `dead-code`
 
-Opt-in candidate for package-private top-level constants whose names are not referenced anywhere else in the same parsed package. Test files, generated files, vendor paths, reflection-heavy packages, iota groups, and multi-name const specs are excluded to keep parser-only evidence precision-first.
+Opt-in candidate for package-private top-level constants whose names are not referenced anywhere else in the same parsed package. Files the scan leaves out, such as generated files, still count as references. Test files, generated files, vendor paths, reflection-heavy packages, iota groups, and multi-name const specs are excluded to keep parser-only evidence precision-first.
 
 **Remediation.** Delete the constant if nothing uses it. If it is used from a file behind a build tag, or kept on purpose as part of a constant group, keep it and accept this finding in the baseline.
 
@@ -221,7 +221,7 @@ Opt-in candidate for package-private top-level constants whose names are not ref
 - **Capability:** parser
 - **Tags:** `cross-file`, `dead-code`
 
-Flags package-private top-level functions whose names are not referenced anywhere else in the same parsed package. Methods, `init`, `main`, external `_test` packages, and packages that import `reflect` are excluded so reflection-heavy or entrypoint-driven code does not produce parser-only false positives.
+Flags package-private top-level functions whose names are not referenced anywhere else in the same package. Files the scan leaves out, such as generated files, assembly and linked files of the project, still count as references. A function that `//export`, `//go:wasmexport` or `//go:linkname` hands to other code is not reported. Methods, `init`, `main`, external `_test` packages, and packages that import `reflect` are excluded so reflection-heavy or entrypoint-driven code does not produce parser-only false positives.
 
 **Remediation.** Remove the unused helper, make the missing call explicit, or rename/export it only when another package is expected to call it.
 
@@ -236,7 +236,7 @@ Flags package-private top-level functions whose names are not referenced anywher
 - **Capability:** parser
 - **Tags:** `candidate`, `cross-file`, `dead-code`
 
-Opt-in candidate for package-private top-level types whose names are not referenced anywhere else in the same parsed package. Test files, generated files, vendor paths, and reflection-heavy packages are excluded, and name collisions elsewhere in the package suppress the finding because the rule does not resolve bindings.
+Opt-in candidate for package-private top-level types whose names are not referenced anywhere else in the same parsed package. Files the scan leaves out, such as generated files, still count as references. Test files, generated files, vendor paths, and reflection-heavy packages are excluded, and name collisions elsewhere in the package suppress the finding because the rule does not resolve bindings.
 
 **Remediation.** Delete the type if nothing uses it. If it is referenced only from generated code, through reflection, or from a file behind a build tag, keep it and accept this finding in the baseline.
 
@@ -253,7 +253,7 @@ Opt-in candidate for package-private top-level types whose names are not referen
 - **Capability:** parser
 - **Tags:** `candidate`, `cross-file`, `dead-code`
 
-Opt-in candidate for package-private top-level variables whose names are not referenced anywhere else in the same parsed package. Test files, generated files, vendor paths, reflection-heavy packages, blank identifiers, and common registration tables are excluded to avoid noisy parser-only false positives.
+Opt-in candidate for package-private top-level variables whose names are not referenced anywhere else in the same parsed package. Files the scan leaves out, such as generated files, still count as references. Test files, generated files, vendor paths, reflection-heavy packages, blank identifiers, and common registration tables are excluded to avoid noisy parser-only false positives.
 
 **Remediation.** Delete the variable if nothing reads it. If it is used only through indirect registration, reflection, or a file behind a build tag, keep it and accept this finding in the baseline.
 
@@ -373,7 +373,7 @@ Set `ignoreInternalPackages: false` when internal package exports should follow 
 
 Checks parameter descriptions on documented functions, receiver methods, methods declared in exported interfaces, and package-level variables holding a function literal.
 
-The rule reads the doc comment as plain prose: a parameter counts as named when its full name appears as a word in any letter case, or when every meaningful camelCase or snake_case token appears in singular or simple plural form (ignoring trailing `Val`, `Str`, `List`, `Slice`, or `Map` suffixes when preceded by a stem). No tag format is required. The parameter check starts once a callable has useful prose. For a function or method with a missing or placeholder comment, the applicable exported or unexported comment rule gives one finding with the signature details to document. A package-level var holding a function literal is read through the var's own doc comment, and closures inside function bodies are out of scope. Blank and unnamed parameters are skipped, and so are parameters whose type expression is `context.Context`, `*http.Request`, `http.ResponseWriter`, or a `testing` handle (`*testing.T`, `*testing.B`, `*testing.F`, `*testing.M`, `testing.TB`, `*testing.PB`). One finding per callable names every missing parameter.
+The rule reads the doc comment as plain prose: a parameter counts as named when its full name appears as a word in any letter case, or when every meaningful camelCase or snake_case token appears in singular or simple plural form (ignoring trailing `Val`, `Str`, `List`, `Slice`, or `Map` suffixes when preceded by a stem). A conventional short name also matches its full word, so “the target directory” names `dir` and “the request” names `req`. No tag format is required. The parameter check starts once a callable has useful prose. For a function or method with a missing or placeholder comment, the applicable exported or unexported comment rule gives one finding with the signature details to document. A package-level var holding a function literal is read through the var's own doc comment, and closures inside function bodies are out of scope. Blank and unnamed parameters are skipped, and so are parameters whose type expression is `context.Context`, `*http.Request`, `http.ResponseWriter`, or a `testing` handle (`*testing.T`, `*testing.B`, `*testing.F`, `*testing.M`, `testing.TB`, `*testing.PB`). One finding per callable names every missing parameter.
 
 **Remediation.** Name each listed parameter in the doc comment and say what it carries; plain prose is enough and no tag format is required.
 
@@ -392,13 +392,22 @@ Checks return and error descriptions on documented functions, receiver methods, 
 Explain the result in plain prose. A summary such as “Creates a router” or “Converts a row into an API payload” identifies the result.
 “Converts a price by a multiplier” describes the calculation alone. Add a sentence such as “It returns the charged total in cents.”
 
+A summary can also hand the value back in other words, as long as it names the value:
+
+- “Constructs a new sink” and “picks the sink with room left” explain a `*Sink`, and “computes a stable ID” explains the string from `generateKeyID`.
+- “Tests whether the key is set” and “is true when the key is set” explain a `bool`. “Detects a loop” does not say what true means.
+- “Counts the open streams” explains a number.
+- “Constructs a function that accepts known users” explains a returned function, and so does “is a middleware that logs requests”. “Acquires the lock” says nothing about a returned unlock function.
+- “VDFSeed is the seed for the delay service” and “Fields of the User” explain what comes back. “VersionInfo is the resolver for the field” and “NewSink is the constructor for Sink” give only a role.
+- “Looks up the user stored under a key” explains `(*User, bool)`: of several results with different types, the first is the one to name.
+
 For a group such as `(low, high int)`, name both results or describe the list, for example “Returns the smallest and largest readings.”
 A plural or a count after the return word also covers the group, as in “Returns the bounds of the sample” or “Returns both readings.”
 You can also describe the values in separate sentences. Mentioning only `low` leaves the second value unexplained.
 An alternative such as “or an error” describes the failure case and does not count as another value.
 
-Explain errors separately. “Returns an error when the file is missing” describes the error alone.
-Naming the error result or using a failure word such as `fails` also counts. The rule reports at most one finding per callable.
+Explain errors separately. “Returns an error when the file is missing” describes the error alone, while “returns the error message” describes a value.
+Naming the error result, using a failure word such as `fails`, or returning a Go error by name also counts, as in “returns `ErrCacheMiss` when the key is absent”. The rule reports at most one finding per callable.
 
 **Remediation.** Say what the callable returns, including when it returns no value. If it can return an error, say when.
 
@@ -425,7 +434,7 @@ Flags Go packages that lack a package-level description. A directive such as `//
 - **Capability:** parser
 - **Tags:** `comments`, `documentation`
 
-Flags `//nolint` and `#nosec` suppression comments that contain only the directive, rule list, or punctuation. Suppressions with explicit rationale markers such as `-- reason`, `// reason`, or a nearby `reason:` comment pass. Go files are inspected through parsed comment groups so raw string fixtures and prose that merely mention suppression syntax are ignored; text/config files are scanned only when the line itself starts with a suppression directive.
+Flags `//nolint` and `#nosec` suppression comments that contain only the directive, rule list, or punctuation. Suppressions with explicit rationale markers such as `-- reason`, `// reason`, or a nearby `reason:` comment pass, and so does a staticcheck line beside them that gives one, such as `//lint:ignore U1000 kept for the schema`. Go files are inspected through parsed comment groups so raw string fixtures and prose that merely mention suppression syntax are ignored; text/config files are scanned only when the line itself starts with a suppression directive.
 
 **Remediation.** Add a short reason that explains why the suppression is intentional, or remove the suppression if it is no longer needed.
 
@@ -450,7 +459,7 @@ Flags unexported functions and methods, including exported methods on unexported
 - **Capability:** parser
 - **Tags:** `context`
 
-Flags `context.TODO()` calls in production files. Test files, `testdata`, and example paths are skipped. The rule reports static evidence only: it does not claim cancellation is broken, only that ownership is still expressed as a TODO placeholder in production code.
+Flags `context.TODO()` calls in production files. Test files, files that import `testing`, `testdata`, and example paths are skipped. The rule reports static evidence only: it does not claim cancellation is broken, only that ownership is still expressed as a TODO placeholder in production code.
 
 **Remediation.** Accept a caller-provided context or use a documented bootstrap context where cancellation is intentionally unavailable.
 
@@ -464,6 +473,8 @@ Flags `context.TODO()` calls in production files. Test files, `testdata`, and ex
 - **Tags:** `errors`
 
 Flags direct assignments of error-looking values to the blank identifier, such as `_ = err`, `_ = runErr`, or `_ = fmt.Errorf(...)`. The rule deliberately does not flag arbitrary `_ = call()` shapes because parser-only analysis cannot prove return types without type information.
+
+A discard with a comment of three or more words beside it or directly above it is accepted, because the comment gives the reason the remediation asks for. A TODO or FIXME is not a reason.
 
 Each finding's metadata carries the ignored expression and the parser-only evidence kind.
 
@@ -482,6 +493,8 @@ Each finding's metadata carries the ignored expression and the parser-only evide
 
 Flags `log.Fatal`, `log.Fatalf`, `log.Fatalln`, and `os.Exit` calls outside command entrypoints, `package main`, tests, and generated files. Reusable packages should return errors to callers rather than terminating the whole process.
 
+A function named for ending the process, such as `exitProcess` or a logger's own `Fatalf`, is skipped. So is an exit that runs after a receive from a channel passed to `signal.Notify`, because once the signal arrives no caller is left to return an error to. A failure to start up still reports, even beside such a handler or in another case of its `select`. So does an exit in a function that itself returns an error, because its caller is still waiting for one.
+
 **Remediation.** Return an error and let the command or service bootstrap layer decide whether process termination is appropriate.
 
 ### `maintainability.loop-variable-address`
@@ -493,7 +506,7 @@ Flags `log.Fatal`, `log.Fatalf`, `log.Fatalln`, and `os.Exit` calls outside comm
 - **Capability:** parser
 - **Tags:** `loops`
 
-Flags storing, returning, sending, or appending the address of a range key/value variable when the loop retains shared-variable semantics. Assignment-form loops (`for key, value = range items`) always reuse preexisting variables, so their escaping addresses flag for every Go version and even without module metadata.
+Flags storing, sending, or appending the address of a range key/value variable when the loop retains shared-variable semantics. Returning the address ends the loop, so no later iteration can change what the caller holds. Assignment-form loops (`for key, value = range items`) always reuse preexisting variables, so their escaping addresses flag for every Go version and even without module metadata.
 
 Declaration-form loops (`for key, value := range items`) flag only when the nearest `go.mod` selects a language version before Go 1.22. Go 1.22 introduced a new key/value variable for each declaration-form iteration, so those loops are silent in modules declaring Go 1.22 or newer. A found `go.mod` without a `go` directive has Go's implicit 1.16 semantics and flags; when no `go.mod` is resolvable between the file and scan root, the version-dependent declaration case stays silent rather than guessing. The gate is applied to each range statement, so a modern module can suppress a `:=` loop while still reporting an `=` loop in the same file.
 
@@ -564,7 +577,7 @@ rules:
 
 Flags generic range value names only when the loop body has more than `minBodyLines` code lines. Blank lines and comment-only lines inside the body do not count, and the finding's `bodyLines` metadata reports the code-line count. Short loops such as `for _, item := range items { ... }` pass because the range expression provides enough context; longer loops ask for a more specific role name. Test files and generated files are skipped.
 
-The optional accumulator branch flags `:=` declarations of names such as `out` or `result` only in functions with more than `minFunctionLines` code lines, again leaving out blank lines and comment-only lines; the finding's `functionLines` metadata reports that count. By default, the function also needs multiple matching accumulator declarations so ordinary small builders do not produce noise.
+The optional accumulator branch flags `:=` declarations of names such as `out` or `result` only in functions with more than `minFunctionLines` code lines, again leaving out blank lines and comment-only lines; the finding's `functionLines` metadata reports that count. By default, the function also needs multiple matching accumulator declarations so ordinary small builders do not produce noise. A declaration counts when the function builds the variable up: it starts as a composite literal, `make` or `new`, is passed to `append`, is assigned again whole or in part, or has a `Set` method called on it. A `result` that only holds one call's answer does not count.
 
 ```yaml
 rules:
@@ -616,7 +629,7 @@ rules:
 - **Capability:** parser
 - **Tags:** `naming`
 
-Flags local `:=` assignments, `var` declarations, and `const` declarations in non-test files whose name matches a configurable list of placeholder tokens. Test files are skipped because disposable identifier names are often appropriate there.
+Flags local `:=` assignments, `var` declarations, and `const` declarations in non-test files whose name matches a configurable list of placeholder tokens. Test files are skipped because disposable identifier names are often appropriate there. A name that repeats a word of its type or of the call that made it says what it holds and stays quiet, such as `obj` for a `types.Object` or `tmp` from `os.MkdirTemp`.
 
 ```yaml
 rules:
@@ -813,7 +826,7 @@ An own job or step `if:` guard can silence a secret reference when exact `github
 - **Capability:** parser
 - **Tags:** `ci`, `github-actions`, `security`
 
-Flags third-party GitHub Actions referenced by a mutable branch ref (for example `@main` or `@master`), which a maintainer can repoint to new code without review. Version-shaped tags (`@v4`, `@v4.1.0`) and full 40-character commit-SHA pins pass, and first-party `actions/*` and `github/*` are exempt. Each finding's metadata carries the action and ref.
+Flags third-party GitHub Actions referenced by a mutable branch ref (for example `@main` or `@master`), which a maintainer can repoint to new code without review. Version-shaped tags (`@v4`, `@v4.1.0`) and full 40-character commit-SHA pins pass, and first-party `actions/*` and `github/*` are exempt. So are actions of the project's own GitHub owner, which the rule reads from the `go.mod` beside the `.github` folder: `module github.com/acme/tool` makes `acme/*` first-party. Each finding's metadata carries the action and ref.
 
 **Remediation.** Pin third-party actions to a release tag or a full commit SHA instead of a branch ref so the referenced code cannot change underneath you.
 
@@ -826,7 +839,7 @@ Flags third-party GitHub Actions referenced by a mutable branch ref (for example
 - **Capability:** parser
 - **Tags:** `http`, `security`
 
-Flags `http.Client` composite literals in production files that do not set the `Timeout` field. Test files and example paths are skipped. The rule reports literal construction evidence only; it does not infer timeout ownership through wrapper factories or later assignments.
+Flags `http.Client` composite literals in production files that do not set the `Timeout` field. Test files and example paths are skipped. A literal also counts as having a timeout when the file sets one on its variable afterwards, as in `client := &http.Client{}` and `client.Timeout = timeout`. The rule does not infer timeout ownership through wrapper factories.
 
 **Remediation.** Set `http.Client.Timeout` or use a shared client whose timeout ownership is explicit.
 
@@ -843,7 +856,7 @@ Flags `http.Client` composite literals in production files that do not set the `
 - **Capability:** parser
 - **Tags:** `http`, `security`
 
-Flags production `http.Server` composite literals that omit all explicit timeout controls (`ReadHeaderTimeout`, `ReadTimeout`, and `WriteTimeout`) and direct `http.ListenAndServe` / `http.ListenAndServeTLS` helper calls. The rule reports static-risk evidence only; it does not claim exploitability without deployment context.
+Flags production `http.Server` composite literals that omit all explicit timeout controls (`ReadHeaderTimeout`, `ReadTimeout`, and `WriteTimeout`) and direct `http.ListenAndServe` / `http.ListenAndServeTLS` helper calls. A control set on the server's variable later in the file counts too. The rule reports static-risk evidence only; it does not claim exploitability without deployment context.
 
 **Remediation.** Construct an `http.Server` with explicit read/header/write timeout ownership before calling `ListenAndServe`.
 
@@ -884,9 +897,9 @@ Each finding's metadata names the API (`api`), never a token or claim value.
 - **Capability:** parser
 - **Tags:** `http`, `redirect`, `security`
 
-Flags request-derived values passed to `http.Redirect` or a `Location` response header without an affirmative allowlist, validator, or relative-path check (possible open redirect). Uses bounded same-function evidence: the request value can be inline (`r.FormValue`, `r.URL.Query().Get`) or a local tainted from one. Safe evidence is a literal committed path segment such as `"/account/" + value`, an exiting `HasPrefix(value, "/account/")` guard, a loop that strips every leading protocol-relative `//`, an exact validator/allowlist/local/relative identifier token, or an explicit parsed HTTP scheme-and-host allowlist. A bare `HasPrefix(value, "/")`, `url.Parse`, or a helper whose name merely contains `parse`, `prefix`, `allow`, or `trusted` is not destination validation. Candidate wording.
+Flags request-derived values passed to `http.Redirect` or a `Location` response header without an affirmative allowlist, validator, or relative-path check (possible open redirect). Uses bounded same-function evidence: the request value can be inline (`r.FormValue`, `r.URL.Query().Get`) or a local tainted from one. Safe evidence is a literal committed path segment such as `"/account/" + value`, an exiting `HasPrefix(value, "/account/")` guard, a loop that strips every leading protocol-relative `//`, an exact validator/allowlist/local/relative identifier token whose boolean or error result stops the redirect, or an explicit parsed HTTP scheme-and-host allowlist. A bare `HasPrefix(value, "/")`, `url.Parse`, or a helper whose name merely contains `parse`, `prefix`, `allow`, or `trusted` is not destination validation. Candidate wording.
 
-An HTTPS upgrade is not reported: a redirect to `"https://" + r.Host + r.URL.RequestURI()` on the handler's own request, or with the host passed through a port helper whose whole body is `net.SplitHostPort`, a return of the original host on error, and `net.JoinHostPort(host, "443")`. A helper's name alone is not enough. A write to the request earlier in the handler keeps the finding; a write made inside a closure, a called function or through another name for the request is not seen.
+A target is not reported when its site is settled before any text the visitor can choose. That holds behind a query, as in `loginURL + "?next=" + r.URL.Path`; behind a folder, as in `"/account/" + value`; and behind a whole host, as in `"https://" + r.Host + r.URL.RequestURI()` or a copy of `r.URL` whose `Host` the handler replaces. The request's own host counts as this site, because a visitor's browser fills it in. The request's own path or URL counts as this site too when the handler uses it whole, as in `r.URL.Path + "/"`, because a router chose the handler by that path. It reports in middleware, which can run before any router and meet a path of `//evil.example`, and wherever the path was cut or rebuilt, as in `path.Join(base, r.URL.Path)`. So does a slash after a base that may be empty. The rule follows local variables, `+`, `+=` and `fmt.Sprintf`, and earlier writes to the request. It does not see a write made inside a closure, a called function or through another name for the request, and it does not know which paths a router lets through: a catch-all route can still pass on `/\evil.example`, which some browsers read as another site.
 
 Each finding's metadata carries the redirect sink and request source label, never a raw value.
 
@@ -939,7 +952,7 @@ Flags remote `http://` URLs passed to the `net/http` functions `Get`, `Head`, `P
 
 The URL can be a string literal, a `+` concatenation or `fmt.Sprintf` format that starts with one, a local string known at the call, or a package-level constant or variable of the same package. For production code, constants and variables declared only in `_test.go` files are not read, because a production build never compiles them.
 
-The host must be written in the literal. `"http://" + host` and `"http://%s/status"` stay quiet because the rule cannot tell whether that host is local. Loopback hosts (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), the unspecified addresses `0.0.0.0` and `::`, link-local addresses (`169.254.0.0/16`, `fe80::/10`), their IPv4-mapped forms, and the cloud metadata names `metadata` and `metadata.google.internal` stay quiet too. A DNS name that only starts like an address, such as `127.api.example`, reports. URLs in comments, struct tags, log text and constants that are never passed to a client are not checked. A placeholder host used with a Unix-socket transport, such as `http://unix/`, reports like any other host.
+The host must be written in the literal. `"http://" + host` and `"http://%s/status"` stay quiet because the rule cannot tell whether that host is local. Loopback hosts (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`), the unspecified addresses `0.0.0.0` and `::`, link-local addresses (`169.254.0.0/16`, `fe80::/10`), their IPv4-mapped forms, and the cloud metadata names `metadata` and `metadata.google.internal` stay quiet too. So does a name without a dot or ending in `.sock`, such as `http://unix/`: no public name server knows it, and it mostly fills the URL of a client that dials a Unix socket. A DNS name that only starts like an address, such as `127.api.example`, reports. URLs in comments, struct tags, log text and constants that are never passed to a client are not checked.
 
 Each finding's metadata carries the host (`host`) and the client call (`sink`).
 
@@ -956,7 +969,7 @@ Each finding's metadata carries the host (`host`) and the client call (`sink`).
 - **Capability:** parser
 - **Tags:** `http`, `security`
 
-Flags `io.ReadAll` or `ioutil.ReadAll` calls that read a handler's `*http.Request.Body` directly in production files without local evidence of `http.MaxBytesReader` or `io.LimitReader`. Reads of unrelated `io.Reader` values, test files, and already-limited wrapper expressions are ignored. A function that reads a request this program built is not reported either: an `http.RoundTripper` method with the exact `RoundTrip(*http.Request) (*http.Response, error)` signature, which receives the client's own outgoing request, and a helper taking a `testing.TB` or `*testing.T`, `*testing.B` or `*testing.F` parameter, which only runs under `go test`.
+Flags `io.ReadAll` or `ioutil.ReadAll` calls that read a handler's `*http.Request.Body` directly in production files without local evidence of `http.MaxBytesReader` or `io.LimitReader`. Reads of unrelated `io.Reader` values, test files, and already-limited wrapper expressions are ignored. A function that reads a request this program built is not reported either: one that sends the request itself with `client.Do(req)`, an `http.RoundTripper` method with the exact `RoundTrip(*http.Request) (*http.Response, error)` signature, which receives the client's own outgoing request, and a helper taking a `testing.TB` or `*testing.T`, `*testing.B` or `*testing.F` parameter, which only runs under `go test`.
 
 Each finding's metadata carries the request parameter name and read call.
 
@@ -975,7 +988,7 @@ Each finding's metadata carries the request parameter name and read call.
 
 Flags request-derived values passed as the URL of an outbound `net/http` request (`http.Get`/`Head`/`Post`/`PostForm`, `http.NewRequest`/`NewRequestWithContext`, or the same methods on an `http.Client` value) without an affirmative destination constraint (possible SSRF). The request value may be inline or a same-function local tainted from a request accessor, including through `io.ReadAll(r.Body)`, string concatenation, `fmt.Sprintf`, and assigned `url.Parse`/`url.ParseRequestURI` results. Parsing validates syntax only and never suppresses the finding by itself.
 
-Safe evidence is an exact validator/allowlist identifier token that references the sink value, explicit earlier guards that reject every parsed URL outside an allowed HTTP scheme and exact host, or construction from a fixed trusted base. Identifier matching is token-based: `validateURL` and `isAllowedDestination` count, while `parser`, `parseAndReturn`, `allowanceURL`, `untrustedURL`, `notTrustedURL`, and `disallowHost` do not. Candidate wording.
+Safe evidence is an exact validator/allowlist identifier token that references the sink value, explicit earlier guards that reject every parsed URL outside an allowed HTTP scheme and exact host, or construction from a fixed trusted base, as in `"https://api.example.com/items/" + id` or `baseURL + r.URL.Path`. Without the slash after the host, a value such as `.evil.example` still picks another host, so that form reports. `r.RequestURI`, `r.URL.String()` and `r.URL.RequestURI()` report there too, because a raw request line such as `GET a:@evil.example/ HTTP/1.1` makes them start with `a:@evil.example/` or `@evil.example/`, which moves the host. `r.URL.Path` and `r.URL.EscapedPath()` stay on it. A function that sends the request it was given, with `client.Do(req)` and no `http.ResponseWriter`, is a client and is not checked. Identifier matching is token-based: `validateURL` and `isAllowedDestination` count, while `parser`, `parseAndReturn`, `allowanceURL`, `untrustedURL`, `notTrustedURL`, and `disallowHost` do not. Candidate wording.
 
 Each finding's metadata carries the HTTP sink and request source label.
 
@@ -992,7 +1005,7 @@ Each finding's metadata carries the HTTP sink and request source label.
 - **Capability:** parser
 - **Tags:** `security`
 
-Flags `exec.Command` and `exec.CommandContext` calls that invoke a shell interpreter (`sh`, `bash`, `zsh`, `cmd.exe`, `powershell.exe`, etc.) with a command string argument. The matcher recognises aliased `os/exec` imports and path-qualified shell binaries such as `/bin/sh` or `C:\Windows\System32\cmd.exe`. Direct execution stays quiet whether an argument varies (`exec.Command("gofmt", "-l", dir)`) or the executable name varies (`exec.Command(userInput)`); explicit shell execution such as `exec.Command("sh", "-c", command)` remains a warning because shell interpretation is present.
+Flags `exec.Command` and `exec.CommandContext` calls that invoke a shell interpreter (`sh`, `bash`, `zsh`, `cmd.exe`, `powershell.exe`, etc.) with a command string argument. The matcher recognises aliased `os/exec` imports and path-qualified shell binaries such as `/bin/sh` or `C:\Windows\System32\cmd.exe`. Direct execution stays quiet whether an argument varies (`exec.Command("gofmt", "-l", dir)`) or the executable name varies (`exec.Command(userInput)`); explicit shell execution such as `exec.Command("sh", "-c", command)` remains a warning because shell interpretation is present. A script written out in full at the call, such as `exec.Command("sh", "-c", "ldd --version || true")`, stays quiet because no input can change it.
 
 **Known precision limit.** Intentional shell orchestration whose interpreter and command text are fixed and reviewed can still look like injection-prone execution. Call the target executable directly where possible, or disable the rule for the reviewed path when shell syntax is required. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
@@ -1048,7 +1061,7 @@ Each finding's metadata carries the comparison (`comparison`) and whether the di
 - **Capability:** parser
 - **Tags:** `security`, `tls`
 
-Flags `tls.Config` composite literals that explicitly disable certificate verification with `InsecureSkipVerify: true` or set `MinVersion` to obsolete protocol constants: `tls.VersionSSL30`, `tls.VersionTLS10`, or `tls.VersionTLS11`. The rule intentionally does not flag an absent `MinVersion`; that is a hardening preference rather than concrete parser-only vulnerability evidence.
+Flags `tls.Config` composite literals that explicitly disable certificate verification with `InsecureSkipVerify: true` or set `MinVersion` to obsolete protocol constants: `tls.VersionSSL30`, `tls.VersionTLS10`, or `tls.VersionTLS11`. The rule intentionally does not flag an absent `MinVersion`; that is a hardening preference rather than concrete parser-only vulnerability evidence. A literal that also supplies `VerifyConnection` is not reported for `InsecureSkipVerify: true`, because it replaces the default check with its own. A callback written in place that only ever returns `nil` checks nothing, so its literal still reports. Review any other callback by hand.
 
 Each finding's metadata carries the unsafe `field` and `value`.
 
@@ -1087,6 +1100,7 @@ direct DES, 3DES, or RC4 construction; and `rsa.GenerateKey(..., bits)` with a l
 
 Plain checksum-style MD5/SHA1 use is ignored unless the function, target, comment, or call argument carries a security context word.
 A local bucket key that hashes a nonsecret input and uses only the first digest byte as a decimal storage suffix is also ignored.
+So is the SHA-1 answer of a WebSocket handshake, which RFC 6455 requires. In a function named for a cache key, the word `key` alone is no security context.
 Full digest keys and secret inputs still report.
 
 Each finding's metadata carries the primitive and reason.
@@ -1105,7 +1119,7 @@ and RSA keys of at least 2048 bits.
 - **Capability:** parser
 - **Tags:** `security`, `xml`, `xxe`
 
-Flags `xml.Decoder` configurations that populate a custom `Entity` map — either `decoder.Entity = …` on a value created by `xml.NewDecoder`, or an `&xml.Decoder{Entity: …}` literal — which re-enables entity resolution (possible XXE). The Go standard library `encoding/xml` does not expand external entities by default, so a plain decoder is never flagged. Candidate wording.
+Flags `xml.Decoder` configurations that populate a custom `Entity` map — either `decoder.Entity = …` on a value created by `xml.NewDecoder`, or an `&xml.Decoder{Entity: …}` literal — which re-enables entity resolution (possible XXE). The Go standard library `encoding/xml` does not expand external entities by default, so a plain decoder is never flagged, and neither is `xml.HTMLEntity`, its fixed table of HTML characters. Candidate wording.
 
 Each finding's metadata records the `entity-map` evidence.
 
@@ -1298,10 +1312,22 @@ Flags personally identifiable information embedded in source or text: email addr
 - **Capability:** parser
 - **Tags:** `secrets`
 
-Flags PEM-encoded private-key headers (`-----BEGIN ... PRIVATE KEY-----`) embedded in source or text files.
-Plain prose that only describes the prefix, such as "begins with `-----BEGIN PRIVATE KEY-----`", is skipped.
-In parsed Go files, an isolated marker in an imported `regexp.Compile` or `regexp.MustCompile` call, a supported `strings` delimiter
-call, or a caller-payload PEM re-wrap is also skipped. The exemption belongs to that exact literal and requires no authored key body.
+Flags PEM-encoded private-key headers (`-----BEGIN ... PRIVATE KEY-----`) and OpenPGP ones (`-----BEGIN PGP PRIVATE KEY BLOCK-----`) embedded in
+source or text files. Plain prose that only describes the prefix, such as "begins with `-----BEGIN PRIVATE KEY-----`", is skipped.
+So is a block without a key. Between its matching markers stands nothing, a mask of three or more dots, asterisks or capital `X` in a row, or one
+placeholder in angle brackets such as `<your key here>`, with nothing else but line breaks, indentation and comment marks. A shortened key such as
+`MIIEvQ...` and a header without its closing marker still warn.
+
+In parsed Go files, the rule also skips a marker in one of these places:
+
+- A pattern for an imported `regexp.Compile` or `regexp.MustCompile`, or their `go-re2` equivalents, with only regexp syntax after the
+  marker, such as `-----BEGIN PRIVATE KEY-----[^-]+-----END PRIVATE KEY-----`.
+- The text that a `strings` or `bytes` call takes as its second argument to look for, as in `strings.HasPrefix(key, marker)`. It can also
+  be a constant of the same file.
+- The markers around a key that the caller passes in, joined with `+` or next to it in a list. The key must be a function parameter, or a
+  `strings.Builder` filled only from one.
+
+The exemption belongs to that exact literal and requires no authored key body.
 A second unproven header, an unresolved or shadowed call, a full or truncated key, and a Go file without parsed syntax still warn.
 
 Preview metadata unconditionally emits `[redacted:private-key]` and never includes key type, header, or body bytes.
@@ -1320,7 +1346,7 @@ Flags high-risk secret-like literal assignments in Go source and text/config fil
 
 All `sensitive-data.*` rules skip Go lines that are entirely comments and honour another tool's suppression comment through the inline filter: a bare `#nosec`, `//nolint`, `//nolint:all` or `//nolint:gosec` on the reported line, or alone on the line above it, suppresses the finding and is counted as an `inline` row in `suppressions` (FAMILY-CONTRACT.md section 13c). `#nosec G101`, gosec's hard-coded-credentials check, also covers every sensitive-data rule; a `#nosec` naming only other checks, such as `#nosec G304`, suppresses nothing. The generic `sensitive-data.secret-pattern` rule skips the contents of Go raw strings and still checks code outside the literal on the same line. Format-specific sensitive-data rules can still report matches inside raw strings. Go assignments that call helper functions to generate or fetch secret values are not treated as embedded secret literals.
 
-Documentation placeholders such as `${sessionToken}` are skipped when they are not secret values. Generic secret markers remain `[redacted]` for every path, and no configuration suppresses a sensitive-data finding except a reviewed `sensitiveExclusions` entry.
+Documentation placeholders such as `${sessionToken}` are skipped when they are not secret values. So are values that only name a secret: words joined by dots without a digit, such as `process.env.OPENAI_API_KEY`, and the name inside an AWS Secrets Manager ARN. Generic secret markers remain `[redacted]` for every path, and no configuration suppresses a sensitive-data finding except a reviewed `sensitiveExclusions` entry.
 
 **Remediation.** Move secrets to a secret manager or environment-specific runtime configuration. Never commit production secrets to source control.
 
@@ -1451,9 +1477,9 @@ Flags `t.Fatal`, `t.Fatalf`, and `t.FailNow` calls inside goroutines in `_test.g
 - **Capability:** parser
 - **Tags:** `tests`
 
-Flags non-runnable test helper functions that accept `testing.TB`, `*testing.T`, or `*testing.B`, can fail the test through a testing failure call, and never call `Helper`. Runnable `Test…`, `Benchmark…`, and `Fuzz…` entrypoints are out of scope.
+Flags non-runnable test helper functions that accept `testing.TB`, `*testing.T`, or `*testing.B`, can fail the test through a testing failure call, and never call `Helper`. Runnable `Test…`, `Benchmark…`, and `Fuzz…` entrypoints are out of scope, and so are suite methods with the same signature, such as `func (s *Suite) TestDial(t *testing.T)`.
 
-A whole benchmark or parameterized test body is not a helper, because `Helper` would only move each failure off the line that failed: a function that runs the benchmark loop or timer (`b.N`, `b.Loop`, `ResetTimer`, `StartTimer`, `StopTimer`, `ReportAllocs`, `ReportMetric` or `RunParallel`), and a function named `testXxx` that returns nothing and spans 30 lines or more. A `Helper` call reached through a type assertion, such as `if h, ok := ti.(tHelper); ok { h.Helper() }`, counts as calling `Helper`. A failure inside a closure that declares its own testing handle, such as `t.Run`'s `func(t *testing.T)`, belongs to the subtest, so it does not make the outer function a failing helper.
+A whole benchmark or parameterized test body is not a helper, because `Helper` would only move each failure off the line that failed: a function that runs the benchmark loop or timer (`b.N`, `b.Loop`, `ResetTimer`, `StartTimer`, `StopTimer`, `ReportAllocs`, `ReportMetric` or `RunParallel`), and a function named `testXxx` that returns nothing and spans 30 lines or more. So is a function whose every use in the file is a test or subtest that does nothing but call it, as in `func TestGet(t *testing.T) { testRoute(t, "GET") }`, unless its name starts like a check, such as `assertRoute`. A `Helper` call reached through a type assertion, such as `if h, ok := ti.(tHelper); ok { h.Helper() }`, counts as calling `Helper`. A failure inside a closure, such as a `t.Run` body or a deferred function, is always reported at the closure's own line, so it does not make the outer function a failing helper.
 
 **Remediation.** Call `t.Helper()` at the start of the helper so failures report the caller's line.
 
@@ -1487,9 +1513,15 @@ The rule recognises the common `tc := tc` pattern as the local evidence that cap
 - **Capability:** parser
 - **Tags:** `flake`, `tests`
 
-Flags `time.Sleep` calls inside `_test.go` files. Sleeps make tests slower and usually encode timing assumptions that become flaky under CI load. The rule accepts bounded polling loops when the parser can see all three safety signals: a finite deadline, elapsed-time check, explicit attempt counter or `for range N` count; an observable state-based exit condition, in the `if` condition or its init statement; and a failure path after the loop, or a polling helper's `return false` or non-nil error that hands the timeout to its caller. Blind sleeps, state-comparison loops without a real bound, and polling that never fails still emit findings.
+Flags a `time.Sleep` in a `_test.go` file that guesses how long other work takes. Such a guess is too short on a loaded CI machine, which makes the test flaky, and longer than needed everywhere else. The rule reports a sleep when it can see all of this:
 
-Deliberate sleeps are not reported either: a sleep inside a function passed to `synctest.Test` or `synctest.Run`, where time is a fake clock; a test double method sleeping for its own receiver's field, such as `time.Sleep(m.delay)` (a suite's `Test` method stays reported); and a sleep between `start := time.Now()` and a later `time.Since(start)` in the same block, which the test times. A sleep whose effect the test observes some other way, such as two log timestamps or an expiry, is still reported, because the parser cannot tell it from a wait standing in for synchronisation. Random jitter is still reported too, because a randomly timed test is worth making deterministic.
+- The function started some work before it: a `go` statement, or a call named for starting something, such as `server.Start()`, `startWorkers(t)` or `wg.Go(work)`.
+- The sleep holds up the test itself. In a loop it paces a poll, and in a closure without a testing handle it usually stands in for slow work.
+- The duration is written out on the spot, such as `100 * time.Millisecond`. A shared one, such as `tokenTTL`, is usually time the test needs.
+
+A sleep between `start := time.Now()` and a later `time.Since(start)` in the same block is not reported, because the test times it. Neither is one inside a function passed to `synctest.Test` or `synctest.Run`, where time is a fake clock.
+
+Many tests need real time to pass, for example until a token expires, and the parser cannot tell such a wait from a guess. Without evidence of a guess the rule stays quiet, so it misses a wait for work that an ordinary call started in the background.
 
 **Remediation.** Wait on channels, contexts, condition variables, fake clocks, or explicit readiness signals instead of sleeping for an assumed duration.
 
@@ -1522,6 +1554,8 @@ The rule is opt-in while calibration proves precision. It does not execute refle
 - **Tags:** `tests`
 
 Flags `os.MkdirTemp("", ...)` and `ioutil.TempDir("", ...)` in tests when a `*testing.T`, `*testing.B`, `*testing.F`, or `testing.TB` handle is in scope. `t.TempDir()` provides automatic cleanup and per-test isolation.
+
+A directory that visibly holds a Unix socket is not reported, because the long paths `t.TempDir()` creates can exceed the socket path limit. The rule looks for a socket in the statements that set or use the directory and in the comment beside the call. A comment there that names `TempDir` is accepted too, because it explains the choice, unless it is a TODO.
 
 **Remediation.** Replace process-wide temporary directory creation with `t.TempDir()` unless the test deliberately needs a non-test-owned parent directory.
 

@@ -6,7 +6,7 @@ package rule
 import "testing"
 
 // TestOpenRedirectHTTPSUpgrade keeps the autocert-style HTTPS upgrade to the same request host quiet.
-// Submitted destinations, hosts or paths, a request host overwritten first, and helpers whose bodies change the host still produce one finding.
+// Submitted destinations, hosts or paths, a request host overwritten first, and a helper that is given one still produce one finding.
 // Returns no value.
 func TestOpenRedirectHTTPSUpgrade(t *testing.T) {
 	// helper mirrors the observed autocert port helper: it keeps the request host and only swaps the port to 443.
@@ -27,7 +27,7 @@ func TestOpenRedirectHTTPSUpgrade(t *testing.T) {
 		{"submitted host", `"https://" + r.FormValue("host") + r.URL.RequestURI()`, "", "", 1},
 		{"request host overwritten before the upgrade", `"https://" + r.Host + r.URL.RequestURI()`, "", `r.Host = r.FormValue("host")`, 1},
 		{"submitted destination", `r.FormValue("next")`, "", "", 1},
-		{"helper returns another host", `"https://" + stripPort(r.Host) + r.URL.RequestURI()`, `func stripPort(string) string { return "another.example" }`, "", 1},
+		{"helper returns a fixed host", `"https://" + stripPort(r.Host) + r.URL.RequestURI()`, `func stripPort(string) string { return "another.example" }`, "", 0},
 		{"port helper has an extra destination input", `"https://" + stripPort(r.Host, r.FormValue("next")) + r.URL.RequestURI()`, `func stripPort(host, next string) string { return next }`, "", 1},
 		{"query is not an escaped request URI", `"https://" + r.Host + r.FormValue("path")`, "", "", 1},
 	}
@@ -113,7 +113,7 @@ func fetch(w http.ResponseWriter, r *http.Request) {
 			want: 1,
 		},
 		{
-			name: "concatenated request url",
+			name: "request value picks a path on a fixed host",
 			code: `// Package handler is a test package.
 package handler
 
@@ -123,7 +123,41 @@ func fetch(w http.ResponseWriter, r *http.Request) {
 	_, _ = http.Get("https://api.example.com/" + r.URL.Query().Get("p"))
 }
 `,
-			want: 1,
+			want: 0,
+		},
+		{
+			name: "function that sends the request it was given is a client",
+			code: `// Package client is a test package.
+package client
+
+import "net/http"
+
+func send(client *http.Client, req *http.Request) {
+	_, _ = client.Do(req)
+	_, _ = http.NewRequest("GET", req.URL.String(), nil)
+}
+`,
+			want: 0,
+		},
+		{
+			name: "function that forwards a received request is not a client",
+			code: `// Package proxy is a test package.
+package proxy
+
+import "net/http"
+
+func forward(client *http.Client, req *http.Request) {
+	req.RequestURI = ""
+	_, _ = client.Do(req)
+	_, _ = http.NewRequest("GET", req.URL.String(), nil)
+}
+
+func relay(transport http.RoundTripper, req *http.Request) {
+	_, _ = transport.RoundTrip(req)
+	_, _ = http.NewRequest("GET", req.URL.String(), nil)
+}
+`,
+			want: 2,
 		},
 		{
 			name: "fixed literal url",

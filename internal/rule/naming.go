@@ -7,6 +7,7 @@ package rule
 import (
 	"fmt"
 	"go/ast"
+	"slices"
 	"strings"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
@@ -29,10 +30,18 @@ var defaultPlaceholderNames = []string{
 	"stuff",
 }
 
+// placeholderWordForms lists the other words a short placeholder can stand for. Every placeholder also stands for its own spelling.
+var placeholderWordForms = map[string][]string{
+	"obj":  {"object"},
+	"tmp":  {"temp", "temporary", "temperature"},
+	"temp": {"tmp", "temporary", "temperature"},
+}
+
 // IdentifierQualityRule flags variables and constants whose names match a configured placeholder list.
 //
 // It checks names bound by := and by var or const declarations, package-level ones included, and skips _test.go files.
 // Range variables, function parameters and struct fields are not checked, so a tmp loop variable passes.
+// A name that repeats a word from its value or type passes too, such as obj holding a types.Object.
 type IdentifierQualityRule struct {
 	// PlaceholderNames overrides the default placeholder list (foo, bar, tmp, ...) the rule treats as low-quality identifiers.
 	// A nil or empty list keeps the defaults; a list of only blank entries matches nothing and turns the rule off.
@@ -78,19 +87,19 @@ func (r IdentifierQualityRule) AnalyzeUnit(unit parser.Unit, _ Context) []findin
 			if binding.Tok.String() != ":=" {
 				return true
 			}
-			for _, lhs := range binding.Lhs {
+			for index, lhs := range binding.Lhs {
 				ident, ok := lhs.(*ast.Ident)
 				if !ok || ident.Name == "_" {
 					continue
 				}
-				if !placeholders[strings.ToLower(ident.Name)] {
+				if !placeholders[strings.ToLower(ident.Name)] || namesItsValue(ident.Name, nil, binding.Rhs, index) {
 					continue
 				}
 				findings = append(findings, makeNamingFinding(unit, ident))
 			}
 		case *ast.ValueSpec:
-			for _, ident := range binding.Names {
-				if ident.Name == "_" || !placeholders[strings.ToLower(ident.Name)] {
+			for index, ident := range binding.Names {
+				if ident.Name == "_" || !placeholders[strings.ToLower(ident.Name)] || namesItsValue(ident.Name, binding.Type, binding.Values, index) {
 					continue
 				}
 				findings = append(findings, makeNamingFinding(unit, ident))
@@ -99,6 +108,66 @@ func (r IdentifierQualityRule) AnalyzeUnit(unit parser.Unit, _ Context) []findin
 		return true
 	})
 	return findings
+}
+
+// namesItsValue reports whether a placeholder name says what it holds, because its declared type or the name of its value carries the same word.
+//
+// So obj holding a types.Object, bar from progressbar.New and tmp from os.MkdirTemp pass. A call's arguments say what went in, not what came out,
+// so obj := convert(oldObj) does not. Any argument except a bare name does explain tmp and temp, as in filepath.Join(dir, "tmp").
+//
+// declared is the type of a var or const, or nil. values holds the right-hand sides, and index picks the one for name when there is one for each name.
+func namesItsValue(name string, declared ast.Expr, values []ast.Expr, index int) bool {
+	name = strings.ToLower(name)
+	forms := append([]string{name}, placeholderWordForms[name]...)
+	temporary := name == "tmp" || name == "temp"
+	found := false
+	mentions := func(text string) {
+		for _, token := range identifierTokens(text) {
+			token = strings.TrimSuffix(token, "s")
+			found = found || slices.ContainsFunc(forms, func(form string) bool { return strings.HasSuffix(token, form) })
+		}
+	}
+	var visit func(ast.Node) bool
+	visit = func(node ast.Node) bool {
+		switch part := node.(type) {
+		case *ast.Ident:
+			mentions(part.Name)
+		case *ast.BasicLit:
+			if temporary {
+				mentions(part.Value)
+			}
+		case *ast.CallExpr:
+			ast.Inspect(part.Fun, visit)
+			for position, argument := range part.Args {
+				_, bare := argument.(*ast.Ident)
+				callee, _ := part.Fun.(*ast.Ident)
+				// The first argument of new and make is the type of the result.
+				allocates := position == 0 && callee != nil && (callee.Name == "new" || callee.Name == "make")
+				if allocates || temporary && !bare {
+					ast.Inspect(argument, visit)
+				}
+			}
+			return false
+		case *ast.CompositeLit:
+			if part.Type != nil {
+				ast.Inspect(part.Type, visit)
+			}
+			return false
+		case *ast.FuncLit, *ast.StructType, *ast.InterfaceType:
+			return false
+		}
+		return !found
+	}
+	if declared != nil {
+		ast.Inspect(declared, visit)
+	}
+	if len(values) == 1 {
+		index = 0
+	}
+	if index < len(values) {
+		ast.Inspect(values[index], visit)
+	}
+	return found
 }
 
 // placeholderSet returns the lowercased placeholder names the rule will match against, as a set keyed by name.

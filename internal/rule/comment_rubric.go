@@ -9,6 +9,7 @@ import (
 	"go/ast"
 	"go/token"
 	"path"
+	"regexp"
 	"strings"
 	"unicode"
 
@@ -580,6 +581,30 @@ func identifierTokens(text string) []string {
 	}
 	return tokens
 }
+
+// adjacentComments returns, for each line, the text of the comments that speak for it: one ending on that line, or one standing alone just above it.
+//
+// A comment that trails code speaks only for its own line. unit supplies the source, comments and line numbers, which ignore //line directives.
+// The map holds no entry for a line without such a comment. Directives such as //nolint:errcheck contribute no text, and neither does a TODO.
+func adjacentComments(unit parser.Unit) map[int]string {
+	comments := map[int]string{}
+	for _, group := range unit.AST.Comments {
+		text := group.Text()
+		if unfinishedMarker.MatchString(text) {
+			continue
+		}
+		line := unit.FileSet.PositionFor(group.End(), false).Line
+		comments[line] += text
+		before := unit.Source[:unit.FileSet.PositionFor(group.Pos(), false).Offset]
+		if strings.TrimSpace(before[strings.LastIndexByte(before, '\n')+1:]) == "" {
+			comments[line+1] += text
+		}
+	}
+	return comments
+}
+
+// unfinishedMarker matches a comment that asks for a change, as in "TODO: handle this", which gives no reason for the code as it stands.
+var unfinishedMarker = regexp.MustCompile(`(?i:\b(TODO|FIXME)\b)|\b(XXX|HACK)\b`)
 
 // normalizeCommentText lowercases a comment, replaces non-alphanumeric characters with spaces, and collapses whitespace.
 // It returns value in that form, words joined by single spaces, or an empty string when value holds no letter or digit.

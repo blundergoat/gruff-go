@@ -53,7 +53,8 @@ type requestTaintScope struct {
 //
 // This covers top-level handlers and closures registered with mux.HandleFunc. Each handler body gets its own taint scope.
 //
-// httpPkgs holds the net/http import names of file, used to recognise request parameters; declarations without a body are skipped.
+// httpPkgs holds the net/http import names of file, used to recognise request parameters. Declarations without a body are skipped, and so is
+// a function that sendsOwnRequest recognises as an HTTP client.
 // visit receives each scope together with the body it was built from.
 // Returns no value.
 func forEachRequestFunc(file *ast.File, httpPkgs map[string]bool, visit func(scope *requestTaintScope, body *ast.BlockStmt)) {
@@ -63,16 +64,48 @@ func forEachRequestFunc(file *ast.File, httpPkgs map[string]bool, visit func(sco
 			if fn.Body == nil {
 				return true
 			}
-			if scope, ok := newRequestTaintScope(file, fn.Type, fn.Body, httpPkgs); ok {
+			if scope, ok := newRequestTaintScope(file, fn.Type, fn.Body, httpPkgs); ok && !sendsOwnRequest(fn.Type, fn.Body, httpPkgs) {
 				visit(scope, fn.Body)
 			}
 		case *ast.FuncLit:
-			if scope, ok := newRequestTaintScope(file, fn.Type, fn.Body, httpPkgs); ok {
+			if scope, ok := newRequestTaintScope(file, fn.Type, fn.Body, httpPkgs); ok && !sendsOwnRequest(fn.Type, fn.Body, httpPkgs) {
 				visit(scope, fn.Body)
 			}
 		}
 		return true
 	})
+}
+
+// sendsOwnRequest reports whether a function is an HTTP client that was handed a request to send, so nothing in it came from a visitor.
+//
+// The proof is a call such as client.Do(req) in body, when funcType has no http.ResponseWriter to answer through. Do refuses a request that a
+// server received until its RequestURI is cleared, so a function that writes RequestURI is no client. RoundTrip accepts one, so it proves nothing.
+// httpPkgs holds the file's import names for net/http.
+func sendsOwnRequest(funcType *ast.FuncType, body *ast.BlockStmt, httpPkgs map[string]bool) bool {
+	for _, field := range funcType.Params.List {
+		if isHTTPResponseWriter(field.Type, httpPkgs) {
+			return false
+		}
+	}
+	_, requests := requestParameters(funcType, httpPkgs)
+	sends, forwards := false, false
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch current := node.(type) {
+		case *ast.CallExpr:
+			selector, ok := current.Fun.(*ast.SelectorExpr)
+			if ok && len(current.Args) == 1 && selector.Sel.Name == "Do" {
+				request, ok := current.Args[0].(*ast.Ident)
+				sends = sends || ok && requests[request.Obj]
+			}
+		case *ast.AssignStmt:
+			for _, target := range current.Lhs {
+				selector, ok := target.(*ast.SelectorExpr)
+				forwards = forwards || ok && selector.Sel.Name == "RequestURI"
+			}
+		}
+		return true
+	})
+	return sends && !forwards
 }
 
 // newRequestTaintScope builds the request-controlled evidence for one function body, given the file's net/http aliases.

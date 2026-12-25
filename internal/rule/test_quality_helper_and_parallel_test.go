@@ -225,6 +225,52 @@ func callOrderAssert(t *testing.T, want string) {
 	t.(interface{ Helper() }).Helper()
 	t.Fatal("failed")
 }`,
+		"closure failing through the helper's handle": `func check(t *testing.T) {
+	defer func() { t.Fatal("failed") }()
+}`,
+		"subtest closure failing through the outer handle": `func checkOuter(t *testing.T) {
+	t.Run("x", func(st *testing.T) {
+		t.Fatal("outer")
+	})
+}`,
+		"suite test method": `type suite struct{}
+
+func (s suite) TestDial(t *testing.T) {
+	t.Fatal("dial")
+}`,
+		"test body behind one-line tests": `func TestGet(t *testing.T) { testRoute(t, "GET") }
+
+func TestPut(t *testing.T) {
+	t.Parallel()
+	testRoute(t, "PUT")
+}
+
+func testRoute(t *testing.T, method string) {
+	if method == "" {
+		t.Fatal("empty")
+	}
+}`,
+		"generic test body behind one-line tests": `func TestInts(t *testing.T) { testStore[int](t) }
+
+func TestPairs(t *testing.T) { testPairs[int, string](t) }
+
+func testStore[V any](t *testing.T) { t.Fatal("empty") }
+
+func testPairs[K, V any](t *testing.T) { t.Fatal("empty") }`,
+		"subtest body handed to Run": `func TestAll(t *testing.T) {
+	t.Run("v1", func(t *testing.T) { routeCase(t, "v1") })
+	t.Run("bare", bareCase)
+}
+
+func routeCase(t *testing.T, method string) {
+	if method == "" {
+		t.Fatal("empty")
+	}
+}
+
+func bareCase(t *testing.T) {
+	t.Fatal("bare")
+}`,
 		"failures only through the subtest's own handle": `func checkRelations(t *testing.T, names []string) {
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
@@ -260,13 +306,66 @@ func TestHelperMissingTHelperRuleKeepsHelpers(t *testing.T) {
 		b.Fatal("empty")
 	}
 }`,
-		"closure failing through the helper's handle": `func check(t *testing.T) {
-	defer func() { t.Fatal("failed") }()
+		"suite method with a second parameter": `type suite struct{}
+
+func (s suite) TestConn(t *testing.T, name string) {
+	if name == "" {
+		t.Fatal("empty")
+	}
 }`,
-		"subtest closure failing through the outer handle": `func checkOuter(t *testing.T) {
+		"failure beside a closure": `func checkOuter(t *testing.T) {
 	t.Run("x", func(st *testing.T) {
-		t.Fatal("outer")
+		t.Fatal("inner")
 	})
+	t.Fatal("outer")
+}`,
+		"check called alone by a test": `func TestRoute(t *testing.T) { assertRoute(t, "GET") }
+
+func assertRoute(t *testing.T, method string) {
+	if method == "" {
+		t.Fatal("empty")
+	}
+}`,
+		"setup called before other statements": `func TestRoute(t *testing.T) {
+	openRoute(t, "GET")
+	t.Log("open")
+}
+
+func openRoute(t *testing.T, method string) {
+	if method == "" {
+		t.Fatal("empty")
+	}
+}`,
+		"test body that a longer test also calls": `func TestRoute(t *testing.T) { routeCase(t, "GET") }
+
+func TestRestart(t *testing.T) {
+	routeCase(t, "PUT")
+	t.Log("restarting")
+	routeCase(t, "GET")
+}
+
+func routeCase(t *testing.T, method string) {
+	if method == "" {
+		t.Fatal("empty")
+	}
+}`,
+		"body that runs twice in one test": `func TestRoute(t *testing.T) {
+	routeCase(t, "GET")
+	routeCase(t, "PUT")
+}
+
+func routeCase(t *testing.T, method string) {
+	if method == "" {
+		t.Fatal("empty")
+	}
+}`,
+		"cleanup wrapped in a closure without a handle": `func TestRoute(t *testing.T) {
+	defer func() { closeRoute(t) }()
+	t.Log("open")
+}
+
+func closeRoute(t *testing.T) {
+	t.Fatal("still open")
 }`,
 		"Helper on a value that was not asserted": `type marker struct{}
 

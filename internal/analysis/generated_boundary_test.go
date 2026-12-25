@@ -54,6 +54,7 @@ package generated
 import "time"
 
 func TestGeneratedSleep() {
+	go func() {}()
 	time.Sleep(time.Second)
 }
 `)

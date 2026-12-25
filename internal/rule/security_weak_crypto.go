@@ -7,7 +7,9 @@ package rule
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/parser"
@@ -17,6 +19,7 @@ import (
 //
 // A match in the function name, its doc comment, the enclosing assignment or a call argument makes an MD5 or SHA-1 call reportable.
 // In a bucket-key function's name or doc, key alone is allowed, while any other word here ends the storage-bucket exception.
+// In a function named for a cache key, key alone is allowed anywhere.
 var weakDigestContextWords = []string{
 	"auth",
 	"credential",
@@ -33,6 +36,10 @@ var weakDigestContextWords = []string{
 	"signing",
 	"token",
 }
+
+// webSocketAcceptText is the fixed text that RFC 6455 makes a WebSocket server append to the client's key and hash with SHA-1.
+// The result shows that the server speaks the protocol. It protects nothing, and no other digest is accepted.
+const webSocketAcceptText = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 // weakDigestAPIs are crypto/md5 and crypto/sha1 constructors or digest helpers.
 var weakDigestAPIs = map[string]bool{
@@ -565,25 +572,53 @@ func weakDigestCall(call *ast.CallExpr, packages map[string]bool, primitive stri
 
 // weakDigestSecurityContext finds the security context for MD5/SHA1 findings.
 //
-// It checks the name of function, then its doc comment, then the assignment around call found through parents, and last the arguments of call.
-// It returns the first security word found with true, or false when none of those places holds one.
+// It returns the first word of weakDigestContextWords in the name of function, its doc, the target that call is assigned to, found through parents,
+// or the call's arguments.
+// A WebSocket handshake gives false, and in a function named for a cache key the word key does not count, since that digest only names an entry.
 func weakDigestSecurityContext(call *ast.CallExpr, function *ast.FuncDecl, parents map[ast.Node]ast.Node) (string, bool) {
+	if usesLiteralText(function.Body, webSocketAcceptText) {
+		return "", false
+	}
+	words := weakDigestContextWords
+	if strings.Contains(strings.ToLower(strings.ReplaceAll(function.Name.Name, "_", "")), "cachekey") {
+		words = slices.DeleteFunc(slices.Clone(words), func(word string) bool { return word == "key" })
+	}
+	classify := func(text string) (string, bool) { return firstContextWord(text, words) }
 	// A security word in the function name explains the digest warning to the developer.
-	if word, ok := weakDigestContextWord(function.Name.Name); ok {
+	if word, ok := classify(function.Name.Name); ok {
 		return word, true
 	}
 	// An attached description may explain a security purpose that the function name omits.
 	if function.Doc != nil {
 		// A documented security purpose keeps the digest reportable.
-		if word, ok := weakDigestContextWord(function.Doc.Text()); ok {
+		if word, ok := classify(function.Doc.Text()); ok {
 			return word, true
 		}
 	}
 	// A security-shaped assignment also makes the digest's purpose visible.
-	if word, ok := enclosingAssignmentContext(call, parents, weakDigestContextWord); ok {
+	if word, ok := enclosingAssignmentContext(call, parents, classify); ok {
 		return word, true
 	}
-	return callArgumentContext(call, weakDigestContextWord)
+	return callArgumentContext(call, classify)
+}
+
+// usesLiteralText reports whether body has a literal that contains text, or names a variable or constant of the file declared with one.
+func usesLiteralText(body *ast.BlockStmt, text string) bool {
+	isUsed := false
+	holdsText := func(node ast.Node) bool {
+		literal, ok := node.(*ast.BasicLit)
+		isUsed = isUsed || ok && strings.Contains(literal.Value, text)
+		return !isUsed
+	}
+	ast.Inspect(body, func(node ast.Node) bool {
+		if name, ok := node.(*ast.Ident); ok && name.Obj != nil {
+			if declaration, ok := name.Obj.Decl.(*ast.ValueSpec); ok {
+				ast.Inspect(declaration, holdsText)
+			}
+		}
+		return holdsText(node)
+	})
+	return isUsed
 }
 
 // selectorCallMatches reports whether call invokes selectorName on one of packages.

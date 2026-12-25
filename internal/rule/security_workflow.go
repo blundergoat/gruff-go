@@ -5,6 +5,7 @@
 package rule
 
 import (
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -48,6 +49,7 @@ func isWorkflowFile(path string) bool {
 // GitHubActionsUnpinnedActionRule is security.github-actions-unpinned-action, run on workflow files.
 //
 // It flags a third-party uses: ref that is neither a full commit SHA nor version-shaped, since its owner can repoint it to malicious code.
+// Actions of the project's own GitHub owner are not third-party.
 type GitHubActionsUnpinnedActionRule struct{}
 
 // Definition declares the security.github-actions-unpinned-action rule for mutable-ref third-party actions.
@@ -68,10 +70,11 @@ func (GitHubActionsUnpinnedActionRule) Definition() Definition {
 
 // AnalyzeUnit emits findings for third-party actions pinned to a mutable ref.
 //
-// The unit must be a workflow YAML file; local, docker:// and ref-less uses: values are skipped, as are actions and github owners.
+// The unit must be a workflow YAML file; local, docker:// and ref-less uses: values are skipped, as are first-party owners.
+// ctx supplies the scan root and the shared go.mod facts, which name the project's own owner.
 // Any other ref is reported unless it is a 40-character hex SHA or matches actionVersionTagPattern, so a prerelease tag is reported.
 // It returns nil for any other unit, else one finding per such line, or an empty slice when none qualifies.
-func (GitHubActionsUnpinnedActionRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
+func (GitHubActionsUnpinnedActionRule) AnalyzeUnit(unit parser.Unit, ctx Context) []finding.Finding {
 	if !isWorkflowFile(unit.File.Path) {
 		return nil
 	}
@@ -82,7 +85,7 @@ func (GitHubActionsUnpinnedActionRule) AnalyzeUnit(unit parser.Unit, _ Context) 
 			continue
 		}
 		action, ref, ok := splitActionRef(match[1])
-		if !ok || isFirstPartyActionOwner(action) || !isMutableActionRef(ref) {
+		if !ok || !isMutableActionRef(ref) || isFirstPartyActionOwner(action, repositoryOwner(unit, ctx)) {
 			continue
 		}
 		findings = append(findings, finding.Finding{
@@ -313,14 +316,38 @@ func splitActionRef(uses string) (string, string, bool) {
 	return uses[:at], uses[at+1:], true
 }
 
-// isFirstPartyActionOwner reports whether action belongs to the actions or github owner, which the pin check exempts.
-// A false result means the action is third-party, so its ref is checked for pinning.
-func isFirstPartyActionOwner(action string) bool {
-	owner := action
-	if slash := strings.Index(action, "/"); slash >= 0 {
-		owner = action[:slash]
+// isFirstPartyActionOwner reports whether action belongs to the actions or github owner or to projectOwner, which the pin check exempts.
+//
+// projectOwner is the project's own GitHub owner, or "" when it is not known. GitHub ignores letter case in owner names, and so does this check.
+// A false result means the action is third-party, so its mutable ref is reported.
+func isFirstPartyActionOwner(action string, projectOwner string) bool {
+	owner, _, _ := strings.Cut(action, "/")
+	return owner == "actions" || owner == "github" || projectOwner != "" && strings.EqualFold(owner, projectOwner)
+}
+
+// repositoryOwner returns the GitHub owner that the go.mod beside the workflow's .github folder names, or "" when it names none.
+// unit is a workflow file, and ctx supplies the scan root that its path is relative to.
+func repositoryOwner(unit parser.Unit, ctx Context) string {
+	folder, _, _ := strings.Cut(unit.File.Path, ".github/workflows/")
+	return ctx.goModIn(filepath.Join(ctx.Root, folder)).githubOwner
+}
+
+// parseGithubModuleOwner returns the owner in a module path on GitHub, such as acme for github.com/acme/tool.
+// data is the go.mod content. It returns "" without a module line and for a path on any other host, such as go.uber.org/fx.
+func parseGithubModuleOwner(data []byte) string {
+	for _, line := range strings.Split(string(data), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 || fields[0] != "module" {
+			continue
+		}
+		path, isOnGithub := strings.CutPrefix(unquoteGoModField(fields[1]), "github.com/")
+		if !isOnGithub {
+			return ""
+		}
+		owner, _, _ := strings.Cut(path, "/")
+		return owner
 	}
-	return owner == "actions" || owner == "github"
+	return ""
 }
 
 // isMutableActionRef reports whether ref matches neither a full 40-character hexadecimal SHA nor a supported numeric-version shape.

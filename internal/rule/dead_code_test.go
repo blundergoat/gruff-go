@@ -16,6 +16,7 @@ package sample
 func ReturnThenWork() int {
 	return 1
 	println("never")
+	println("never either")
 }
 
 func PanicThenWork() {
@@ -31,7 +32,7 @@ target:
 }
 `)
 	findings := UnreachableCodeRule{}.AnalyzeUnit(unit, Context{})
-	// One finding follows the return and one the panic; the target label stops reporting, so the later goto adds none.
+	// One finding covers both statements after the return and one follows the panic; the target label stops reporting, so the later goto adds none.
 	if len(findings) != 2 {
 		t.Fatalf("findings = %#v, want two unreachable statements", findings)
 	}

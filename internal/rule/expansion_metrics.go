@@ -125,7 +125,7 @@ func paramCount(fn *ast.FuncDecl) int {
 // NestingDepthRule flags functions whose maximum control-flow nesting exceeds the threshold.
 //
 // It backs complexity.nesting-depth, a warning on by default; each if, for, range, switch, type switch and select it visits adds one level.
-// An else if chain counts as one level, and a labeled statement is not visited, so it and everything inside it add nothing.
+// An else if chain counts as one level, and a label adds none of its own.
 type NestingDepthRule struct {
 	// MaxDepth is the per-function control-flow nesting cap; zero or negative means 5, and nested function literals are not measured.
 	MaxDepth int
@@ -214,8 +214,8 @@ func blockNestingDepth(block *ast.BlockStmt, depth int) int {
 // stmt is one statement and depth is the nesting level of the block that holds it.
 // It returns the deepest level reached inside stmt, never less than depth.
 //
-// A bare block is walked at the same depth, and any other statement kind gives depth unchanged.
-// So a labeled loop, with everything inside it, and the body of any function literal add no depth.
+// A bare block and a labeled statement are walked at the same depth, and any other statement kind gives depth unchanged.
+// So the body of any function literal adds no depth.
 func stmtNestingDepth(stmt ast.Stmt, depth int) int {
 	switch s := stmt.(type) {
 	case *ast.IfStmt:
@@ -246,6 +246,8 @@ func stmtNestingDepth(stmt ast.Stmt, depth int) int {
 		return clausesNestingDepth(s.Body, depth+1)
 	case *ast.BlockStmt:
 		return blockNestingDepth(s, depth)
+	case *ast.LabeledStmt:
+		return stmtNestingDepth(s.Stmt, depth)
 	}
 	return depth
 }

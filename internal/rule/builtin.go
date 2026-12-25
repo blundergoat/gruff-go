@@ -32,6 +32,10 @@ const (
 // secretPattern is the compiled regex used by SensitiveDataRule to flag secret-like assignments.
 var secretPattern = regexp.MustCompile(secretAssignmentPattern)
 
+// dottedWords matches a value that names something instead of holding a secret, such as process.env.OPENAI_API_KEY or guide/access/secret.md.
+// Random text of this length has a digit, and a password has no reason to join its words with dots.
+var dottedWords = regexp.MustCompile(`^\+?[A-Za-z_/-]+(?:\.[A-Za-z_/-]+)+\+?$`)
+
 // FileLengthRule is size.file-length: it flags a Go file whose substantive lines exceed MaxLines.
 //
 // Blank and comment-only lines are free in a file that parsed, so documentation never pushes it over the limit; a cgo preamble still counts.
@@ -617,7 +621,8 @@ func (SensitiveDataRule) Definition() Definition {
 //
 // For a Go unit, only code-bearing lines whose value starts with a quote or backtick count; any other unit skips comment lines.
 //
-// It returns at most one finding per line, dropping a whole match that isPlaceholderSecretAssignment or isDocumentedSample accepts.
+// It returns at most one finding per line, for the first assignment on it that counts. An assignment does not count when
+// isPlaceholderSecretAssignment or isDocumentedSample accepts it, when its value is dottedWords, or when it names an AWS secret inside its ARN.
 // The result is empty, not nil, when nothing matches.
 func (r SensitiveDataRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
 	findings := []finding.Finding{}
@@ -635,28 +640,33 @@ func (r SensitiveDataRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Fi
 		if unit.File.Type != source.FileTypeGo && textLineIsComment(line) {
 			continue
 		}
-		matches := secretPattern.FindStringSubmatch(line)
-		if len(matches) < 2 || matches[1] == "" {
-			continue
+		// A line can hold several assignments, so a harmless first value must not hide a real key behind it.
+		for _, span := range secretPattern.FindAllStringSubmatchIndex(line, -1) {
+			match := line[span[2]:span[3]]
+			// arn:aws:secretsmanager:region:account:secret:name says where a secret is kept.
+			if strings.HasSuffix(line[:span[2]], ":") && strings.Contains(line[:span[2]], ":secretsmanager:") {
+				continue
+			}
+			// Only a value starting with a quote counts in Go, so a credential inside a call or other computed expression is skipped.
+			if unit.File.Type == source.FileTypeGo && !goSecretAssignmentLooksLiteral(match) {
+				continue
+			}
+			// A placeholder, or a vendor-documented sample such as AWS's example key pasted from its docs, is not a credential.
+			if value := secretAssignmentValue(match); isPlaceholderSecretAssignment(match) || isDocumentedSample(value) || dottedWords.MatchString(value) {
+				continue
+			}
+			metadata := map[string]any{
+				"preview": r.previews.format(unit.File.Path, previewGeneric, match),
+			}
+			findings = append(findings, finding.Finding{
+				Message:  "secret-like assignment detected",
+				File:     unit.File.Path,
+				Location: &finding.Location{Line: lineNumber + 1},
+				Metadata: metadata,
+			})
+			// One finding is enough to send a developer to this line.
+			break
 		}
-		match := matches[1]
-		// Only a value starting with a quote counts in Go, so a credential inside a call or other computed expression is skipped.
-		if unit.File.Type == source.FileTypeGo && !goSecretAssignmentLooksLiteral(match) {
-			continue
-		}
-		// A placeholder, or a vendor-documented sample such as AWS's example key pasted from its docs, is not a credential.
-		if isPlaceholderSecretAssignment(match) || isDocumentedSample(secretAssignmentValue(match)) {
-			continue
-		}
-		metadata := map[string]any{
-			"preview": r.previews.format(unit.File.Path, previewGeneric, match),
-		}
-		findings = append(findings, finding.Finding{
-			Message:  "secret-like assignment detected",
-			File:     unit.File.Path,
-			Location: &finding.Location{Line: lineNumber + 1},
-			Metadata: metadata,
-		})
 	}
 	return findings
 }

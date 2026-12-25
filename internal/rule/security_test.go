@@ -22,7 +22,7 @@ package sample
 import "os/exec"
 
 func sample() {
-	exec.Command("bash", "-c", "echo hi")
+	exec.Command("bash", "-c", script)
 }
 `,
 			want: 1,
@@ -38,7 +38,7 @@ import (
 )
 
 func sample(ctx context.Context) {
-	exec.CommandContext(ctx, "/bin/sh", "-c", "echo hi")
+	exec.CommandContext(ctx, "/bin/sh", "-c", script)
 }
 `,
 			want: 1,
@@ -51,7 +51,7 @@ package sample
 import ex "os/exec"
 
 func sample() {
-	ex.Command("bash", "-c", "echo hi")
+	ex.Command("bash", "-c", script)
 }
 `,
 			want: 1,
@@ -64,7 +64,7 @@ package sample
 import "os/exec"
 
 func sample() {
-	exec.Command("C:\\Windows\\System32\\cmd.exe", "/C", "echo hi")
+	exec.Command("C:\\Windows\\System32\\cmd.exe", "/C", script)
 }
 `,
 			want: 1,
@@ -77,7 +77,35 @@ package sample
 import "os/exec"
 
 func sample() {
-	exec.Command("powershell.exe", "-Command", "Write-Output hi")
+	exec.Command("powershell.exe", "-Command", script)
+}
+`,
+			want: 1,
+		},
+		{
+			name: "script written out at the call",
+			code: `// Package sample is a test package.
+package sample
+
+import "os/exec"
+
+func sample() {
+	exec.Command("sh", "-c", "ldd --version || true")
+	exec.Command("powershell", "-Command", "(Get-WmiObject Win32_ComputerSystem).Domain")
+}
+`,
+			want: 0,
+		},
+		{
+			name: "script appended after the call",
+			code: `// Package sample is a test package.
+package sample
+
+import "os/exec"
+
+func sample(script string) {
+	command := exec.Command("bash", "-c")
+	command.Args = append(command.Args, script)
 }
 `,
 			want: 1,
@@ -106,7 +134,7 @@ func (Runner) Command(...string) {}
 
 func sample() {
 	var exec Runner
-	exec.Command("bash", "-c", "echo hi")
+	exec.Command("bash", "-c", script)
 }
 `,
 			want: 0,
@@ -188,6 +216,66 @@ import "crypto/tls"
 
 func sample() tls.Config {
 	return tls.Config{InsecureSkipVerify: true}
+}
+`,
+			want: 1,
+		},
+		{
+			name: "insecure skip verify with its own connection check",
+			code: `// Package sample is a test package.
+package sample
+
+import "crypto/tls"
+
+func sample() tls.Config {
+	return tls.Config{InsecureSkipVerify: true, VerifyConnection: checkPeer}
+}
+`,
+			want: 0,
+		},
+		{
+			name: "insecure skip verify with a callback that accepts everything",
+			code: `// Package sample is a test package.
+package sample
+
+import "crypto/tls"
+
+func sample() tls.Config {
+	return tls.Config{InsecureSkipVerify: true, VerifyConnection: func(state tls.ConnectionState) error {
+		record(state, func() error { return errUnused })
+		return nil
+	}}
+}
+`,
+			want: 1,
+		},
+		{
+			name: "insecure skip verify with a callback that can refuse",
+			code: `// Package sample is a test package.
+package sample
+
+import "crypto/tls"
+
+func sample() tls.Config {
+	return tls.Config{InsecureSkipVerify: true, VerifyConnection: func(state tls.ConnectionState) error {
+		if state.ServerName == "" {
+			return errNoName
+		}
+		return nil
+	}}
+}
+`,
+			want: 0,
+		},
+		{
+			name: "insecure skip verify with a nil connection check",
+			code: `// Package sample is a test package.
+package sample
+
+import "crypto/tls"
+
+func sample() tls.Config {
+	return tls.Config{InsecureSkipVerify: true, VerifyConnection: nil}
 }
 `,
 			want: 1,

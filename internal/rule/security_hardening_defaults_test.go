@@ -7,7 +7,7 @@ import "testing"
 
 // TestHTTPServerNoTimeoutRule checks the finding a user sees when an http.Server literal or http.ListenAndServe call has no timeout.
 //
-// A server with ReadHeaderTimeout set stays quiet, and _test.go and generated files are skipped.
+// A server with ReadHeaderTimeout set, in the literal or afterwards, stays quiet, and _test.go and generated files are skipped.
 // Returns no value.
 func TestHTTPServerNoTimeoutRule(t *testing.T) {
 	tests := []struct {
@@ -26,6 +26,26 @@ import "net/http"
 
 func server() *http.Server {
 	return &http.Server{Addr: ":8080"}
+}
+`,
+			want: 1,
+		},
+		{
+			name: "timeout set afterwards on one of two servers",
+			file: "server.go",
+			code: `// Package sample is a test package.
+package sample
+
+import (
+	"net/http"
+	"time"
+)
+
+func servers() (*http.Server, *http.Server) {
+	public := &http.Server{Addr: ":8080"}
+	internal := &http.Server{Addr: ":9090"}
+	internal.ReadHeaderTimeout = 3 * time.Second
+	return public, internal
 }
 `,
 			want: 1,
@@ -208,6 +228,7 @@ import "os"
 func readOnly() {
 	_, _ = os.OpenFile("secret.txt", os.O_RDONLY, 0666)
 	_, _ = os.OpenFile("script.sh", os.O_RDWR, 0755)
+	_, _ = os.OpenFile("notes.txt", 0, 0666)
 }
 `,
 			want: 0,

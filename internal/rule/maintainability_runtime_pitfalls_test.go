@@ -5,6 +5,7 @@
 package rule
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
@@ -44,8 +45,108 @@ func main() {
 	}
 }
 
-// TestLoopVariableAddressRuleLegacyEscapesAndSafeAlternatives expects three findings across escaping and safe-address fixtures.
-// The fixture has append, return and field-store escapes under a go 1.21 module; only the total is asserted, not which lines report.
+// TestLogFatalLibraryRuleSkipsPurposefulExits covers functions whose job is to end the process, beside ordinary ones that must still report.
+//
+// Caddy's exitProcess and signal traps, Logrus's Exit and Vault's gRPC logger have these shapes. Each would lose its purpose if it returned an error.
+// Returns no value.
+func TestLogFatalLibraryRuleSkipsPurposefulExits(t *testing.T) {
+	unit := parseOne(t, "pkg/service.go", `// Package sample is a test package.
+package sample
+
+import (
+	"os"
+	"os/signal"
+)
+
+func exitProcess(code int) { os.Exit(code) }
+
+func (l *logger) Fatalf(format string) { os.Exit(1) }
+
+func trapSignals() {
+	shutdown := make(chan os.Signal, 1)
+	signal.Notify(shutdown, os.Interrupt)
+	<-shutdown
+	os.Exit(2)
+}
+
+func trapInBackground() {
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt)
+	go func() {
+		for range signals {
+			os.Exit(5)
+		}
+	}()
+}
+
+func Serve(shutdown chan os.Signal) {
+	signal.Notify(shutdown, os.Interrupt)
+	go func() {
+		<-shutdown
+		cleanUp()
+	}()
+	if listen() != nil {
+		os.Exit(6)
+	}
+}
+
+func Drain(shutdown, done chan os.Signal) {
+	signal.Notify(shutdown, os.Interrupt)
+	<-done
+	os.Exit(7)
+}
+
+func Wait(shutdown chan os.Signal) {
+	signal.Notify(shutdown, os.Interrupt)
+	if listen() != nil {
+		os.Exit(8)
+	}
+	<-shutdown
+	os.Exit(9)
+}
+
+func Run(failed chan error) {
+	shutdown := make(chan os.Signal, 1)
+	signal.Notify(shutdown, os.Interrupt)
+	select {
+	case <-shutdown:
+		os.Exit(10)
+	case <-failed:
+		os.Exit(11)
+	}
+}
+
+func Stop(shutdown chan os.Signal) error {
+	signal.Notify(shutdown, os.Interrupt)
+	go func() {
+		<-shutdown
+		os.Exit(12)
+	}()
+	<-shutdown
+	if closeServer() != nil {
+		os.Exit(13)
+	}
+	return nil
+}
+
+func existing() { os.Exit(3) }
+
+func Load() {
+	exitProcess(1)
+	os.Exit(4)
+}
+`)
+	symbols := []string{}
+	for _, current := range (LogFatalLibraryRule{}).AnalyzeUnit(unit, Context{}) {
+		symbols = append(symbols, current.Symbol)
+	}
+	if strings.Join(symbols, " ") != "Serve Drain Wait Run Stop existing Load" {
+		t.Fatalf("symbols = %q, want one exit each that no signal handler makes: Serve, Drain, Wait, Run, Stop, existing and Load", symbols)
+	}
+}
+
+// TestLoopVariableAddressRuleLegacyEscapesAndSafeAlternatives expects two findings across escaping and safe-address fixtures.
+// The fixture has append and field-store escapes under a go 1.21 module, and a return, which ends the loop before the variable changes again.
 // Returns no value.
 func TestLoopVariableAddressRuleLegacyEscapesAndSafeAlternatives(t *testing.T) {
 	unit := parseOne(t, "range.go", `// Package sample is a test package.
@@ -89,8 +190,8 @@ func Safe(values []int) []*int {
 	// A go 1.21 module predates per-iteration loop variables, so every &v here aliases one variable shared across iterations.
 	root := writeGoModForUnit(t, unit, ".", "module sample\n\ngo 1.21\n")
 	findings := LoopVariableAddressRule{}.AnalyzeUnit(unit, Context{Root: root})
-	if len(findings) != 3 {
-		t.Fatalf("findings = %#v, want append, return, and store findings", findings)
+	if len(findings) != 2 {
+		t.Fatalf("findings = %#v, want append and store findings", findings)
 	}
 }
 

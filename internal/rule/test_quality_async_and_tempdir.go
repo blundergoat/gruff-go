@@ -6,6 +6,7 @@ package rule
 
 import (
 	"go/ast"
+	"go/token"
 	"strings"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
@@ -66,6 +67,7 @@ func (FatalInGoroutineRule) AnalyzeUnit(unit parser.Unit, ctx Context) []finding
 //
 // t.TempDir removes the directory when the test ends; these calls leave cleanup to the test, so a missed RemoveAll leaves files behind.
 // Only a literal empty parent argument is flagged, so a call given a directory or a variable is left alone.
+// A directory made to hold a Unix socket is left alone too, because t.TempDir paths can be longer than a socket address allows.
 type TempDirMisuseRule struct{}
 
 // Definition declares the test-quality.tempdir-misuse rule for per-test temporary directories.
@@ -105,6 +107,7 @@ func (TempDirMisuseRule) AnalyzeUnit(unit parser.Unit, ctx Context) []finding.Fi
 	if len(packages.os) == 0 && len(packages.ioutil) == 0 {
 		return nil
 	}
+	comments := adjacentComments(unit)
 	findings := []finding.Finding{}
 	for _, decl := range unit.AST.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
@@ -120,6 +123,7 @@ func (TempDirMisuseRule) AnalyzeUnit(unit parser.Unit, ctx Context) []finding.Fi
 			symbol:          functionName(fn),
 			testingPackages: testingPackages,
 			packages:        packages,
+			comments:        comments,
 		}
 		findings = append(findings, tempDirMisuseFindings(scan, fn.Body, receivers)...)
 	}
@@ -138,6 +142,8 @@ type tempDirScan struct {
 	symbol          string
 	testingPackages map[string]bool
 	packages        tempDirPackages
+	// comments holds the file's comments by the line they speak for, as adjacentComments returns them.
+	comments map[int]string
 }
 
 // fatalInGoroutineFindings walks one test function for go func bodies that call fatal testing methods.
@@ -254,7 +260,7 @@ func tempDirMisuseFindings(scan tempDirScan, body *ast.BlockStmt, receivers map[
 			return true
 		}
 		name, ok := emptyParentTempDirCall(call, scan.packages)
-		if !ok {
+		if !ok || scan.holdsUnixSocket(body, call) {
 			return true
 		}
 		position := scan.unit.FileSet.Position(call.Pos())
@@ -268,6 +274,73 @@ func tempDirMisuseFindings(scan tempDirScan, body *ast.BlockStmt, receivers map[
 		return true
 	})
 	return findings
+}
+
+// holdsUnixSocket reports whether the directory made by call is for a Unix socket, whose path limit t.TempDir's long names can exceed.
+//
+// It reads the comment above or beside the call, the call's own name prefix, and every assignment, call and return in body that uses the directory.
+// A socket in any of them counts, as does a comment naming TempDir, since that explains why it was not used.
+func (scan tempDirScan) holdsUnixSocket(body *ast.BlockStmt, call *ast.CallExpr) bool {
+	comment := scan.comments[scan.unit.FileSet.PositionFor(call.Pos(), false).Line]
+	if mentionsSocket(comment) || strings.Contains(comment, "TempDir") || nodeMentionsSocket(call) {
+		return true
+	}
+	var directory *ast.Object
+	ast.Inspect(body, func(node ast.Node) bool {
+		assign, ok := node.(*ast.AssignStmt)
+		if ok && len(assign.Rhs) == 1 && assign.Rhs[0] == ast.Expr(call) {
+			if name, isIdent := assign.Lhs[0].(*ast.Ident); isIdent {
+				directory = name.Obj
+			}
+		}
+		return directory == nil
+	})
+	found := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch node.(type) {
+		case *ast.AssignStmt, *ast.CallExpr, *ast.ReturnStmt, *ast.ValueSpec:
+			found = found || directory != nil && usesVariable(node, directory) && nodeMentionsSocket(node)
+		}
+		return !found
+	})
+	return found
+}
+
+// usesVariable reports whether node reads or writes the variable object declares.
+func usesVariable(node ast.Node, object *ast.Object) bool {
+	found := false
+	ast.Inspect(node, func(child ast.Node) bool {
+		ident, ok := child.(*ast.Ident)
+		found = found || ok && ident.Obj == object
+		return !found
+	})
+	return found
+}
+
+// nodeMentionsSocket reports whether a name or string literal under node mentions a socket, as net.Listen("unix", path) does.
+// Closures under node are not searched.
+func nodeMentionsSocket(node ast.Node) bool {
+	found := false
+	ast.Inspect(node, func(child ast.Node) bool {
+		switch current := child.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.Ident:
+			found = found || mentionsSocket(current.Name)
+		case *ast.BasicLit:
+			found = found || current.Kind == token.STRING && (mentionsSocket(current.Value) || strings.HasPrefix(current.Value, `"unix`))
+		}
+		return !found
+	})
+	return found
+}
+
+// notSockets removes the words that contain sock but name something without a path: a websocket and the SOCKS proxy protocol.
+var notSockets = strings.NewReplacer("websock", "", "socks", "")
+
+// mentionsSocket reports whether text names a socket, as socketPath and plugin.sock do.
+func mentionsSocket(text string) bool {
+	return strings.Contains(notSockets.Replace(strings.ToLower(text)), "sock")
 }
 
 // scopedTestingHandlesForFuncType applies nested function parameters to inherited testing handles.

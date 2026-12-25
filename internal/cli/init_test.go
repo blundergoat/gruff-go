@@ -102,6 +102,20 @@ func TestInitForcePreservesInvalidInput(t *testing.T) {
 	}
 }
 
+// TestInitForceRefusesDevices checks that init --force neither reads nor writes a .gruff-go.yaml that links to a device.
+// Reading one may never end, and a config written to it would be lost.
+// Returns no value.
+func TestInitForceRefusesDevices(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Symlink(os.DevNull, ".gruff-go.yaml"); err != nil {
+		t.Skip("this system does not allow links")
+	}
+	code, _, stderr := captureCLIResult([]string{"init", "--force"})
+	if code != 1 || !strings.Contains(stderr, "not a regular file") {
+		t.Fatalf("init --force = %d, stderr = %q, want a refusal", code, stderr)
+	}
+}
+
 // TestInitForcePreservesExistingTuning verifies init --force merges existing tuning into the regenerated config instead of clobbering it.
 //
 // A hand-tuned .gruff-go.yaml keeps its paths.ignore, allowlists and per-rule overrides, and stderr says the tuning was preserved.

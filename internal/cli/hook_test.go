@@ -445,7 +445,7 @@ func hookLongFixture(lines int) string {
 	builder.WriteString("package sample\n")
 	builder.WriteString("import \"os/exec\"\n")
 	builder.WriteString("func Risky() {\n")
-	builder.WriteString("    exec.Command(\"sh\", \"-c\", \"echo hi\").Run()\n")
+	builder.WriteString("    exec.Command(\"sh\", \"-c\", os.Getenv(\"SCRIPT\")).Run()\n")
 	builder.WriteString("}\n")
 	for line := 6; line <= lines; line++ {
 		fmt.Fprintf(&builder, "var _ = \"filler %03d\"\n", line)

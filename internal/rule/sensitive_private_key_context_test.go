@@ -60,6 +60,9 @@ import (
 var a, _ = rx.Compile("{{DSA}}")
 var b = rx.MustCompile("{{EC}}\\n")
 func clean(value string) string {
+	if !text.HasPrefix(value, "{{PRIVATE}}") && !text.Contains(value, "{{EC}}") {
+		return value
+	}
 	value = text.ReplaceAll(value, "{{PRIVATE}}", "")
 	value = text.TrimPrefix(value, "{{RSA}}")
 	return text.TrimSuffix(value, "{{EC}}")
@@ -117,6 +120,23 @@ func TestPrivateKeyRuleKeepsUnprovenGoHeadersVisible(t *testing.T) {
 			source: "package keys\nimport \"regexp\"\n" +
 				"var pattern = regexp.MustCompile(\"{{PRIVATE}}\\n\" + \"authored-key-body\")\n",
 		},
+		{
+			name:   "constant that no call looks for",
+			source: "package keys\nimport \"bytes\"\nconst begin = \"{{RSA}}\"\nvar key = bytes.TrimSpace([]byte(begin + body))\n",
+		},
+		{
+			name: "variable that could change before the search",
+			source: "package keys\nimport \"bytes\"\nvar begin = \"{{RSA}}\"\n" +
+				"func hasKey(data []byte) bool { begin += body; return bytes.Contains(data, []byte(begin)) }\n",
+		},
+		{
+			name:   "package variable between markers in a list",
+			source: "package keys\nvar key = \"authored-key-body\"\nvar lines = []string{\"{{PRIVATE}}\", key, \"{{END_PRIVATE}}\"}\n",
+		},
+		{
+			name:   "closing marker of another kind in a list",
+			source: "package keys\nfunc lines(key string) []string { return []string{\"{{RSA}}\", key, \"{{END_PRIVATE}}\"} }\n",
+		},
 	}
 	// Each nearby source shape must retain the warning even when it resembles the confirmed parser cases.
 	for _, testCase := range cases {
@@ -153,6 +173,27 @@ func TestPrivateKeyRuleKeepsEmbeddedBodyVisible(t *testing.T) {
 			source: "package keys\nimport \"regexp\"\nvar pattern = regexp.MustCompile(`{{PRIVATE}}\n" + body + "`)\n",
 		},
 		{
+			name:   "closed body in a joined pattern",
+			source: "package keys\nimport \"regexp\"\nvar pattern = regexp.MustCompile(prefix + `{{PRIVATE}}\\s" + body + "\\s{{END_PRIVATE}}`)\n",
+		},
+		{
+			name: "body in the second block of a pattern",
+			source: "package keys\nimport \"regexp\"\nvar pattern = regexp.MustCompile(`{{PRIVATE}}\\s+{{END_PRIVATE}}|" +
+				"{{PRIVATE}}\\s" + body + "\\s{{END_PRIVATE}}`)\n",
+		},
+		{
+			name:   "body written to the wrapped builder",
+			source: builderWrap("builder.WriteString(\"" + body + "\")"),
+		},
+		{
+			name:   "wrapped builder passed on",
+			source: builderWrap("fill(&builder)"),
+		},
+		{
+			name:   "wrapped value of another type",
+			source: strings.Replace(builderWrap(""), "strings.Builder", "keyStore", 1),
+		},
+		{
 			name: "authored body assigned to wrapper parameter",
 			source: "package keys\nfunc wrap(payload string) []byte { payload = \"" + body +
 				"\"; return []byte(\"{{PRIVATE}}\\n\" + payload + \"\\n{{END_PRIVATE}}\") }\n",
@@ -162,9 +203,49 @@ func TestPrivateKeyRuleKeepsEmbeddedBodyVisible(t *testing.T) {
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			unit := parseOne(t, "keys.go", privateKeyTestSource(testCase.source))
-			// Each case must report once, whether the authored body shares the header's literal or reaches it through an assigned parameter.
-			if findings := (PrivateKeyRule{}).AnalyzeUnit(unit, Context{}); len(findings) != 1 {
-				t.Fatalf("embedded-key findings = %#v, want one", findings)
+			// Every header must report, whether the authored body shares its literal or reaches it through an assigned parameter.
+			headers := privateKeyPattern.FindAllString(unit.Source, -1)
+			if findings := (PrivateKeyRule{}).AnalyzeUnit(unit, Context{}); len(findings) != len(headers) {
+				t.Fatalf("embedded-key findings = %#v, want %d", findings, len(headers))
+			}
+		})
+	}
+}
+
+// builderWrap returns Go code that puts markers around a builder, which receives the caller's key piece by piece and then runs statement.
+func builderWrap(statement string) string {
+	return `package alipay
+import "strings"
+func formatKey(privateKey string) string {
+	privateKey = strings.ReplaceAll(privateKey, " ", "")
+	var builder strings.Builder
+	for i := 0; i < len(privateKey); i += 64 {
+		builder.WriteString(privateKey[i:min(i+64, len(privateKey))])
+		builder.WriteString("\n")
+	}
+	` + statement + `
+	return "{{PRIVATE}}\n" + builder.String() + "\n{{END_PRIVATE}}"
+}
+`
+}
+
+// TestPrivateKeyRuleAcceptsObservedMarkerShapes replays how slim, trufflehog, gluetun and casdoor look for, describe or wrap a key without holding one.
+// Returns no value.
+func TestPrivateKeyRuleAcceptsObservedMarkerShapes(t *testing.T) {
+	cases := map[string]string{
+		"constant that a bytes call looks for": "package certs\nimport \"bytes\"\nconst keyType, beginKey = \"rsa\", \"{{RSA}}\"\n" +
+			"func hasKey(data []byte) bool { return bytes.Contains(data, []byte(beginKey)) }\n",
+		"joined pattern for a whole key": "package githubapp\nimport regexp \"github.com/wasilibs/go-re2\"\n" +
+			"var keyPat = regexp.MustCompile(prefix(\"github\") + `({{PRIVATE}}\\s[A-Za-z0-9+\\/\\s]*\\s{{END_PRIVATE}})`)\n",
+		"parameter between markers in a list": "package openvpn\n" +
+			"func wrapKey(clientKey string) []string { return []string{\"<key>\", \"{{PRIVATE}}\", clientKey, \"{{END_PRIVATE}}\", \"</key>\"} }\n",
+		"builder filled from a parameter": builderWrap(""),
+	}
+	for name, template := range cases {
+		t.Run(name, func(t *testing.T) {
+			unit := parseOne(t, "keys.go", privateKeyTestSource(template))
+			if findings := (PrivateKeyRule{}).AnalyzeUnit(unit, Context{}); len(findings) != 0 {
+				t.Fatalf("private-key findings = %#v, want none", findings)
 			}
 		})
 	}

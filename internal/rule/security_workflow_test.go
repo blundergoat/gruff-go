@@ -5,6 +5,8 @@
 package rule
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/blundergoat/gruff-go/internal/parser"
@@ -107,6 +109,47 @@ func TestGitHubActionsUnpinnedActionRule(t *testing.T) {
 				t.Fatalf("findings = %#v, want %d", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestGitHubActionsUnpinnedActionRuleSkipsOwnOwner checks that the GitHub owner in go.mod makes that owner's actions first-party, in any letter case.
+// Other owners stay third-party, and so does every owner when go.mod names no GitHub repository.
+// The project lies in a folder of the scan root, as when a developer scans several projects at once.
+// Returns no value.
+func TestGitHubActionsUnpinnedActionRuleSkipsOwnOwner(t *testing.T) {
+	workflow := workflowUnit("ci.yml", "      - uses: Acme/shared@main\n      - uses: acme-tools/setup@main\n")
+	workflow.File.Path = "tool/" + workflow.File.Path
+	for goMod, want := range map[string]int{
+		"// Tool.\nmodule github.com/acme/tool/v2\n": 1,
+		"module \"github.com/acme/tool\"\n":          1,
+		"module acme/tool\n":                         2,
+		"go 1.25\n":                                  2,
+	} {
+		t.Run(goMod, func(t *testing.T) {
+			project := filepath.Join(t.TempDir(), "tool")
+			if err := os.Mkdir(project, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(project, "go.mod"), []byte(goMod), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if got := (GitHubActionsUnpinnedActionRule{}).AnalyzeUnit(workflow, Context{Root: filepath.Dir(project)}); len(got) != want {
+				t.Fatalf("findings = %#v, want %d", got, want)
+			}
+		})
+	}
+}
+
+// TestReadGoModSkipsDevices checks that a go.mod which leads to a device is not read, because reading one may never end.
+// Without that check, a pull request with such a link could stop the scan. The null device answers at once, so a failure cannot hang this test.
+// Returns no value.
+func TestReadGoModSkipsDevices(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Symlink(os.DevNull, filepath.Join(dir, "go.mod")); err != nil {
+		t.Skip("this system does not allow links")
+	}
+	if got := readGoMod(dir); got != (goModFile{}) {
+		t.Fatalf("readGoMod = %+v, want nothing read", got)
 	}
 }
 

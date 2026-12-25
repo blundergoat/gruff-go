@@ -11,6 +11,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -42,8 +43,8 @@ func (HelperMissingTHelperRule) Definition() Definition {
 
 // AnalyzeUnit emits findings for assertion-style helpers that omit t.Helper().
 //
-// unit is the parsed file, analysed only when it has an AST, a file set and a _test.go path; runnable test functions are never reported.
-// It returns one finding per helper that takes a testing handle, has recognised failure evidence, never calls Helper, and is not a whole test body.
+// unit is the parsed file, analysed only when it has an AST, a file set and a _test.go path; a test itself is never reported.
+// It returns one finding per helper that takes a testing handle, can fail the test outside its closures, never calls Helper, and is not a whole test body.
 // The slice is empty when no helper qualifies, and nil when unit is not analysed.
 func (HelperMissingTHelperRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
 	if unit.AST == nil || unit.FileSet == nil || !strings.HasSuffix(unit.File.Path, "_test.go") {
@@ -51,10 +52,11 @@ func (HelperMissingTHelperRule) AnalyzeUnit(unit parser.Unit, _ Context) []findi
 	}
 	testingPackages := testingPackageNames(unit.AST)
 	assertionPackages := assertionPackageNames(unit.AST)
+	var delegated map[string]bool
 	findings := []finding.Finding{}
 	for _, decl := range unit.AST.Decls {
 		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Body == nil || isRunnableTestFunction(fn, testingPackages) {
+		if !ok || fn.Body == nil || isTestEntry(fn, testingPackages) {
 			continue
 		}
 		receivers := testingHelperReceiverNames(fn, testingPackages)
@@ -62,6 +64,13 @@ func (HelperMissingTHelperRule) AnalyzeUnit(unit parser.Unit, _ Context) []findi
 			continue
 		}
 		if !failsThroughOwnHandle(fn.Body, testingPackages, assertionPackages, receivers) {
+			continue
+		}
+		// Most files have no such helper, so their calls are only read once one turns up.
+		if delegated == nil {
+			delegated = delegatedTestBodies(unit.AST, testingPackages)
+		}
+		if delegated[fn.Name.Name] {
 			continue
 		}
 		position := unit.FileSet.Position(fn.Name.NamePos)
@@ -74,6 +83,16 @@ func (HelperMissingTHelperRule) AnalyzeUnit(unit parser.Unit, _ Context) []findi
 		})
 	}
 	return findings
+}
+
+// isTestEntry reports whether fn is a test itself: a runnable test function, or a suite method such as func (s) TestDial(t *testing.T).
+//
+// A suite runner finds such methods by reflection and gives each one its own subtest handle, so no caller has a line worth reporting instead.
+// testingPackages holds the import names the handle's type is resolved through.
+func isTestEntry(fn *ast.FuncDecl, testingPackages map[string]bool) bool {
+	function := *fn
+	function.Recv = nil
+	return isRunnableTestFunction(&function, testingPackages)
 }
 
 // wholeTestBodyMinLines is the span from which a test-named function with no results reads as a whole parameterized test body, not a helper.
@@ -103,6 +122,97 @@ func isWholeTestBody(unit parser.Unit, fn *ast.FuncDecl, receivers map[string]bo
 	return end-start+1 >= wholeTestBodyMinLines
 }
 
+// delegatedAssertionPrefixes start the names of checks, whose failures should be reported at the caller however short that caller is.
+var delegatedAssertionPrefixes = []string{"assert", "check", "ensure", "expect", "must", "require", "validate", "verify"}
+
+// delegatedTestBodies returns the functions declared in file whose every use there is a test, or a subtest closure, that does nothing but call them.
+//
+// Such a function is the test. Marking it as a helper would report each failure at the one-line caller instead of at the failed check.
+// A function named like an assertion is never one, and testingPackages resolves the subtest closure's testing handle.
+func delegatedTestBodies(file *ast.File, testingPackages map[string]bool) map[string]bool {
+	soleCalls := map[*ast.Ident]bool{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch current := node.(type) {
+		case *ast.FuncDecl:
+			if current.Body != nil && isTestEntry(current, testingPackages) {
+				markSoleCall(current.Body, soleCalls)
+			}
+		case *ast.FuncLit:
+			if len(scopedReceiversForFuncType(nil, current.Type, testingPackages)) > 0 {
+				markSoleCall(current.Body, soleCalls)
+			}
+		case *ast.CallExpr:
+			// t.Run("name", fn) hands the whole subtest over without a closure.
+			if callFunctionName(current) == "Run" && len(current.Args) == 2 {
+				if callee := calleeIdent(current.Args[1]); callee != nil {
+					soleCalls[callee] = true
+				}
+			}
+		}
+		return true
+	})
+	mentions, delegations := map[string]int{}, map[string]int{}
+	ast.Inspect(file, func(node ast.Node) bool {
+		if ident, ok := node.(*ast.Ident); ok {
+			mentions[ident.Name]++
+			if soleCalls[ident] {
+				delegations[ident.Name]++
+			}
+		}
+		return true
+	})
+	bodies := map[string]bool{}
+	for name, calls := range delegations {
+		assertion := slices.ContainsFunc(delegatedAssertionPrefixes, func(prefix string) bool { return strings.HasPrefix(strings.ToLower(name), prefix) })
+		// The one mention that is not a use is the function's own declaration.
+		bodies[name] = calls == mentions[name]-1 && !assertion
+	}
+	return bodies
+}
+
+// markSoleCall records in soleCalls the callee of a body whose only statement besides t.Parallel and t.Helper is one call.
+// Returns no value.
+func markSoleCall(body *ast.BlockStmt, soleCalls map[*ast.Ident]bool) {
+	var sole *ast.Ident
+	for _, stmt := range body.List {
+		statement, ok := stmt.(*ast.ExprStmt)
+		if !ok {
+			return
+		}
+		call, ok := statement.X.(*ast.CallExpr)
+		if !ok {
+			return
+		}
+		if name := callFunctionName(call); name == "Parallel" || name == "Helper" {
+			continue
+		}
+		if sole != nil {
+			return
+		}
+		if sole = calleeIdent(call.Fun); sole == nil {
+			return
+		}
+	}
+	if sole != nil {
+		soleCalls[sole] = true
+	}
+}
+
+// calleeIdent returns the final name of a function reference such as run, suite.run or run[int], or nil for any other expression.
+func calleeIdent(expr ast.Expr) *ast.Ident {
+	switch current := expr.(type) {
+	case *ast.Ident:
+		return current
+	case *ast.SelectorExpr:
+		return current.Sel
+	case *ast.IndexExpr:
+		return calleeIdent(current.X)
+	case *ast.IndexListExpr:
+		return calleeIdent(current.X)
+	}
+	return nil
+}
+
 // drivesBenchmark reports whether body selects a benchmark-shaped member on a testing handle, exempting the function from the missing-Helper rule.
 //
 // body is the helper body, searched with its closures, and receivers holds the testing handle names to match.
@@ -128,8 +238,7 @@ func drivesBenchmark(body *ast.BlockStmt, receivers map[string]bool) bool {
 // failsThroughOwnHandle reports whether body has recognised failure or assertion-shaped calls involving testing handles.
 // Callee bodies are not inspected.
 //
-// A closure parameter that redeclares the handle's name, such as t.Run's func(t *testing.T), is the subtest's handle.
-// Failures there, and the delegation to the subtest, do not need this helper to call Helper.
+// Closures are skipped. A closure runs in a frame of its own, so t.Helper in this function cannot move the line reported for a failure inside it.
 //
 // body is the helper body and receivers its testing handle names, plus any that collectTestingReceiverVariables finds in body.
 // testingPackages and assertionPackages hold the testing and assertion import names used to recognise failure calls and assertion helpers.
@@ -142,13 +251,7 @@ func failsThroughOwnHandle(body *ast.BlockStmt, testingPackages, assertionPackag
 		if found {
 			return false
 		}
-		// A closure such as t.Run's func(t *testing.T) redeclares t, so only the handles it does not redeclare are followed inside.
-		if closure, ok := node.(*ast.FuncLit); ok {
-			inherited := copyReceiverNames(ownHandles)
-			for _, field := range closure.Type.Params.List {
-				removeFieldNames(field, inherited)
-			}
-			found = len(inherited) > 0 && failsThroughOwnHandle(closure.Body, testingPackages, assertionPackages, inherited)
+		if _, nested := node.(*ast.FuncLit); nested {
 			return false
 		}
 		call, ok := node.(*ast.CallExpr)
@@ -551,7 +654,7 @@ func nearestGoModVersion(unit parser.Unit, ctx Context) (int, int, bool) {
 	return 0, 0, false
 }
 
-// goModFile is what one directory's go.mod says about the module's Go version.
+// goModFile is what one directory's go.mod says about the module.
 type goModFile struct {
 	// found is false when the directory has no readable go.mod; the other fields are then zero.
 	found bool
@@ -559,6 +662,8 @@ type goModFile struct {
 	major int
 	minor int
 	ok    bool
+	// githubOwner is the result of parseGithubModuleOwner for the file's content.
+	githubOwner string
 }
 
 // goModIn returns the go.mod facts for dir, reading the file once per directory during an analysis call the registry runs.
@@ -572,14 +677,19 @@ func (c Context) goModIn(dir string) goModFile {
 }
 
 // readGoMod reads and parses the go.mod in dir, an absolute directory.
-// It returns the zero goModFile when the file is missing or unreadable, and otherwise found with the parseGoDirective results.
+// It returns the zero goModFile when the file is missing or unreadable, and otherwise found with what the file says.
+// Git can store a link to a device or a pipe under this name. Reading one may never end, so it counts as unreadable.
 func readGoMod(dir string) goModFile {
-	data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	path := filepath.Join(dir, "go.mod")
+	if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() {
+		return goModFile{}
+	}
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return goModFile{}
 	}
 	major, minor, ok := parseGoDirective(data)
-	return goModFile{found: true, major: major, minor: minor, ok: ok}
+	return goModFile{found: true, major: major, minor: minor, ok: ok, githubOwner: parseGithubModuleOwner(data)}
 }
 
 // pathWithinOrEqual reports whether path is root or under root.

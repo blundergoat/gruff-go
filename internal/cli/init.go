@@ -107,12 +107,17 @@ type writeDefaultConfigResult struct {
 // Returns the rendered rule count and any notice about preserved settings.
 //
 // The error is errConfigExists for an existing file without force, otherwise any stat, create, write or close failure, with a zero result.
+// With force, a path that exists but is not a regular file is an error too.
 func writeDefaultConfig(path string, force, reset bool) (writeDefaultConfigResult, error) {
 	existed := false
 	// Only --force looks for an existing file up front, because only a regenerate can carry its tuning over.
 	if force {
-		if _, err := os.Stat(path); err == nil {
+		if info, err := os.Stat(path); err == nil {
 			existed = true
+			// A link to a device or a pipe holds no settings, and opening one may never end.
+			if !info.Mode().IsRegular() {
+				return writeDefaultConfigResult{}, fmt.Errorf("cannot overwrite %s: it is not a regular file", path)
+			}
 		} else if !errors.Is(err, fs.ErrNotExist) {
 			// A stat failure other than not-found, such as a permission error on the directory, stops init --force here and it exits 1.
 			return writeDefaultConfigResult{}, err

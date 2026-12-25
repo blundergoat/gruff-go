@@ -159,6 +159,25 @@ func build(entities map[string]string) *xml.Decoder {
 			want: 1,
 		},
 		{
+			name: "standard table of HTML names is safe",
+			code: `// Package svc is a test package.
+package svc
+
+import (
+	"io"
+	"encoding/xml"
+)
+
+func decode(r io.Reader) *xml.Decoder {
+	dec := xml.NewDecoder(r)
+	dec.Entity = xml.HTMLEntity
+	_ = dec.Decode(nil)
+	return &xml.Decoder{Entity: xml.HTMLEntity}
+}
+`,
+			want: 0,
+		},
+		{
 			name: "plain stdlib decoder is safe",
 			code: `// Package svc is a test package.
 package svc

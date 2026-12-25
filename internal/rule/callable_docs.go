@@ -198,6 +198,7 @@ var boilerplateParamSuffixes = map[string]bool{
 //
 // name is split into camelCase and snake_case tokens, trailing boilerplateParamSuffixes entries are dropped only
 // when a stem precedes them, and every remaining token must match words in singular or simple plural form.
+// A conventional short token such as dir or req also matches its full word.
 func parameterMentioned(name string, words map[string]bool) bool {
 	if len(words) == 0 {
 		return false
@@ -211,7 +212,7 @@ func parameterMentioned(name string, words map[string]bool) bool {
 		return false
 	}
 	for _, token := range tokens {
-		if !wordMatchesDoc(token, words) {
+		if !wordMatchesDoc(token, words) && !abbreviationMatchesDoc(token, words) {
 			return false
 		}
 	}
@@ -352,6 +353,9 @@ func parameterPhrase(names []string) string {
 //
 // A comment can name the results or describe what comes back. A grouped declaration such as (low, high int) needs both values explained,
 // either one by one or together as in "returns the bounds". Error prose is checked separately. Callables without results need prose saying so.
+//
+// A single value is also explained by a summary whose verb hands it back, as in "constructs a new Sink" or "tests whether x is set",
+// and an error by its Go name, as in "returns ErrNotFound if absent".
 type MissingReturnDocRule struct{}
 
 // Definition declares the docs.missing-return-doc rule.
@@ -378,6 +382,8 @@ func (MissingReturnDocRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.F
 	findings := []finding.Finding{}
 	for _, callable := range documentedCallables(unit.AST) {
 		gap := undocumentedReturns(callable.fnType, callable.doc)
+		gap.failure = gap.failure && !returnsNamedError(callable.doc, callable.symbol[strings.LastIndex(callable.symbol, ".")+1:])
+		gap.value = gap.value && !summaryNamesProducedValue(callable.fnType, callable.doc, callable.symbol)
 		if !gap.value && !gap.failure && !gap.noValue {
 			continue
 		}
@@ -419,6 +425,12 @@ var failureWords = map[string]bool{
 	"failure": true, "failures": true,
 }
 
+// errorDetails are the nouns that turn a failure word into the name of a value, as in "returns the error message".
+var errorDetails = map[string]bool{
+	"category": true, "code": true, "description": true, "history": true, "message": true, "messages": true, "object": true, "response": true,
+	"string": true, "text": true, "type": true,
+}
+
 // returnLeadWords are skipped between a return word and its object, so "returns a non-nil error" reads as error prose and "returns the count" reads
 // as value prose.
 var returnLeadWords = map[string]bool{"a": true, "an": true, "any": true, "the": true, "non": true, "nil": true}
@@ -438,6 +450,7 @@ func undocumentedReturns(fnType *ast.FuncType, doc *ast.CommentGroup) returnDocG
 	canFail, valueNamed, errorNamed := false, false, false
 	groupedValueCount := 0
 	mentionedResults := map[string]bool{}
+	valueTypes := map[string]bool{}
 	for _, field := range fnType.Results.List {
 		named := 0
 		for _, name := range field.Names {
@@ -454,6 +467,12 @@ func undocumentedReturns(fnType *ast.FuncType, doc *ast.CommentGroup) returnDocG
 			errorNamed = errorNamed || named > 0
 			continue
 		}
+		ast.Inspect(field.Type, func(node ast.Node) bool {
+			if ident, ok := node.(*ast.Ident); ok {
+				valueTypes[ident.Name] = true
+			}
+			return true
+		})
 		gap.values += max(1, len(field.Names))
 		valueNamed = valueNamed || named > 0
 		// Go represents (low, high int) as one field. Count both values even if the comment names only low.
@@ -461,7 +480,7 @@ func undocumentedReturns(fnType *ast.FuncType, doc *ast.CommentGroup) returnDocG
 			groupedValueCount += len(field.Names)
 		}
 	}
-	gap.value = gap.values > 0 && (!valueNamed || len(mentionedResults) < groupedValueCount) && !describesReturnedValue(doc, groupedValueCount, mentionedResults)
+	gap.value = gap.values > 0 && (!valueNamed || len(mentionedResults) < groupedValueCount) && !describesReturnedValue(doc, canFail, valueTypes, groupedValueCount, mentionedResults)
 	gap.failure = canFail && !errorNamed && !mentionsFailure(words)
 	return gap
 }
@@ -493,12 +512,22 @@ func isErrorType(expr ast.Expr) bool {
 var sentenceEnd = regexp.MustCompile(`[!?;]+|\.+(\s|$)`)
 
 // describesReturnedValue reports whether doc explains the returned values across one or more sentences. A nil doc returns false.
+// canFail is true when the function also returns an error. A name such as ErrNotFound then describes that error, not the value.
+// valueTypes holds the type names of the non-error results. A named error type among them, such as SyntaxError, is the value itself.
 // groupSize counts non-error results declared together, as in (low, high int). Zero allows a single summary.
 // mentionedResults tracks names already credited, so "returns low" cannot cover both low and high.
-func describesReturnedValue(doc *ast.CommentGroup, groupSize int, mentionedResults map[string]bool) bool {
+func describesReturnedValue(doc *ast.CommentGroup, canFail bool, valueTypes map[string]bool, groupSize int, mentionedResults map[string]bool) bool {
 	descriptions := map[string]bool{}
 	described := len(mentionedResults)
 	for _, sentence := range sentenceEnd.Split(declarationProse(doc), -1) {
+		if canFail {
+			sentence = qualifiedErrorName.ReplaceAllStringFunc(sentence, func(name string) string {
+				if valueTypes[name[strings.LastIndex(name, ".")+1:]] {
+					return name
+				}
+				return "error"
+			})
+		}
 		if groupSize > 0 {
 			sentence = strings.ReplaceAll(sentence, "/", " and ")
 		}
@@ -657,13 +686,14 @@ func pluralResult(word string) bool {
 // leadsToError reports whether the first word after a return word names an error, skipping returnLeadWords.
 //
 // The skipped words are articles, "any", and the halves of "non-nil", so "returns a non-nil error" reads as error prose.
+// "Returns the error message" names a value about an error, so it does not count.
 // rest holds the lower-cased words after the return word; it reports false when rest is empty or holds only lead words.
 func leadsToError(rest []string) bool {
-	for _, word := range rest {
+	for index, word := range rest {
 		if returnLeadWords[word] {
 			continue
 		}
-		return failureWords[word]
+		return failureWords[word] && (index+1 == len(rest) || !errorDetails[rest[index+1]])
 	}
 	return false
 }

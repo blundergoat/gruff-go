@@ -10,10 +10,10 @@ import (
 	"github.com/blundergoat/gruff-go/internal/finding"
 )
 
-// TestSleepInTestRuleFlagsDirectCall asserts the basic time.Sleep call site is reported, with the enclosing test function as its Symbol.
-// t fails on any finding count other than one, or on a Symbol other than TestSleepy, for the fixture's direct sleep.
+// TestSleepInTestRuleNamesTheEnclosingTest asserts a reported sleep carries the enclosing test function as its Symbol.
+// t fails on any finding count other than one, or on a Symbol other than TestSleepy, for a sleep that follows a go statement.
 // Returns no value.
-func TestSleepInTestRuleFlagsDirectCall(t *testing.T) {
+func TestSleepInTestRuleNamesTheEnclosingTest(t *testing.T) {
 	unit := parseOne(t, "sleep_test.go", `package sample
 
 import (
@@ -22,6 +22,7 @@ import (
 )
 
 func TestSleepy(t *testing.T) {
+	go func() {}()
 	time.Sleep(100 * time.Millisecond)
 }
 `)
@@ -34,177 +35,6 @@ func TestSleepy(t *testing.T) {
 	}
 }
 
-// TestSleepInTestRuleFlagsNestedSubtest verifies subtests and goroutines inside tests are reached.
-// t fails on any finding count other than one for the sleep inside the subtest's goroutine.
-// Returns no value.
-func TestSleepInTestRuleFlagsNestedSubtest(t *testing.T) {
-	unit := parseOne(t, "sleep_test.go", `package sample
-
-import (
-	"testing"
-	"time"
-)
-
-func TestSubtests(t *testing.T) {
-	t.Run("inner", func(t *testing.T) {
-		go func() { time.Sleep(50 * time.Millisecond) }()
-	})
-}
-`)
-	findings := SleepInTestRule{}.AnalyzeUnit(unit, Context{})
-	if len(findings) != 1 {
-		t.Fatalf("findings = %#v, want one nested-sleep finding", findings)
-	}
-}
-
-// TestSleepInTestRuleFlagsHelperCall confirms private helpers in _test.go are in scope.
-// t requires exactly one finding for waitOnce, a helper that no test in the fixture calls.
-// Returns no value.
-func TestSleepInTestRuleFlagsHelperCall(t *testing.T) {
-	unit := parseOne(t, "sleep_test.go", `package sample
-
-import "time"
-
-func waitOnce() {
-	time.Sleep(time.Second)
-}
-`)
-	findings := SleepInTestRule{}.AnalyzeUnit(unit, Context{})
-	if len(findings) != 1 {
-		t.Fatalf("findings = %#v, want helper-sleep finding", findings)
-	}
-}
-
-// TestSleepInTestRuleAcceptsBoundedPolling checks a poll with a finite bound, observable condition and timeout failure raises no finding.
-// t fails on any finding for the deadline poll, whose ready check returns and whose timeout calls t.Fatalf.
-// Returns no value.
-func TestSleepInTestRuleAcceptsBoundedPolling(t *testing.T) {
-	unit := parseOne(t, "poll_test.go", `package sample
-
-import (
-	"testing"
-	"time"
-)
-
-type serviceState struct{}
-
-func (serviceState) Ready() bool { return true }
-
-func TestPollReady(t *testing.T) {
-	service := serviceState{}
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if service.Ready() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("service never became ready")
-}
-`)
-	if got := (SleepInTestRule{}).AnalyzeUnit(unit, Context{}); len(got) != 0 {
-		t.Fatalf("bounded polling sleep should be accepted, got %#v", got)
-	}
-}
-
-// TestSleepInTestRuleKeepsIncompletePollingFindings keeps sleeps reported in polls that lack a finite bound or a failure after timeout.
-// The plain sleep before an assertion must flag too; t fails naming the first fixture test, in list order, that drew no finding.
-// Returns no value.
-func TestSleepInTestRuleKeepsIncompletePollingFindings(t *testing.T) {
-	unit := parseOne(t, "poll_test.go", `package sample
-
-import (
-	"testing"
-	"time"
-)
-
-type serviceState struct{}
-
-func (serviceState) Ready() bool { return true }
-
-func TestNoTimeout(t *testing.T) {
-	service := serviceState{}
-	for {
-		if service.Ready() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-func TestNoFailureAfterTimeout(t *testing.T) {
-	service := serviceState{}
-	for i := 0; i < 3; i++ {
-		if service.Ready() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
-func TestBlindSleepBeforeAssertion(t *testing.T) {
-	go func() {}()
-	time.Sleep(10 * time.Millisecond)
-	t.Fatalf("still blind")
-}
-
-func TestStateComparisonIsNotFiniteBound(t *testing.T) {
-	service := serviceState{}
-	events := []string{}
-	for len(events) < 1 {
-		if service.Ready() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("events never arrived")
-}
-`)
-	findings := SleepInTestRule{}.AnalyzeUnit(unit, Context{})
-	flaggedSymbols := map[string]bool{}
-	for _, item := range findings {
-		flaggedSymbols[item.Symbol] = true
-	}
-	for _, want := range []string{"TestNoTimeout", "TestNoFailureAfterTimeout", "TestBlindSleepBeforeAssertion", "TestStateComparisonIsNotFiniteBound"} {
-		if !flaggedSymbols[want] {
-			t.Fatalf("%s should still flag; got %#v", want, findings)
-		}
-	}
-}
-
-// TestSleepInTestRuleRejectsContinueAsPollingExit confirms a polling loop whose success branch only continues still flags the sleep.
-// t requires one finding, because continue stays in the loop instead of leaving it once the condition is observed.
-// Returns no value.
-func TestSleepInTestRuleRejectsContinueAsPollingExit(t *testing.T) {
-	unit := parseOne(t, "poll_test.go", `package sample
-
-import (
-	"testing"
-	"time"
-)
-
-type serviceState struct{}
-
-func (serviceState) Ready() bool { return true }
-
-func TestContinuePolling(t *testing.T) {
-	service := serviceState{}
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if service.Ready() {
-			continue
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("service never became ready")
-}
-`)
-	findings := SleepInTestRule{}.AnalyzeUnit(unit, Context{})
-	if len(findings) != 1 {
-		t.Fatalf("findings = %#v, want one sleep finding (continue does not exit the loop)", findings)
-	}
-}
-
 // TestSleepInTestRuleRespectsImportAlias verifies aliased time imports are still detected.
 // Returns no value.
 func TestSleepInTestRuleRespectsImportAlias(t *testing.T) {
@@ -213,6 +43,7 @@ func TestSleepInTestRuleRespectsImportAlias(t *testing.T) {
 import t2 "time"
 
 func waitAlias() {
+	go func() {}()
 	t2.Sleep(t2.Second)
 }
 `)
@@ -231,6 +62,7 @@ func TestSleepInTestRuleSkipsProductionFiles(t *testing.T) {
 import "time"
 
 func Wait() {
+	go func() {}()
 	time.Sleep(time.Second)
 }
 `)
@@ -254,7 +86,8 @@ func (fakeTime) Sleep(any) {}
 
 func TestShadow(t *testing.T) {
 	time := fakeTime{}
-	time.Sleep(nil)
+	go func() {}()
+	time.Sleep(10)
 }
 `)
 	findings := SleepInTestRule{}.AnalyzeUnit(unit, Context{})
@@ -279,164 +112,130 @@ func TestSleepInTestRuleIsDefaultEnabled(t *testing.T) {
 	}
 }
 
-// TestSleepInTestRuleFlagsSleepInsideGoroutineWithinPolling checks a polling fixture with two sleeps yields exactly one finding.
-// One sleep is the bounded loop's backoff and one sits in a goroutine; the test does not check which of them the finding names.
+// TestSleepInTestRuleReportsGuessedWaits covers each kind of evidence that a sleep guesses how long started work takes.
+// t requires exactly one finding per case.
 // Returns no value.
-func TestSleepInTestRuleFlagsSleepInsideGoroutineWithinPolling(t *testing.T) {
-	unit := parseOne(t, "poll_test.go", `package sample
-
-import (
-	"testing"
-	"time"
-)
-
-type serviceState struct{}
-
-func (serviceState) Ready() bool { return true }
-
-func TestPollWithGoroutineSleep(t *testing.T) {
-	service := serviceState{}
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		go func() {
-			time.Sleep(50 * time.Millisecond)
-		}()
-		if service.Ready() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("service never became ready")
-}
-`)
-	findings := SleepInTestRule{}.AnalyzeUnit(unit, Context{})
-	if len(findings) != 1 {
-		t.Fatalf("goroutine sleep inside polling loop should flag while the backoff sleep is accepted; got %d: %#v", len(findings), findings)
-	}
-}
-
-// TestSleepInTestRuleRejectsWallClockOnlyExit ensures a polling loop whose only exit checks elapsed wall-clock time (time.Since) is not accepted.
-// Such a loop still sleeps on the clock rather than synchronizing on the system under test, so t requires its sleep to flag.
-// Returns no value.
-func TestSleepInTestRuleRejectsWallClockOnlyExit(t *testing.T) {
-	unit := parseOne(t, "poll_test.go", `package sample
-
-import (
-	"testing"
-	"time"
-)
-
-func TestWallClockPolling(t *testing.T) {
-	start := time.Now()
-	deadline := start.Add(time.Second)
-	timeout := time.Second / 2
-	for time.Now().Before(deadline) {
-		if time.Since(start) > timeout {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("never finished")
-}
-`)
-	findings := SleepInTestRule{}.AnalyzeUnit(unit, Context{})
-	if len(findings) != 1 {
-		t.Fatalf("wall-clock-only polling exit should not be accepted; the sleep must flag, got %d: %#v", len(findings), findings)
-	}
-}
-
-// TestSleepInTestRuleRejectsNoProgressCounter ensures a loop whose counter never advances (i = i) is not treated as a finite attempt bound.
-// t requires the sleep to stay reported instead of being accepted as bounded polling.
-// Returns no value.
-func TestSleepInTestRuleRejectsNoProgressCounter(t *testing.T) {
-	unit := parseOne(t, "poll_test.go", `package sample
-
-import (
-	"testing"
-	"time"
-)
-
-type serviceState struct{}
-
-func (serviceState) Ready() bool { return true }
-
-func TestNoProgressPolling(t *testing.T) {
-	service := serviceState{}
-	for i := 0; i < 3; i = i {
-		if service.Ready() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("service never became ready")
-}
-`)
-	findings := SleepInTestRule{}.AnalyzeUnit(unit, Context{})
-	if len(findings) != 1 {
-		t.Fatalf("a counter that never advances (i = i) is not a finite bound; the sleep must flag, got %d: %#v", len(findings), findings)
-	}
-}
-
-// TestSleepInTestRuleSkipsDeliberateSleeps covers sleeps the rule accepts as deliberate, and t requires each case to yield no finding.
-// Cases: a synctest fake-clock bubble, a test double's configured delay, a sleep the test times itself, and bounded polls in observed forms.
-// Returns no value.
-func TestSleepInTestRuleSkipsDeliberateSleeps(t *testing.T) {
+func TestSleepInTestRuleReportsGuessedWaits(t *testing.T) {
 	cases := map[string]string{
+		"after a go statement": `func TestWorker(t *testing.T) {
+	go work()
+	time.Sleep(10 * time.Millisecond)
+	check(t)
+}`,
+		"after a Start method": `func TestServer(t *testing.T) {
+	server.Start()
+	time.Sleep(time.Second)
+}`,
+		"after a wait group's Go": `func TestGroup(t *testing.T) {
+	group.Go(work)
+	time.Sleep(time.Second)
+}`,
+		"after a start helper, in a helper without a testing handle": `func launch() {
+	startWorkers()
+	time.Sleep(time.Second * 2)
+}`,
+		"after workers started in a loop": `func TestPool(t *testing.T) {
+	for range 3 {
+		go work()
+	}
+	time.Sleep(time.Duration(5) * (time.Second + 500*time.Millisecond))
+}`,
+		"after workers started in a loop header": `func TestWorkers(t *testing.T) {
+	for _, worker := range startWorkers() {
+		defer worker.Stop()
+	}
+	time.Sleep(time.Second)
+}`,
+		"in a table test's subtest": `func TestTable(t *testing.T) {
+	for _, name := range names {
+		t.Run(name, func(t *testing.T) {
+			go work()
+			time.Sleep(10 * time.Millisecond)
+		})
+	}
+}`,
+		"start time never read again": `func TestStartOnly(t *testing.T) {
+	start := time.Now()
+	go work()
+	time.Sleep(10 * time.Millisecond)
+	_ = start
+}`,
+	}
+	for name, body := range cases {
+		t.Run(name, func(t *testing.T) {
+			unit := parseOne(t, "guess_test.go", sleepFixture(body))
+			if got := (SleepInTestRule{}).AnalyzeUnit(unit, Context{}); len(got) != 1 {
+				t.Fatalf("findings = %#v, want one", got)
+			}
+		})
+	}
+}
+
+// TestSleepInTestRuleLeavesOtherSleepsAlone covers sleeps without that evidence, most of which need real time to pass or stand in for slow work.
+// t requires each case to yield no finding.
+// Returns no value.
+func TestSleepInTestRuleLeavesOtherSleepsAlone(t *testing.T) {
+	cases := map[string]string{
+		"nothing was started": `func TestExpiry(t *testing.T) {
+	store(t)
+	time.Sleep(2 * time.Second)
+	check(t)
+}`,
+		"the work starts afterwards": `func TestLate(t *testing.T) {
+	time.Sleep(10 * time.Millisecond)
+	go work()
+}`,
+		"a call that was only named for a past start": `func TestStarted(t *testing.T) {
+	started()
+	time.Sleep(10 * time.Millisecond)
+}`,
+		"inside the started work": `func TestSlowWork(t *testing.T) {
+	go func() {
+		time.Sleep(50 * time.Millisecond)
+	}()
+}`,
+		"in a callback that cannot fail the test": `func TestSlowHandler(t *testing.T) {
+	server.Start()
+	server.Handle(func() { time.Sleep(50 * time.Millisecond) })
+}`,
+		"between the tries of a poll": `func TestPoll(t *testing.T) {
+	go work()
+	for range 10 {
+		if ready() {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	for i := 0; i < 3; i++ {
+		time.Sleep(time.Millisecond)
+	}
+}`,
+		"for a duration the test shares with the code": `func TestIdle(t *testing.T) {
+	server.Start()
+	time.Sleep(2 * idleTimeout)
+}`,
 		"synctest test bubble": `func TestBubble(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
+		go work()
 		time.Sleep(time.Second)
 		synctest.Wait()
 	})
 }`,
 		"synctest run bubble": `func TestRun(t *testing.T) {
-	synctest.Run(func() { go func() { time.Sleep(time.Second) }() })
-}`,
-		"test double delay": `type slowWriter struct{ delay time.Duration }
-
-func (w *slowWriter) Write(p []byte) (int, error) {
-	time.Sleep(w.delay)
-	return len(p), nil
+	synctest.Run(func() {
+		t.Run("evicts", func(t *testing.T) {
+			go evict()
+			time.Sleep(time.Second)
+		})
+	})
 }`,
 		"sleep the test times": `func TestElapsed(t *testing.T) {
 	start := time.Now()
+	go work()
 	time.Sleep(10 * time.Millisecond)
 	if time.Since(start) < 10*time.Millisecond {
 		t.Fatal("slept too little")
 	}
-}`,
-		"poll helper returns false on timeout": `func waitForLog(t *testing.T) bool {
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if scan(t) {
-			return true
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	return false
-}`,
-		"labelled range poll exits from an if init": `func TestStarted(t *testing.T) {
-	started := false
-Loop:
-	for range 10 {
-		if _, err := probe(); err == nil {
-			started = true
-			break Loop
-		}
-		time.Sleep(500 * time.Millisecond)
-	}
-	if !started {
-		t.Fatal("never started")
-	}
-}`,
-		"elapsed-time deadline poll": `func TestSince(t *testing.T) {
-	start := time.Now()
-	for time.Since(start) < time.Second {
-		if ready() {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatal("never ready")
 }`,
 	}
 	for name, body := range cases {
@@ -449,98 +248,18 @@ Loop:
 	}
 }
 
-// TestSleepInTestRuleKeepsLookalikeSleeps keeps each skipped shape's near miss reported.
-// t requires exactly one finding per case, so a skip shape must not widen enough to hide a nearby blind sleep.
-// Returns no value.
-func TestSleepInTestRuleKeepsLookalikeSleeps(t *testing.T) {
-	cases := map[string]string{
-		"sleep before the bubble opens": `func TestBubble(t *testing.T) {
-	time.Sleep(time.Second)
-	synctest.Test(t, func(t *testing.T) {})
-}`,
-		"bubble call from another package": `func TestFake(t *testing.T) {
-	fake.Test(t, func(t *testing.T) { time.Sleep(time.Second) })
-}`,
-		"delay field of a parameter, not the receiver": `func wait(cfg *slowWriter) {
-	time.Sleep(cfg.delay)
-}`,
-		"random jitter stays reported": `func jitter() {
-	time.Sleep(time.Duration(rand.Intn(300)) * time.Millisecond)
-}`,
-		"fixed sleep in a method": `func (w *slowWriter) Flush() {
-	time.Sleep(time.Second)
-}`,
-		"suite test method sleeping on its own field": `func (w *slowWriter) TestFlush(t *testing.T) {
-	time.Sleep(w.delay)
-}`,
-		"start time never read again": `func TestStartOnly(t *testing.T) {
-	start := time.Now()
-	time.Sleep(10 * time.Millisecond)
-	_ = start
-}`,
-		"poll helper returns true on timeout": `func waitForLog(t *testing.T) bool {
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if scan(t) {
-			return true
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	return true
-}`,
-		"poll helper returns a nil error on timeout": `func waitForLog(t *testing.T) error {
-	deadline := time.Now().Add(time.Second)
-	for time.Now().Before(deadline) {
-		if scan(t) {
-			return nil
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	return nil
-}`,
-		"range over a slice is not a bounded poll": `func TestEach(t *testing.T) {
-	for range []int{1, 2} {
-		if _, err := probe(); err == nil {
-			break
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatal("never started")
-}`,
-	}
-	for name, body := range cases {
-		t.Run(name, func(t *testing.T) {
-			unit := parseOne(t, "lookalike_test.go", sleepFixture(body))
-			if got := (SleepInTestRule{}).AnalyzeUnit(unit, Context{}); len(got) != 1 {
-				t.Fatalf("findings = %#v, want one", got)
-			}
-		})
-	}
-}
-
 // sleepFixture wraps one case body in a test file importing every package the cases name.
-// It returns the fixture source: the package sample clause, imports, slowWriter type and scan, probe and ready stubs, then body and a newline.
+// It returns the fixture source: the package sample clause and imports, then body and a newline.
 func sleepFixture(body string) string {
 	return `package sample
 
 import (
-	"math/rand"
 	"testing"
 	"testing/synctest"
 	"time"
-
-	fake "example.com/fake"
 )
 
-var _ = rand.Intn
 var _ = synctest.Wait
-var _ = fake.Test
-
-type slowWriter struct{ delay time.Duration }
-
-func scan(*testing.T) bool { return true }
-func probe() (int, error) { return 0, nil }
-func ready() bool { return true }
 
 ` + body + "\n"
 }

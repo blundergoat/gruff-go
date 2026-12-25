@@ -632,6 +632,19 @@ func TestDefaultPathProtectionKeepsTheRetreatCopy(t *testing.T) {
 	}
 }
 
+// TestDefaultPathProtectionRefusesDevices checks that generation does not read a default baseline that links to a device.
+// Reading one may never end. The null device stands in for an endless one, so a failing test still ends.
+// Returns no value.
+func TestDefaultPathProtectionRefusesDevices(t *testing.T) {
+	defaultPath := filepath.Join(t.TempDir(), DefaultFilename)
+	if err := os.Symlink(os.DevNull, defaultPath); err != nil {
+		t.Skip("this system does not allow links")
+	}
+	if err := RequireOverwritableDefaultPath(defaultPath, false); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("refusal = %v, want one that says the file is not regular", err)
+	}
+}
+
 // TestAWrittenBaselineCarriesNoSentinel checks that a written baseline omits the sentinel forms sentinelForms returns.
 //
 // It also checks that the baseline still counts the sensitive finding under its rule ID.

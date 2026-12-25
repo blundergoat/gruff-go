@@ -550,7 +550,7 @@ func bodyHasCommittedRelativePrefix(functionBody *ast.BlockStmt, sinkValueNames,
 		committedPrefix, hasLiteral := stringLiteral(prefixCall.Args[1])
 		// A user-visible safe guard needs a path segment, this sink value, and no
 		// later overwrite that invalidates the checked value before the redirect.
-		if hasLiteral && isSafeRelativePrefix(committedPrefix) && nodeUsesAnyIdent(prefixCall.Args[0], sinkValueNames) &&
+		if hasLiteral && redirectSiteSettled.MatchString(committedPrefix+textVisitor) && nodeUsesAnyIdent(prefixCall.Args[0], sinkValueNames) &&
 			!anyNamePrefixRewrittenBetween(functionBody, sinkValueNames, returnGuard.End(), sinkPosition) {
 			foundCommittedPrefix = true
 		}

@@ -1,0 +1,217 @@
+// Package rule tests which redirect targets and request URLs let a visitor choose the site.
+//
+// Each case is the body of one handler. A mismatch means gruff-go flags a target that cannot leave the site, or misses one that can.
+package rule
+
+import (
+	"slices"
+	"strings"
+	"testing"
+)
+
+// TestDestinationSiteSettledBeforeVisitorText checks both request rules on targets that mix fixed text with request data.
+//
+// A path of //evil.example is another site to a browser, so the request's own path is safe only behind a host, a folder or a question mark,
+// or used whole in a handler that a router chose by that path.
+// Returns no value.
+func TestDestinationSiteSettledBeforeVisitorText(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want int
+	}{
+		{"own host, port and path through Sprintf", `http.Redirect(w, r, fmt.Sprintf("https://%s:%d%s", r.Host, port, r.RequestURI), 301)`, 0},
+		{"own query added in a branch", `target := "/login"
+	if r.URL.RawQuery != "" {
+		target += "?" + r.URL.RawQuery
+	}
+	http.Redirect(w, r, target, 302)`, 0},
+		{"own URL with its host replaced", `target := *r.URL
+	target.Host = "app.example"
+	http.Redirect(w, r, target.String(), 302)`, 0},
+		{"own path behind a configured address and a question mark", `http.Redirect(w, r, base+"?next="+r.URL.Path, 302)`, 0},
+		{"write to a value without a name", `target := r.FormValue("page")
+	(<-boxes).label = "sent"
+	http.Redirect(w, r, "/pages/"+target, 302)`, 0},
+		{"own path with a slash added", `http.Redirect(w, r, r.URL.Path+"/", 301)`, 0},
+		{"own URL with a slash added to its path", `target := *r.URL
+	target.Path += "/"
+	http.Redirect(w, r, target.String(), 301)`, 0},
+		{"own URL with a fixed path", `target := *r.URL
+	target.Path = "/login"
+	http.Redirect(w, r, target.String(), 302)`, 0},
+		{"own path in a page that serves a fixed handler", `page := func(http.ResponseWriter, string) {}
+	if r.URL.Path != "/" {
+		http.Redirect(w, r, r.URL.Path+"/", 301)
+		return
+	}
+	visits.count(w, r)
+	page(w, "index")
+	profiler.ServeHTTP(w, r)`, 0},
+
+		{"own path in middleware", `if r.URL.Path != "/" {
+		http.Redirect(w, r, r.URL.Path+"/", 301)
+		return
+	}
+	next.ServeHTTP(w, r)`, 1},
+		{"own URL with a slash added in middleware around a function", `if r.URL.Path != "/" {
+		target := *r.URL
+		target.Path += "/"
+		http.Redirect(w, r, target.String(), 301)
+		return
+	}
+	next(w, r.WithContext(ctx))`, 1},
+		{"own path after a slash", `http.Redirect(w, r, "/"+r.URL.Path, 301)`, 1},
+		{"own path without its folder", `http.Redirect(w, r, r.URL.Path[4:], 302)`, 1},
+		{"own path before submitted text", `http.Redirect(w, r, r.URL.Path+r.FormValue("page"), 302)`, 1},
+		{"own URL with a scheme but no host", `target := *r.URL
+	target.Scheme = "https"
+	http.Redirect(w, r, target.String(), 301)`, 1},
+		{"own URL with a submitted path", `target := *r.URL
+	target.Path = r.FormValue("page")
+	http.Redirect(w, r, target.String(), 302)`, 1},
+		{"own query cleaned together with the path", `http.Redirect(w, r, path.Join("", "/query?"+r.URL.RawQuery), 302)`, 1},
+		{"slash after a configured address that may be empty", `http.Redirect(w, r, base+"/"+r.FormValue("page"), 302)`, 1},
+		{"own URL with a submitted host", `target := *r.URL
+	target.Host = r.FormValue("host")
+	http.Redirect(w, r, target.String(), 302)`, 1},
+		{"fixed folder dropped in a branch", `target := "/pages/"
+	if port == 443 {
+		target = ""
+	}
+	http.Redirect(w, r, target+r.FormValue("page"), 302)`, 1},
+
+		{"request to a path on a configured address", `http.Get(base + r.URL.Path + "?" + r.URL.RawQuery)`, 0},
+		{"request to the path alone on a fixed host", `http.Get("https://api.example.com" + r.URL.Path)
+	http.Get("https://api.example.com" + r.URL.EscapedPath())`, 0},
+		{"request to a page of a configured address", `http.Get(base + "&page=" + r.FormValue("page"))`, 0},
+		{"next page behind a configured login address", `http.Redirect(w, r, base+"&next="+r.FormValue("next"), 302)`, 0},
+		{"next page behind a relative login address", `http.Redirect(w, r, "login&next="+r.FormValue("next"), 302)`, 0},
+		// "GET a:@evil.example/ HTTP/1.1" is a valid request line, and "https://api.example.com" + "a:@evil.example/" is a request to evil.example.
+		{"request to a fixed host with the raw request line", `http.Get("https://api.example.com" + r.RequestURI)`, 1},
+		{"request to a fixed host with the visitor's whole address", `http.Get("https://api.example.com" + r.URL.String())`, 1},
+		{"request to a fixed host with the address without its scheme", `http.Get("https://api.example.com" + r.URL.RequestURI())`, 1},
+		{"request to a fixed host followed by an ampersand", `http.Get("https://example.com&" + r.FormValue("page"))`, 1},
+		{"redirect to a fixed host followed by an ampersand", `http.Redirect(w, r, "https://example.com&"+r.FormValue("next"), 302)`, 1},
+		{"request to a fixed host without a slash", `http.Get("https://api.example.com" + r.FormValue("page"))`, 1},
+		{"request to a fixed host after the first slash was cut off", `r.URL.Path = strings.TrimPrefix(r.URL.Path, "/api")
+	http.Get("https://api.example.com" + r.URL.String())`, 1},
+		{"request to the host the visitor named", `http.Get("https://" + r.Host + "/status")`, 1},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			unit := parseOne(t, "handler.go", `package handler
+
+import (
+	"fmt"
+	"net/http"
+	"path"
+	"strings"
+)
+
+var base string
+var profiler http.Handler
+
+func handle(w http.ResponseWriter, r *http.Request, port int, boxes chan *box, visits *counter, next http.HandlerFunc) {
+	`+test.body+`
+}`)
+			findings := append(OpenRedirectRule{}.AnalyzeUnit(unit, Context{}), RequestControlledURLRule{}.AnalyzeUnit(unit, Context{})...)
+			if len(findings) != test.want {
+				t.Fatalf("findings = %#v, want %d", findings, test.want)
+			}
+		})
+	}
+}
+
+// TestRequestHostFollowsWritesInTheFunction checks requests whose host comes from a parameter, named result, package variable or field.
+//
+// A line marked "reports" is reached after the visitor's text was written to that host. The other requests keep a host the visitor did not pick.
+// Returns no value.
+func TestRequestHostFollowsWritesInTheFunction(t *testing.T) {
+	code := `package handler
+
+import (
+	"net/http"
+	"strings"
+)
+
+var shared string
+
+type service struct{ host, Domain, Host string }
+
+func parameter(r *http.Request, host string) {
+	http.Get("https://" + host + "/before?" + r.URL.RawQuery)
+	host = r.FormValue("host")
+	http.Get("https://" + host + "/after?" + r.URL.RawQuery) // reports
+}
+
+func result(r *http.Request) (host string) {
+	host = r.FormValue("host")
+	http.Get("https://" + host + "/status?" + r.URL.RawQuery) // reports
+	return host
+}
+
+func variable(r *http.Request) {
+	shared = r.FormValue("host")
+	http.Get("https://" + shared + "/status?" + r.URL.RawQuery) // reports
+}
+
+func (s *service) field(r *http.Request) {
+	http.Get("https://" + s.host + "/before?" + r.URL.RawQuery)
+	s.host = r.FormValue("host")
+	http.Get("https://" + s.host + "/after?" + r.URL.RawQuery) // reports
+	http.Get("https://" + strings.TrimSpace(s.host) + "/after?" + r.URL.RawQuery) // reports
+}
+
+func (s *service) neighbour(r *http.Request) {
+	s.Domain = r.FormValue("domain")
+	s.Host = "api.example.com"
+	http.Get("https://" + s.Domain + "/status?" + r.URL.RawQuery) // reports
+}
+
+func (s *service) appended(r *http.Request) {
+` + strings.Repeat("\ts.host = s.host + \"a\"\n", 9) + `	http.Get("https://" + s.host + "/status?" + r.URL.RawQuery)
+}
+`
+	want := []int{}
+	for index, line := range strings.Split(code, "\n") {
+		if strings.HasSuffix(line, "// reports") {
+			want = append(want, index+1)
+		}
+	}
+	got := []int{}
+	for _, found := range (RequestControlledURLRule{}).AnalyzeUnit(parseOne(t, "handler.go", code), Context{}) {
+		got = append(got, found.Location.Line)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("reported lines = %v, want %v", got, want)
+	}
+}
+
+// TestDestinationTextStopsGrowing keeps a value that doubles on every line from filling the memory: 28 such lines once took 802 MB.
+//
+// The first loop fails as soon as a text passes the limit, before the scan of 60 lines below could exhaust the machine that runs this test.
+// Returns no value.
+func TestDestinationTextStopsGrowing(t *testing.T) {
+	shapes := []string{textVisitor}
+	for line := 1; line <= 60; line++ {
+		shapes = joinShapes(shapes, shapes)
+		if longest := len(slices.MaxFunc(shapes, func(a, b string) int { return len(a) - len(b) })); longest > 2*destinationLengthLimit {
+			t.Fatalf("text has %d characters after %d lines, want at most %d", longest, line, 2*destinationLengthLimit)
+		}
+	}
+	unit := parseOne(t, "handler.go", `package handler
+
+import "net/http"
+
+func handle(r *http.Request) {
+	target := r.FormValue("target")
+`+strings.Repeat("\ttarget += target\n", 60)+`	http.Get("https://api.example.com/" + target)
+	http.Get(target)
+}
+`)
+	findings := RequestControlledURLRule{}.AnalyzeUnit(unit, Context{})
+	if len(findings) != 1 || findings[0].Location.Line != 68 {
+		t.Fatalf("findings = %#v, want only the request on line 68, which the visitor picks completely", findings)
+	}
+}

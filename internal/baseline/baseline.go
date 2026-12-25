@@ -616,12 +616,17 @@ const DefaultFilename = "gruff-baseline.json"
 
 // RequireOverwritableDefaultPath protects outputPath before a developer regenerates the shared default baseline.
 //
-// Returns an error if the existing file is unreadable, legacy, or from another port. A missing file or a valid Go v3 file can be written.
+// Returns an error if the existing file is unreadable, legacy, from another port, or not a regular file.
+// A missing file or a valid Go v3 file can be written.
 // force lets the developer explicitly replace the file they selected.
 func RequireOverwritableDefaultPath(outputPath string, force bool) error {
 	// An explicit overwrite or an unrelated custom filename uses the writer's normal replacement behavior.
 	if force || !targetsDefaultBaselineFile(outputPath) {
 		return nil
+	}
+	// A link to a device or a pipe holds no reviews, and reading one may never end.
+	if info, err := os.Stat(outputPath); err == nil && !info.Mode().IsRegular() {
+		return fmt.Errorf("refusing to overwrite %s because it is not a regular file; remove it first", outputPath)
 	}
 	// #nosec G304 -- the caller's own explicit output path, read only to classify what is already there.
 	existing, err := os.ReadFile(outputPath)

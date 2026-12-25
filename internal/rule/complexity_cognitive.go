@@ -100,8 +100,7 @@ func (r CognitiveComplexityRule) AnalyzeUnit(unit parser.Unit, _ Context) []find
 // Two shapes are softened to avoid findings that are not worth acting on.
 // Cases of a switch, type switch or select stay at the statement's own nesting level, and an early-exit guard pays no nesting penalty.
 //
-// The statement walk skips a labelled statement and its whole body, so a loop written as L: for { } adds no points of its own.
-// Only && and || inside it still count, and only when it sits in a function literal within an if or for condition.
+// A labelled statement scores as the statement it labels, so L: for { } counts like any other loop.
 // It returns the score of the body of fn at nesting level zero, which is 0 when fn has no body.
 func cognitiveComplexity(fn *ast.FuncDecl) int {
 	return cognitiveBlockComplexity(fn.Body, 0)
@@ -126,7 +125,7 @@ func cognitiveBlockComplexity(block *ast.BlockStmt, nesting int) int {
 // An early-exit guard if drops the nesting penalty, and if and for conditions add their count of && and || operators.
 //
 // Bodies of if, else, for and range score at nesting plus one, and an else-if, case or select clause, or plain block stays at nesting.
-// Any other statement gives 0, including a labelled statement, so a loop written as L: for { } adds nothing for itself or its body.
+// A labelled statement scores as the statement it labels, and any other statement gives 0.
 func cognitiveStmtComplexity(stmt ast.Stmt, nesting int) int {
 	switch value := stmt.(type) {
 	case *ast.IfStmt:
@@ -163,8 +162,9 @@ func cognitiveStmtComplexity(stmt ast.Stmt, nesting int) int {
 		return cognitiveStmtListComplexity(value.Body, nesting)
 	case *ast.BlockStmt:
 		return cognitiveBlockComplexity(value, nesting)
+	case *ast.LabeledStmt:
+		return cognitiveStmtComplexity(value.Stmt, nesting)
 	}
-	// Every other statement scores 0, including a labelled loop such as L: for { }, whose body is never visited.
 	return 0
 }
 

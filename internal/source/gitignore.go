@@ -183,12 +183,19 @@ func (m *Matcher) matchPath(rel string, isDir bool) (bool, string) {
 // load reads and caches the .gitignore file at the given directory.
 //
 // dir is slash-separated and relative to the matcher root, with an empty string for the root itself.
-// It returns the parsed file, which may carry a parse error, or nil when the file is missing or unreadable; both outcomes are cached per dir.
+// It returns the parsed file, which may carry a parse error, or nil when the file is missing, unreadable or not a regular file.
+// Every outcome is cached per dir.
 func (m *Matcher) load(dir string) *ignoreFile {
 	if existing, ok := m.cache[dir]; ok {
 		return existing
 	}
 	ignoreFilePath := filepath.Join(m.rootAbs, filepath.FromSlash(dir), ".gitignore")
+	info, err := os.Stat(ignoreFilePath)
+	// Git can store a .gitignore that links to a device, and reading one may never end, so it counts as absent.
+	if err != nil || !info.Mode().IsRegular() {
+		m.cache[dir] = nil
+		return nil
+	}
 	data, err := os.ReadFile(ignoreFilePath)
 	// A .gitignore gruff-go cannot read, such as one with mode 000, is treated as absent: its rules do not apply and ParseErrors does not list it.
 	if err != nil {

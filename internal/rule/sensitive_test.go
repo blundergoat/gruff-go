@@ -73,6 +73,59 @@ func TestPrivateKeyRuleSkipsPrefixProseButFlagsRawBlocks(t *testing.T) {
 	}
 }
 
+// TestPrivateKeyRuleReportsEveryKindOfPrivateKey checks each label of a private key once. A public key is no secret.
+// Returns no value.
+func TestPrivateKeyRuleReportsEveryKindOfPrivateKey(t *testing.T) {
+	for label, want := range map[string]int{
+		"PRIVATE KEY": 1, "RSA PRIVATE KEY": 1, "ENCRYPTED PRIVATE KEY": 1, "OPENSSH PRIVATE KEY": 1, "PGP PRIVATE KEY BLOCK": 1, "PGP PUBLIC KEY BLOCK": 0,
+	} {
+		text := "-----BEGIN " + label + "-----\n\nlQOYBGabcdefgh\n-----END " + label + "-----\n"
+		unit := parser.Unit{File: source.File{Path: "key.asc", Type: source.FileTypeText}, Source: text}
+		if got := (PrivateKeyRule{}).AnalyzeUnit(unit, Context{}); len(got) != want {
+			t.Errorf("%s: findings = %#v, want %d", label, got, want)
+		}
+	}
+}
+
+// TestPrivateKeyRuleSkipsBlocksWithoutKey checks FAMILY-CONTRACT.md section 5 in the forms that real files use: a mask, nothing at all, or a
+// placeholder in angle brackets. Any other text between the markers and a missing or different closing marker must keep the finding.
+// Returns no value.
+func TestPrivateKeyRuleSkipsBlocksWithoutKey(t *testing.T) {
+	begin, end := "-----BEGIN RSA "+"PRIVATE KEY-----", "-----END RSA "+"PRIVATE KEY-----"
+	cases := []struct {
+		name string
+		text string
+		want int
+	}{
+		{"dots in a commented YAML block", "# key: |\n#   " + begin + "\n#   ...\n#   " + end + "\n", 0},
+		{"dots with escaped line breaks", "{\"key\": \"" + begin + `\n........\n` + end + "\"}\n", 0},
+		{"asterisks", begin + "\n****************\n" + end + "\n", 0},
+		{"capital X", begin + "\nXXXXXXXXXXXXXXXX\n" + end + "\n", 0},
+		{"two dots", begin + "\n..\n" + end + "\n", 1},
+		{"shortened key", begin + "\nMIIEvQ...\n" + end + "\n", 1},
+		{"key text after the mask", begin + "\n...\nMIIEvQIBADANBg\n" + end + "\n", 1},
+		{"empty body", begin + "\n" + end + "\n", 0},
+		{"empty body with escaped line breaks", "key: \"" + begin + `\n` + end + "\"\n", 0},
+		{"empty body after a line continuation", "b\"" + begin + "\\n\\\n    " + end + "\"\n", 0},
+		{"empty body in a doc comment", " * " + begin + "\n *\n * " + end + "\n", 0},
+		{"placeholder in angle brackets", "/// " + begin + "\n/// <Private key data here.>\n/// " + end + "\n", 0},
+		{"two placeholders", begin + "\n<first>\n<second>\n" + end + "\n", 1},
+		{"key text between tags", begin + "\n<key>MIIEvQIBADANBg</key>\n" + end + "\n", 1},
+		{"key text in angle brackets", begin + "\n<" + strings.Repeat("MIIEvQIB", 8) + ">\n" + end + "\n", 1},
+		{"empty body, closing marker of another kind", begin + "\n-----END EC " + "PRIVATE KEY-----\n", 1},
+		{"no closing marker", begin + "\n...\n", 1},
+		{"closing marker of another kind", begin + "\n...\n-----END EC " + "PRIVATE KEY-----\n", 1},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			unit := parser.Unit{File: source.File{Path: "config.yml", Type: source.FileTypeText}, Source: tt.text}
+			if got := (PrivateKeyRule{}).AnalyzeUnit(unit, Context{}); len(got) != tt.want {
+				t.Fatalf("findings = %#v, want %d", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestPrivateKeyRuleSkipsGoDelimiterManipulation avoids flagging code that
 // strips or re-wraps caller-provided PEM data without embedding key material.
 // Returns no value.
@@ -634,7 +687,7 @@ func TestRequiredLiteralIsPartOfEveryMatch(t *testing.T) {
 		want    string
 		matches []string
 	}{
-		{"private key", privateKeyPattern, "PRIVATE KEY-----", []string{rawPrivateKey, "-----BEGIN" + " PRIVATE KEY-----"}},
+		{"private key", privateKeyPattern, "PRIVATE KEY", []string{rawPrivateKey, "-----BEGIN" + " PRIVATE KEY-----", "-----BEGIN PGP" + " PRIVATE KEY BLOCK-----"}},
 		{"aws access key", awsAccessPattern, "A", []string{rawAWSKey, "ASIA" + "Q7R2M8N4P6T9V1X3"}},
 		{"jwt", jwtPattern, "eyJ", []string{rawJWT}},
 		{"connection string", connectionPattern, "", []string{rawConnectionURL, "REDIS://app:" + "pw@cache.internal/0"}},
