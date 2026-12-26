@@ -185,6 +185,7 @@ func Analyze(opts Options) (Report, error) {
 	// The baseline identity separates same-named declarations by ordinal, which only the parsed units can rank; assigning here reaches analyse and hook
 	// alike.
 	findings = finding.AssignSymbolOrdinalsFromInventory(findings, declarationPositionFor(units), sameNamedDeclarationLinesFor(units))
+	countFunctionNamesakes(findings, units)
 	// Excluded before baseline and diff so a suppressed finding is absent from scoring, exit codes, and baseline classification alike.
 	findings, suppressions := ApplySensitiveExclusions(findings, opts.SensitiveExclusions)
 	// A configured entry claims its findings first, so its count stays what the user wrote it for.
@@ -526,6 +527,31 @@ func sameNamedDeclarationLinesFor(units []parser.Unit) func(finding.Finding) []i
 			return declLines
 		}
 		return lines
+	}
+}
+
+// countFunctionNamesakes sets SymbolNamesakes on each function-length finding: how many functions in its file have exactly that name.
+//
+// A method's name includes its receiver, so a method is not a namesake of a plain function.
+// Functions of one name on the same line cannot be told apart, so their count stays zero.
+// It updates findings in place from the functions in units and returns no value.
+func countFunctionNamesakes(findings []finding.Finding, units []parser.Unit) {
+	type declaration struct{ file, name string }
+	linesByName := map[declaration][]int{}
+	for _, unit := range units {
+		for _, function := range unit.Functions {
+			key := declaration{unit.File.Path, function.Name}
+			linesByName[key] = append(linesByName[key], function.Line)
+		}
+	}
+	for index, item := range findings {
+		if item.RuleID != "size.function-length" {
+			continue
+		}
+		lines := slices.Sorted(slices.Values(linesByName[declaration{item.File, item.Symbol}]))
+		if total := len(lines); len(slices.Compact(lines)) == total {
+			findings[index].SymbolNamesakes = total
+		}
 	}
 }
 
