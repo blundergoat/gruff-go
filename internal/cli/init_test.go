@@ -132,7 +132,14 @@ allowlists:
   acceptedAbbreviations:
     - ID
     - HTTP
+selection:
+  rules: []
+  excludeRules: []
 rules:
+  size.file-length:
+    enabled: false
+    threshold: 1000
+    severity: error
   complexity.nesting-depth:
     enabled: true
     severity: warning
@@ -166,6 +173,14 @@ rules:
 	}
 	if !strings.Contains(rendered, "threshold: 4") {
 		t.Fatalf("init --force lost preserved complexity.nesting-depth threshold:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "size.file-length:\n    enabled: false") {
+		t.Fatalf("init --force lost the explicit disable:\n%s", rendered)
+	}
+	for _, field := range []string{"selection.rules", "selection.excludeRules", "rules.size.file-length.threshold", "rules.size.file-length.severity"} {
+		if !strings.Contains(stderr.String(), field) {
+			t.Fatalf("removal notice missing %q: %s", field, stderr.String())
+		}
 	}
 	if !strings.Contains(stderr.String(), "preserved existing tuning") {
 		t.Fatalf("stderr should describe preservation: %s", stderr.String())

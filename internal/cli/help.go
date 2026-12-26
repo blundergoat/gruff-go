@@ -42,7 +42,7 @@ var commandCatalogue = []commandEntry{
 	{name: "dashboard", description: "Serve the local gruff-go dashboard.", usage: "[--host host] [--port port] [--scan-timeout seconds] [--project path] [--paths csv] [--config path|--no-config] [--deep-scan-budget lines:bytes|off] [--baseline path|--no-baseline] [--diff] [--include-ignored] [--fail-on severity] [--report-interactive] [--report-editor-link none|vscode|phpstorm] [--allow-public]"},
 	{name: "help", description: "Display help for a command, or the command list if none is given."},
 	{name: "hook", description: "Emit the gruff.hook.v2 agent-hook JSON contract for edited regions.", usage: "[--format json] [--capabilities] [--config path|--no-config] [--deep-scan-budget lines:bytes|off] [--changed-ranges ranges] [--diff ref|working-tree|staged|unstaged|-] [--report-size-crossings] [--baseline path] [--fail-on severity] [--min-confidence low|medium|high] [--fail-on-new] [--fail-on-diagnostics] [--include-ignored] [path ...]"},
-	{name: "init", description: "Generate a default .gruff-go.yaml mirroring the built-in registry defaults.", usage: "[--force [--reset]]"},
+	{name: "init", description: "Generate a compact .gruff-go.yaml that inherits rule defaults.", usage: "[--force [--reset]]"},
 	{name: "list", description: "List the available commands."},
 	{name: "list-rules", description: "List gruff rules or explain one rule.", usage: "[rule-id] [--format text|json] [--config path|--no-config]"},
 	{name: "migrate-config", description: "Rewrite a 0.5 config for the current schema, writing the result to a different file.", usage: "--config path --output path [--dry-run]"},

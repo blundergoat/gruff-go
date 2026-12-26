@@ -100,7 +100,7 @@ Subcommands parse flags before, between, or after positional path arguments. Put
 | `summary` | Print a compact score, per-pillar counts, top rules, and top files. |
 | `report` | Render static HTML or JSON to stdout or `--output <file>`. |
 | `baseline` | Run a scan and write the current findings to a baseline file. |
-| `init` | Generate a default `.gruff-go.yaml`. |
+| `init` | Write a compact [`.gruff-go.yaml`](docs/configuration.md) that inherits rule defaults. |
 | `migrate-config` | Rewrite a 0.5 config for the current schema, writing the result to a different file. |
 | `check-ignore` | Report whether `paths.ignore` / gitignore would exclude given paths, and why. |
 | `list-rules [rule-id]` | Print rule metadata as text or JSON, or show details for one rule. |

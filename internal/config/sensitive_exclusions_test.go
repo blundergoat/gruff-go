@@ -258,13 +258,13 @@ func TestSensitiveExclusionsSurviveRenderRoundTrip(t *testing.T) {
 
 // TestRenderDocumentsManualSensitiveExclusionAuthoring verifies the generated config explains how to write sensitiveExclusions.
 //
-// With no existing config, it must show an empty section, say a written reason is required and mention the suppressions array.
+// With no existing config, it must say a written reason is required and mention the suppressions array.
 // It must also say entries are written by hand, so nobody expects a reported preview to become an exclusion automatically.
 // Returns no value.
 func TestRenderDocumentsManualSensitiveExclusionAuthoring(t *testing.T) {
 	rendered := string(Render(defaultDefinitions(), RenderOptions{}))
 	for _, want := range []string{
-		"sensitiveExclusions: []",
+		"sensitiveExclusions entry",
 		"requires a written reason",
 		"written by hand",
 		"suppressions array",

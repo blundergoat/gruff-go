@@ -1,7 +1,6 @@
 // Package cli implements the gruff-go command-line interface.
 //
-// Running gruff-go init writes a default .gruff-go.yaml in the working directory, mirroring the registry's per-rule defaults.
-// Each rule's enablement, severity and thresholds appear as editable values, giving adopters a starting point instead of opaque defaults.
+// A fresh file inherits rule defaults. Forced regeneration reports each redundant setting it drops.
 package cli
 
 import (
@@ -43,7 +42,7 @@ var errConfigExists = errors.New("config file already exists")
 func runInit(args []string, stdout, stderr io.Writer) int {
 	flags := flag.NewFlagSet("init", flag.ContinueOnError)
 	flags.SetOutput(stderr)
-	force := flags.Bool("force", false, "regenerate the config; project-specific tuning is preserved across the regenerate (use --reset to clobber instead)")
+	force := flags.Bool("force", false, "keep local overrides and list settings removed because they match current defaults")
 	reset := flags.Bool("reset", false, "with --force, discard existing tuning and write fresh defaults (destructive)")
 	// An unknown flag such as --forse stops init here with exit 2 before anything is written.
 	if err := parseCommandArguments(flags, args); err != nil {
@@ -77,11 +76,11 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return 1
 	}
-	if _, err := fmt.Fprintf(stdout, "wrote default config to %s (%d rules)\n", defaultConfigFileName, result.ruleCount); err != nil {
+	if _, err := fmt.Fprintf(stdout, "wrote default config to %s (%d rules available)\n", defaultConfigFileName, result.ruleCount); err != nil {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	// init --force prints this notice when the loaded config has non-empty paths.ignore, acceptedAbbreviations, rules or failOn, or a minimumSeverity.
+	// A refresh can remove every override. The notice still names the settings that now follow defaults.
 	if result.preservedNotice != "" {
 		fmt.Fprintln(stderr, result.preservedNotice)
 	}
@@ -94,9 +93,9 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 
 // writeDefaultConfigResult reports what happened during a write so the caller can render an accurate user-facing notice.
 type writeDefaultConfigResult struct {
-	// ruleCount is the number of rule blocks in the rendered output.
+	// ruleCount is the number of registered rules available to configure.
 	ruleCount int
-	// preservedNotice names the tuning categories counted in the loaded config; it can count rule overrides that exact-ID rendering then drops.
+	// preservedNotice summarises the settings after reload and names each removed default.
 	preservedNotice string
 }
 
@@ -104,7 +103,7 @@ type writeDefaultConfigResult struct {
 //
 // With force false an existing file is never touched and errConfigExists comes back; with force true it is overwritten.
 // Unless reset is true, an existing config must load successfully before the new file is rendered.
-// Returns the rendered rule count and any notice about preserved settings.
+// Returns the number of available rules and any notice about preserved or removed settings.
 //
 // The error is errConfigExists for an existing file without force, otherwise any stat, create, write or close failure, with a zero result.
 // With force, a path that exists but is not a regular file is an error too.
@@ -126,7 +125,8 @@ func writeDefaultConfig(path string, force, reset bool) (writeDefaultConfigResul
 
 	defaults := rule.Defaults()
 	definitions := defaults.Definitions()
-	opts := cfgpkg.RenderOptions{}
+	var removed []string
+	opts := cfgpkg.RenderOptions{Removed: func(key string) { removed = append(removed, key) }}
 	result := writeDefaultConfigResult{ruleCount: len(definitions)}
 	// A developer refreshing the template with --force can keep rule choices, ignore paths, audit exclusions, scan budget, and report settings.
 	if existed && force && !reset {
@@ -136,14 +136,18 @@ func writeDefaultConfig(path string, force, reset bool) (writeDefaultConfigResul
 			return writeDefaultConfigResult{}, fmt.Errorf("cannot preserve %s: %w (original kept; use migrate-config for a legacy file or --force --reset to discard it)", path, parseErr)
 		}
 		opts.Existing = preserved
-		result.preservedNotice = summarisePreserved(*preserved)
 	}
 	body := cfgpkg.Render(definitions, opts)
 	// Reload the rendered settings before a forced write so a preserved value cannot leave the user with an unusable config.
 	if opts.Existing != nil {
 		// If a quoted exclusion reason fails to round-trip, report the error while the original is still on disk.
-		if _, err := cfgpkg.Parse(body, definitions); err != nil {
+		regenerated, err := cfgpkg.Parse(body, definitions)
+		if err != nil {
 			return writeDefaultConfigResult{}, fmt.Errorf("cannot regenerate %s: %w (original kept)", path, err)
+		}
+		result.preservedNotice = summarisePreserved(regenerated)
+		if len(removed) > 0 {
+			result.preservedNotice = strings.TrimSpace(result.preservedNotice + "\nRemoved settings matching current defaults: " + strings.Join(removed, ", "))
 		}
 	}
 	// --force truncates and rewrites any existing file; without it, the exclusive create below refuses to replace one.

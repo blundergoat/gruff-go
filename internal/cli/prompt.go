@@ -111,7 +111,7 @@ func maybeBootstrapConfigInRoot(root, configPath string, noConfig bool, promptWr
 		// A read-only root, or a .gruff-go.yaml another process created after the lookup above, fails the write here and nothing is overwritten.
 		return err
 	}
-	if _, err := fmt.Fprintf(promptWriter, "wrote default config to %s (%d rules)\n", defaultConfigFileName, result.ruleCount); err != nil {
+	if _, err := fmt.Fprintf(promptWriter, "wrote default config to %s (%d rules available)\n", defaultConfigFileName, result.ruleCount); err != nil {
 		return err
 	}
 	if err := writeFreshStartSetupHint(promptWriter); err != nil {
