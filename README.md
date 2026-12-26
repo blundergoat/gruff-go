@@ -83,7 +83,7 @@ go tool gruff-go analyse --fail-on error .
 go tool gruff-go analyse --format sarif --fail-on error . > gruff.sarif
 
 # Generate a fresh-start baseline.
-go tool gruff-go analyse --generate-baseline gruff-baseline.json .
+go tool gruff-go analyse . --generate-baseline
 
 # Start the local dashboard.
 go tool gruff-go dashboard --project .
@@ -116,7 +116,7 @@ Run `go tool gruff-go help <command>` for command-specific flags.
 
 On `analyse` and `report`, omitting `--profile` is the same as using `--profile default`. Both keep the project's rule selection and scoring. Use `--profile security` to run only security and sensitive-data rules, even if project settings disable them. Only pillars with active rules count toward the profile grade.
 
-On `analyse`, `--include-rule`, `--exclude-rule`, `--include-pillar` and `--exclude-pillar` choose which rules run. With `--profile security`, the command exits with code `2` if you include a rule or pillar outside the profile or exclude every rule. Don't save your usual baseline with `--profile security` or `--include-rule`. The save replaces the whole file with only what that run found, so every other review is lost. Use a separate file name instead.
+On `analyse`, `--include-rule`, `--exclude-rule`, `--include-pillar` and `--exclude-pillar` choose which rules run. With `--profile security`, the command exits with code `2` if you include a rule or pillar outside the profile or exclude every rule. If a filtered save would discard unchecked reviews, it exits `2` and preserves the baseline. Use a separate filename for the filtered scan, or pass `--force` to discard those reviews.
 
 ### Choosing which findings to show
 
@@ -241,6 +241,12 @@ go tool gruff-go analyse --baseline gruff-baseline.json .
 ```
 
 `analyse` also applies a root `gruff-baseline.json` without `--baseline`; pass `--no-baseline` to see every finding. Matching is count-aware and line-insensitive. `gruff.baseline.v3` records each reviewed finding under a 16-hex SHA-256 `identity` (tool language, rule ID, project-relative path, and symbol plus declaration ordinal or normalized message) and an occurrence `count`. Reviewed findings stay quiet after line or metric shifts, while extra duplicates past the recorded count report as new. Older `0.5` baselines fail closed until migrated with `gruff-go baseline --migrate-baseline`. The agent hook uses the same matcher for baseline and git-base new-only filtering.
+
+Run `analyse . --generate-baseline` to save `gruff-baseline.json` at the project root. The next scan loads it automatically. In a folder shared with another Gruff tool, use a separate filename for each tool. For example, save with `--generate-baseline gruff-go-baseline.json` and load with `--baseline gruff-go-baseline.json`. Both paths start in the directory where you run the command.
+
+The receipt counts accepted occurrences. Sensitive findings and findings whose symbol contains `#` stay visible and count towards the exit status. Only these unsaved findings can trip `--fail-on` during a successful save.
+
+A narrower scan that would drop unchecked reviews exits `2` and leaves the file unchanged. Rerun the original scan or use `--force` if you intend to discard those reviews. Changed-line scans cannot save a baseline, even with `--force`.
 
 Scans limited by `--profile security` or by rule or pillar selectors still suppress reviewed findings. They leave unseen entries unresolved because the scan may have skipped the rule that found them.
 

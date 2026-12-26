@@ -910,11 +910,11 @@ func (report Report) machinePathPayload() (map[string]any, error) {
 // The path key is left out when the baseline file lies outside the project root.
 // It fails with an error when the baseline path cannot be normalized for any other reason, or when a shown finding or resolved entry path cannot.
 func (report Report) machineBaseline() (map[string]any, bool, error) {
-	if !report.Baseline.Applied {
+	if !report.Baseline.Applied && !report.Baseline.Generated {
 		return nil, false, nil
 	}
 	payload := map[string]any{
-		"applied":            true,
+		"applied":            report.Baseline.Applied,
 		"entries":            report.Baseline.Entries,
 		"generated":          report.Baseline.Generated,
 		"newFindings":        report.Baseline.NewFindings,

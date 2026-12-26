@@ -270,8 +270,12 @@ func runAnalyse(args []string, stdout, stderr io.Writer, interactive bool) int {
 		return 2
 	}
 	// Reached by gruff-go analyse --generate-baseline FILE: the scan writes a baseline instead of a report, and its exit code is the writer's.
-	if values.generateBaselinePath != "" {
-		return writeBaselineFromScan(values.baselineScan(flags.Args(), registry, ignorePaths, cfg, deepScanBudget), stdout, stderr)
+	if flagProvided(flags, "generate-baseline") {
+		scan := values.baselineScan(flags.Args(), registry, ignorePaths, cfg, deepScanBudget)
+		scan.format = values.format
+		scan.gate = analysis.ExitGate{FailOn: failOn, MinConfidence: finding.Confidence(values.gates.minConfidence), FailOnNew: values.gates.failOnNew}
+		scan.restricted = values.profile == "security" || values.executionSelectors().requested()
+		return writeBaselineFromScan(scan, stdout, stderr)
 	}
 	projectRoot, err := projectRootForScan(flags.Args(), values.configPath, values.noConfig)
 	// If the launch directory cannot be read, the run exits 2 with a project root error on stderr and no report.

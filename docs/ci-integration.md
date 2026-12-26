@@ -12,10 +12,10 @@ The install commands pin the published `v0.8.0` release. Before upgrading from `
 
 Adopting a static analysis tool on a real codebase usually buries the team in existing findings. `gruff-go` handles this with a three-step rollout:
 
-1. **First run** - generate a baseline of the current state. Don't fail the build.
+1. **First run** - review current findings before accepting them.
 
    ```bash
-   gruff-go analyse --generate-baseline gruff-baseline.json .
+   gruff-go analyse . --generate-baseline
    git add gruff-baseline.json
    git commit -m "chore: capture initial gruff-go baseline"
    ```
@@ -41,8 +41,12 @@ Adopting a static analysis tool on a real codebase usually buries the team in ex
 
    ```bash
    # In a clean-up branch.
-   gruff-go analyse --generate-baseline gruff-baseline.json .
+   gruff-go analyse . --generate-baseline
    ```
+
+Refresh the baseline with the same paths and settings used to create it. A file filter, a rule selection, a different config or a deep scan limit can leave old reviews unchecked. If a refresh would lose any of them, it exits `2` without changing the file. Use `--force` only after reviewing what will be discarded. Keep changed-line checks separate from baseline generation. The same protection applies to `baseline --out`.
+
+A successful save exits `0` when it accepts every finding. Check the receipt for sensitive findings and symbols containing `#`. They remain subject to the gate. Use `--baseline gruff-go-baseline.json` to load a file saved with `--generate-baseline gruff-go-baseline.json` when several Gruff tools share a folder.
 
 Inside a PR, prefer `--since origin/main` to scope findings to the changed region only:
 

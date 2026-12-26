@@ -464,7 +464,7 @@ func TestAnalyseGenerateBaselineWritesUsableBaseline(t *testing.T) {
 	if code := Main([]string{"analyse", "--generate-baseline", "baseline.json", "complex.go"}, &generateOut, &generateErr); code != 0 {
 		t.Fatalf("generate-baseline exit = %d, stderr = %s, stdout = %s", code, generateErr.String(), generateOut.String())
 	}
-	if !strings.Contains(generateOut.String(), "baseline: wrote 1 findings to baseline.json") {
+	if !strings.Contains(generateOut.String(), "Baseline saved to baseline.json (1 accepted") {
 		t.Fatalf("generate-baseline stdout = %s, want write confirmation", generateOut.String())
 	}
 	if _, err := os.Stat(filepath.Join(root, "baseline.json")); err != nil {

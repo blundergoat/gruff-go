@@ -343,14 +343,59 @@ func Validate(baselineFile File) error {
 
 // Write saves a baseline, creating a missing file with owner-only permissions.
 //
-// The baselineFile is rendered by Marshal and written to baselinePath; an existing file is truncated and keeps its current mode.
+// A refresh atomically replaces the writable target of baselinePath and preserves its permission bits.
 // It returns an error when marshalling or writing fails, and nil once the file is written.
 func Write(baselinePath string, baselineFile File) error {
 	baselineJSON, err := Marshal(baselineFile)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(baselinePath, baselineJSON, 0o600)
+	target, mode, err := writableTarget(baselinePath)
+	if err != nil {
+		return err
+	}
+	// Keep the old bytes until a complete file can replace them in the same directory.
+	temp, err := os.CreateTemp(filepath.Dir(target), ".gruff-baseline-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	_, writeErr := temp.Write(baselineJSON)
+	if writeErr == nil {
+		writeErr = temp.Chmod(mode)
+	}
+	closeErr := temp.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(temp.Name(), target)
+}
+
+// writableTarget returns the resolved path and permission bits for a baseline, or an error if path cannot be written.
+// A new baseline uses the owner-only mode of a freshly created temporary file.
+func writableTarget(path string) (string, os.FileMode, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		if _, statErr := os.Lstat(path); os.IsNotExist(statErr) {
+			return path, 0o600, nil
+		}
+		return "", 0, err
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return "", 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return "", 0, fmt.Errorf("cannot write baseline %s: not a regular file", path)
+	}
+	file, err := os.OpenFile(target, os.O_WRONLY, 0) // #nosec G304 -- verify the selected baseline is writable without changing its bytes.
+	if err != nil {
+		return "", 0, err
+	}
+	return target, info.Mode().Perm(), file.Close()
 }
 
 // Marshal renders readable baseline JSON with a trailing newline.
@@ -640,8 +685,11 @@ func RequireOverwritableDefaultPath(outputPath string, force bool) error {
 	}
 	file, err := Parse(existing)
 	// A valid Go v3 file can be refreshed by the same tool that will read it.
-	if err == nil && file.ToolLanguage == finding.BaselineToolLanguage {
-		return nil
+	if err == nil {
+		if file.ToolLanguage == finding.BaselineToolLanguage {
+			return nil
+		}
+		return fmt.Errorf("refusing to overwrite %s written by gruff-%s; choose a separate filename or pass --force", outputPath, file.ToolLanguage)
 	}
 	return fmt.Errorf("refusing to overwrite %s because it is not a valid Go %s baseline; migrate a 0.5 baseline with `gruff-go baseline --migrate-baseline %s --out <new path>`, or pass --force to overwrite it",
 		outputPath, SchemaVersion, outputPath)
@@ -651,6 +699,9 @@ func RequireOverwritableDefaultPath(outputPath string, force bool) error {
 func targetsDefaultBaselineFile(outputPath string) bool {
 	// A name such as GRUFF-BASELINE.JSON still means the default file on a case-insensitive disk, so it gets the same overwrite guard.
 	if strings.EqualFold(filepath.Base(outputPath), DefaultFilename) {
+		return true
+	}
+	if target, err := filepath.EvalSymlinks(outputPath); err == nil && strings.EqualFold(filepath.Base(target), DefaultFilename) {
 		return true
 	}
 	outputInfo, err := os.Stat(outputPath)
@@ -816,11 +867,11 @@ type MigrationResult struct {
 }
 
 // Migrate carries identifiable 0.5 reviews from inputPath into a separate v3 file at outputPath for gruff-go baseline --migrate-baseline.
-// It matches currentFindings to legacy rows, rebuilds v3 identities, and stamps the output with generatedAt.
+// It matches currentFindings to legacy rows, rebuilds v3 identities, stamps the output with generatedAt, and passes the proposed file to write.
 //
 // Returns the new file and accepted, occurrence, and sensitive counts. Unidentified findings never become v3 entries.
 // An empty path, a destination alias, an invalid input, or a failed write returns an error. A concurrent input change is detected after writing.
-func Migrate(inputPath, outputPath string, currentFindings []finding.Finding, generatedAt time.Time) (MigrationResult, error) {
+func Migrate(inputPath, outputPath string, currentFindings []finding.Finding, generatedAt time.Time, write func(string, File) error) (MigrationResult, error) {
 	if inputPath == "" || outputPath == "" {
 		return MigrationResult{}, fmt.Errorf("migration needs both a 0.5 input path and a separate output path")
 	}
@@ -841,7 +892,7 @@ func Migrate(inputPath, outputPath string, currentFindings []finding.Finding, ge
 	if err != nil {
 		return MigrationResult{}, err
 	}
-	if err := Write(outputPath, migrated); err != nil {
+	if err := write(outputPath, migrated); err != nil {
 		return MigrationResult{}, err
 	}
 	// The input is the retreat path; prove it survived rather than assume it.

@@ -4,10 +4,13 @@
 
 ### Changed
 
+- `analyse --generate-baseline` and `baseline --out` refuse to overwrite a baseline if a narrower scan would discard unchecked reviews. Repeat the original scan or pass `--force` to discard them.
+- `analyse --generate-baseline` now honours the CLI gate for findings the baseline cannot save.
 - `sensitive-data.private-key` also reports OpenPGP private keys.
 
 ### Fixed
 
+- A bare `--generate-baseline` now saves `gruff-baseline.json` at the project root. A missing `baseline --out` value exits `2` without creating a file named `--`.
 - **Fewer false positives in documentation rules** - `docs.missing-return-doc` accepts a summary that hands the value back in other words, such as “constructs a new sink”, “looks up the user”, “tests whether the key is set” or “fields of the user”, and an error returned by its Go name, such as `ErrCacheMiss`. `docs.missing-param-doc` matches a conventional short name to its full word, such as `dir` to “directory”.
 - **Fewer false positives in test rules**:
   - `test-quality.helper-missing-t-helper` no longer reports suite test methods, functions that fail only inside closures, or test bodies that every test calls on its own.

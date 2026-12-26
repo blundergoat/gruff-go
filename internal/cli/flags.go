@@ -35,9 +35,19 @@ scanArguments:
 			break scanArguments
 		// Flag-shaped tokens must reach FlagSet even when they follow a path.
 		case hasFlagSyntax(argument):
+			// Only analyse accepts an optional output. Leave a following source operand or flag for its own parser.
+			if flagSet.Name() == "analyse" && (argument == "--generate-baseline" || argument == "-generate-baseline") &&
+				(argumentIndex+1 == len(commandArguments) || baselineOperand(commandArguments[argumentIndex+1])) {
+				flagArguments = append(flagArguments, argument+"=")
+				continue
+			}
 			flagArguments = append(flagArguments, argument)
 			// A registered non-Boolean flag owns its next token, including a leading-dash value.
-			if flagHasSeparateValue(flagSet, argument) && argumentIndex+1 < len(commandArguments) {
+			if flagHasSeparateValue(flagSet, argument) {
+				// Let FlagSet report the missing value before the synthetic terminator can become it.
+				if argumentIndex+1 == len(commandArguments) {
+					return flagSet.Parse(flagArguments)
+				}
 				argumentIndex++
 				flagArguments = append(flagArguments, commandArguments[argumentIndex])
 			}

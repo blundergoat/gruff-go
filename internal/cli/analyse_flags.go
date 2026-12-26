@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 
@@ -30,7 +31,7 @@ type analyseFlagValues struct {
 	baselinePath         string
 	noBaseline           bool
 	generateBaselinePath string
-	// force overwrites a 0.5 baseline at the shared default path instead of refusing.
+	// force permits a destructive replacement of the baseline.
 	force         bool
 	diffBase      string
 	diffMode      string
@@ -99,23 +100,33 @@ type analyseFlagPointers struct {
 	deepScanBudget       *string
 }
 
+// baselineOperand reports whether token begins another option or names a source operand.
+// A typed JSON destination remains relative to the launch directory.
+func baselineOperand(token string) bool {
+	if strings.HasPrefix(token, "-") || strings.HasSuffix(token, ".go") {
+		return true
+	}
+	info, err := os.Stat(token)
+	return err == nil && info.IsDir()
+}
+
 // analyseFlagHasSeparateValue identifies analyse flags whose value is the next token.
 //
 // The help pre-scan uses it so a flag value spelled --help is not mistaken for a help request.
 //
 // flagArgument is one raw command-line token; its leading dashes are trimmed before the name is matched.
-// It returns true when the token has no equals sign and names a value-taking flag other than history-file, which the switch omits.
+// It returns true for required separate values. The optional baseline path leaves --help available.
 // An inline assignment, a Boolean flag or an unknown name gives false.
 func analyseFlagHasSeparateValue(flagArgument string) bool {
 	// An inline assignment leaves the following token available as a path or another flag.
 	if strings.Contains(flagArgument, "=") {
 		return false
 	}
-	// The help pre-scan reserves the next token for these flags; history-file also takes a value but is omitted here.
+	// A required value can itself look like a help flag.
 	switch strings.TrimLeft(flagArgument, "-") {
 	case "profile", "include-rule", "exclude-rule", "include-pillar", "exclude-pillar",
 		"format", "min-severity", "fail-on", "config", "baseline",
-		"generate-baseline", "diff-base", "diff", "since", "changed-ranges",
+		"diff-base", "diff", "since", "changed-ranges",
 		"changed-scope", "include-rules", "exclude-rules", "include-pillars",
 		"exclude-pillars", "report-editor-link", "deep-scan-budget",
 		"show-rule", "hide-rule", "show-pillar", "hide-pillar",
@@ -155,7 +166,7 @@ func parseAnalyseFlags(commandArguments []string, stderr io.Writer) (*flag.FlagS
 	//
 	// The error then prints at once instead of blocking on stdin in an interactive shell or hook.
 	// generateBaselineState reads only flag values, not the patch, so validating before the read is safe.
-	if *registeredFlags.generateBaselinePath != "" {
+	if flagProvided(flagSet, "generate-baseline") {
 		baselineState := registeredFlags.values(nil, false).generateBaselineState()
 		baselineState.changedRangesSet = flagProvided(flagSet, "changed-ranges")
 		if err := validateGenerateBaselineFlags(baselineState); err != nil {
@@ -216,8 +227,8 @@ func registerAnalyseFlags(flags *flag.FlagSet) analyseFlagPointers {
 	baselinePath := flags.String("baseline", "", "baseline file to apply")
 	noBaseline := flags.Bool("no-baseline", false, "do not apply any baseline; overrides --baseline")
 	baselineShow := flags.Bool("baseline-show", false, "render the unchanged and resolved baseline sets (counts are always reported)")
-	generateBaselinePath := flags.String("generate-baseline", "", "write current findings to a baseline file and exit cleanly")
-	force := flags.Bool("force", false, "overwrite a 0.5 baseline at the default path; without it a generate that would destroy the retreat path is refused")
+	generateBaselinePath := flags.String("generate-baseline", "", "save reviewed findings, defaulting to gruff-baseline.json at the project root")
+	force := flags.Bool("force", false, "allow replacing another baseline or dropping unchecked reviews")
 	diffBase := flags.String("diff-base", "", "git base ref for changed-line filtering")
 	diffMode := flags.String("diff", "", "changed-region source: working-tree, staged, unstaged, base ref, or - for unified diff on stdin")
 	since := flags.String("since", "", "git base ref for changed-region filtering")
