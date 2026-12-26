@@ -7,6 +7,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -362,5 +363,84 @@ func TestAnalyseAppliesADiscoveredBaselineAndNamesIt(t *testing.T) {
 	declined := runAnalyseReport(t, "analyse", "--format", "json", "--fail-on", "none", "--no-baseline", "complex.go")
 	if declined.Baseline.Applied || len(declined.Findings) != 1 {
 		t.Fatalf("--no-baseline baseline = %#v, findings = %#v; want the finding back", declined.Baseline, declined.Findings)
+	}
+}
+
+// TestConflictedFileIsCheckedOrRefused resolves a conflict by hand but leaves it unmerged, including with one side's exact text.
+// Unstaged runs check the whole file on analyse and hook, and staged runs refuse it by name.
+// The open conflict must not make the hook report what is already staged in another file. Returns no value.
+func TestConflictedFileIsCheckedOrRefused(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	hookRunGit(t, root, "init", "-q", "-b", "ours")
+	hookRunGit(t, root, "config", "user.email", "test@example.test")
+	hookRunGit(t, root, "config", "user.name", "test")
+	source := complexFixture()
+	commit := func(suffix string) {
+		writeFile(t, root, "complex.go", source+suffix)
+		hookRunGit(t, root, "add", "complex.go")
+		hookRunGit(t, root, "commit", "-q", "-m", "side"+suffix)
+	}
+	commit("")
+	hookRunGit(t, root, "checkout", "-q", "-b", "theirs")
+	commit("\n// theirs\n")
+	hookRunGit(t, root, "checkout", "-q", "ours")
+	commit("\n// ours\n")
+	if output, err := exec.Command("git", "-C", root, "merge", "-q", "theirs").CombinedOutput(); err == nil {
+		t.Fatalf("merge should conflict: %s", output)
+	}
+	for _, resolved := range []string{"\n// ours\n", "\n// both\n"} {
+		writeFile(t, root, "complex.go", source+resolved)
+		report := runAnalyseReport(t, "analyse", "--no-config", "--format", "json", "--fail-on", "none", "--diff", "unstaged", ".")
+		if len(report.Findings) == 0 {
+			t.Errorf("analyse skipped the conflicted file for %q", resolved)
+		}
+		if hook, code := runHookReport(t, "hook", "--no-config", "--diff", "unstaged", "."); code == 2 || len(hook.Diagnostics) != 0 {
+			t.Errorf("unstaged hook for %q: exit %d, diagnostics %+v", resolved, code, hook.Diagnostics)
+		}
+		refused, code := runBaselineGateAnalyse(t, "analyse", "--no-config", "--format", "json", "--diff", "staged", ".")
+		if code != 2 || len(refused.Findings) != 0 || len(refused.Diagnostics) != 1 || !strings.Contains(refused.Diagnostics[0].Message, "merge conflicts remain in complex.go") {
+			t.Errorf("staged analyse for %q: exit %d, diagnostics %+v", resolved, code, refused.Diagnostics)
+		}
+		hook, code := runHookReport(t, "hook", "--no-config", "--diff", "staged", ".")
+		if code != 2 || len(hook.Findings) != 0 || len(hook.Diagnostics) != 1 || !strings.Contains(hook.Diagnostics[0].Message, "merge conflicts remain in complex.go") {
+			t.Errorf("staged hook for %q: exit %d, diagnostics %+v", resolved, code, hook.Diagnostics)
+		}
+	}
+	long := "package sample\n" + strings.Repeat("var _ = 1\n", 1005)
+	writeFile(t, root, "long.go", long)
+	hookRunGit(t, root, "add", "long.go")
+	writeFile(t, root, "long.go", long+"// edited\n")
+	// Git lists an announced file as empty, and an empty file does not parse.
+	writeFile(t, root, "announced.go", source)
+	hookRunGit(t, root, "add", "-N", "announced.go")
+	if hook, code := runHookReport(t, "hook", "--no-config", "--diff", "unstaged", "long.go"); code != 0 || len(hook.Findings) != 0 || len(hook.Diagnostics) != 0 {
+		t.Errorf("staged file beside a conflict: exit %d, findings %+v, diagnostics %+v", code, hook.Findings, hook.Diagnostics)
+	}
+}
+
+// TestPipedPatchReportsIntroducedFileLength pipes patches for one overlong file. Its length is news only when the patch adds or renames it.
+// An ordinary edit keeps hiding the finding, because the patch has no earlier version to compare. Returns no value.
+func TestPipedPatchReportsIntroducedFileLength(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	lines := "package sample\n" + strings.Repeat("var _ = 1\n", 1005)
+	writeFile(t, root, "long.go", lines)
+	edit := "--- a/%s\n+++ b/long.go\n@@ -3 +3 @@\n-var _ = 2\n+var _ = 1\n"
+	renamed := "diff --git a/old.go b/long.go\nsimilarity index 99%\nrename from old.go\nrename to long.go\n"
+	added := "diff --git a/long.go b/long.go\nnew file mode 100644\n--- /dev/null\n+++ b/long.go\n@@ -0,0 +1,1006 @@\n+"
+	for name, example := range map[string]struct {
+		patch string
+		want  bool
+	}{
+		"added":              {patch: added + strings.ReplaceAll(strings.TrimSuffix(lines, "\n"), "\n", "\n+") + "\n", want: true},
+		"renamed":            {patch: strings.Replace(renamed, "99%", "100%", 1), want: true},
+		"renamed and edited": {patch: renamed + strings.Replace(edit, "%s", "old.go", 1), want: true},
+		"edited":             {patch: "diff --git a/long.go b/long.go\n" + strings.Replace(edit, "%s", "long.go", 1), want: false},
+	} {
+		report, code := runHookReportWithStdin(t, example.patch, "hook", "--no-config", "--diff", "-", ".")
+		if code == 2 || (findHookFinding(report, "size.file-length") != nil) != example.want {
+			t.Errorf("%s: exit %d, want file length %t, diagnostics %+v", name, code, example.want, report.Diagnostics)
+		}
 	}
 }

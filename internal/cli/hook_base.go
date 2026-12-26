@@ -354,6 +354,7 @@ func hookFindingBaselineFromFindings(priorFindings []finding.Finding) (hookFindi
 // hookBaseTreeish selects the prior git tree used for user-facing new-only results.
 //
 // Working-tree and staged modes use HEAD, unstaged uses the index tree, and any other mode is taken as an explicit ref.
+// While a merge conflict remains, Git cannot write the index as a tree, so unstaged lists the staged files instead (see conflictedIndex).
 // Empty or stdin modes intentionally have no base.
 //
 // diffMode is the hook's diff mode; scanContext and projectRoot go to gitWriteTree, which writes the index tree for unstaged mode.
@@ -367,8 +368,11 @@ func hookBaseTreeish(scanContext context.Context, projectRoot, diffMode string) 
 	case "working-tree", "staged":
 		return "HEAD", true, nil
 	case "unstaged":
+		if hasMergeConflict(scanContext, projectRoot) {
+			return conflictedIndex, true, nil
+		}
 		indexTree, err := gitWriteTree(scanContext, projectRoot)
-		// If git cannot write the index tree, as mid-merge with unresolved conflicts, --diff unstaged gets a fatal baseline diagnostic and exit 2.
+		// If git cannot write the index tree, --diff unstaged gets a fatal baseline diagnostic and exit 2.
 		if err != nil {
 			return "", false, err
 		}

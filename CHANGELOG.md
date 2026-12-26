@@ -11,6 +11,7 @@
 - `analyse --generate-baseline` now honours the CLI gate for findings the baseline cannot save.
 - `sensitive-data.private-key` also reports OpenPGP private keys.
 - `init` and `summary` suggest `analyse . --generate-baseline` and then a plain `analyse .`, because `analyse` finds `gruff-baseline.json` on its own.
+- `hook --diff -` now reports whole-file findings, such as `size.file-length`, for files that the patch adds, renames or copies, so `--fail-on` can stop on them. For files that the patch only edits, they stay hidden.
 
 ### Fixed
 
@@ -45,6 +46,8 @@
   - `security.tls-insecure-config` skips `InsecureSkipVerify: true` when the same literal supplies a `VerifyConnection` callback that can refuse a connection.
 - `complexity.cognitive` and `complexity.nesting-depth` now measure labelled loops, which they used to skip together with everything inside them. A function with a labelled loop can cross the limit for the first time.
 - A config file, `.gitignore` or default baseline that is a pipe or a link to a device no longer makes gruff-go hang or run out of memory. Scans treat such a file as missing, and `init --force` and `--generate-baseline` do not overwrite it.
+- `analyse` and `hook` no longer skip a file with merge conflicts or stop with an unrelated error. `--diff unstaged` checks the whole file, and `--diff staged` exits `2` and names the file.
+- `hook --report-size-crossings` now compares functions that share a name in the order they appear, and only if both versions have the same number of them. Adding or removing one no longer looks like growth.
 
 ## v0.8.0 - 2026-12-24
 

@@ -379,9 +379,10 @@ func mirrorAliasedChanges(changed diff.ChangedLines, physicalPaths []string, ali
 		return changed
 	}
 	mirrored := diff.ChangedLines{
-		Base:        changed.Base,
-		LinesByFile: map[string]map[int]struct{}{},
-		WholeFiles:  map[string]struct{}{},
+		Base:            changed.Base,
+		LinesByFile:     map[string]map[int]struct{}{},
+		WholeFiles:      map[string]struct{}{},
+		IntroducedFiles: map[string]struct{}{},
 	}
 	for index, physical := range physicalPaths {
 		alias, ok := aliases[index]
@@ -416,6 +417,11 @@ func mirrorChangedPrefix(dst *diff.ChangedLines, changed diff.ChangedLines, from
 	for file := range changed.WholeFiles {
 		if rewritten, matched := rewriteAliasPath(file, fromPath, prefix, toPath); matched {
 			dst.WholeFiles[rewritten] = struct{}{}
+		}
+	}
+	for file := range changed.IntroducedFiles {
+		if rewritten, matched := rewriteAliasPath(file, fromPath, prefix, toPath); matched {
+			dst.IntroducedFiles[rewritten] = struct{}{}
 		}
 	}
 }

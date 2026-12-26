@@ -31,10 +31,10 @@ func hookFindings(currentFindings []finding.Finding, ruleDefinitions []rule.Defi
 	}
 	for _, currentFinding := range candidates {
 		findingScope := hookScope(currentFinding)
-		// File/project findings need a prior base because no edited line anchors them.
+		// File/project findings need a prior base because no edited line anchors them. A file that a piped patch introduces is the exception.
 		if changedScopeEnabled && (findingScope == "file" || findingScope == "project") {
 			// Without a base, the hook cannot attribute the whole-file issue to this edit, so it is hidden and counted as suppressed.
-			if !hookBaseline.enabled {
+			if !hookBaseline.enabled && (findingScope != "file" || !diff.FileIntroduced(changedLines, currentFinding.File)) {
 				changedScopeSuppressed++
 				continue
 			}
@@ -51,15 +51,19 @@ func hookFindings(currentFindings []finding.Finding, ruleDefinitions []rule.Defi
 }
 
 // functionSize holds a function-length rule's adjusted line measurement and native band.
+// namesakes counts the functions of that name in the file, short ones included.
 type functionSize struct {
-	lines int
-	limit int
-	band  string
+	lines     int
+	limit     int
+	band      string
+	namesakes int
 }
 
 // crossedBy reports whether current grew from the lower band into the upper band under the same line limit.
+// Functions that share a name pair up in file order, so the pair counts only when both versions hold as many of them.
 func (prior functionSize) crossedBy(current functionSize) bool {
-	return prior.band == "lower" && current.band == "upper" && prior.limit == current.limit && current.lines > prior.lines
+	return prior.band == "lower" && current.band == "upper" && prior.limit == current.limit && current.lines > prior.lines &&
+		prior.namesakes > 0 && prior.namesakes == current.namesakes
 }
 
 // uniqueFunctionSizes returns a map from each declaration identity in findings to its function length, limit and band.
@@ -82,7 +86,7 @@ func uniqueFunctionSizes(findings []finding.Finding) map[string]functionSize {
 			sizes[key] = functionSize{}
 			continue
 		}
-		sizes[key] = functionSize{lines: lines, limit: limit, band: band}
+		sizes[key] = functionSize{lines: lines, limit: limit, band: band, namesakes: candidate.SymbolNamesakes}
 	}
 	return sizes
 }

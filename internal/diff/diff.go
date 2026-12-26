@@ -32,6 +32,8 @@ type ChangedLines struct {
 	LinesByFile map[string]map[int]struct{}
 	// WholeFiles marks files where every current finding should be considered changed, such as new and untracked files.
 	WholeFiles map[string]struct{}
+	// IntroducedFiles marks the paths a patch adds a file at, or renames or copies one to, even when it also edits that file.
+	IntroducedFiles map[string]struct{}
 	// ChangedFiles is the sorted union of file paths in LinesByFile and WholeFiles.
 	ChangedFiles []string
 }
@@ -54,7 +56,7 @@ var hunkPattern = regexp.MustCompile(`@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@
 // Tracking hunk line counts keeps unchanged context lines out of ChangedLines and prevents added "++ " content from hijacking file headers.
 type patchParseState struct {
 	currentFile, renameTarget, headerDest                        string
-	wholeFile, modeChange, deleted, inHunk, hunkSawBody          bool
+	wholeFile, newFile, modeChange, deleted, inHunk, hunkSawBody bool
 	sourcePrefix                                                 byte // Possible Git path prefix, or 0 when the patch has none.
 	oldRemaining, newRemaining, newLine, hunkStart, hunkNewCount int
 }
@@ -92,9 +94,10 @@ func FromGit(ctx context.Context, root string, base string, paths []string) (Cha
 // An empty mode or working-tree diffs HEAD against the working tree when HEAD exists (so staged and unstaged edits share live disk line numbers),
 // falling back to staged plus unstaged diffs in an unborn repository. Staged or unstaged gives only that diff, and other modes name a base revision.
 // Untracked files under paths, or all of root when paths is empty, join the working-tree and base-revision results as wholly changed.
+// A file with an unresolved merge conflict is wholly changed in unstaged mode, and staged mode refuses it.
 //
 // It returns ChangedLines with Base set to mode or, by default, working-tree.
-// It returns an error if a required Git command fails in root or if a file selected by staged mode has unstaged edits.
+// It returns an error if a required Git command fails in root or if a file selected by staged mode has unstaged edits or a merge conflict.
 func FromMode(ctx context.Context, root string, mode string, paths []string) (ChangedLines, error) {
 	switch mode {
 	case "", "working-tree":
@@ -120,6 +123,14 @@ func FromMode(ctx context.Context, root string, mode string, paths []string) (Ch
 		}
 		return Merge("working-tree", staged, unstaged, WholeFiles("working-tree", untracked)), nil
 	case "staged":
+		conflicted, err := conflictedFiles(ctx, root, paths)
+		if err != nil {
+			return ChangedLines{}, err
+		}
+		// The index holds two or three versions of a conflicted file, so there is no staged version to check.
+		if len(conflicted) > 0 {
+			return ChangedLines{}, fmt.Errorf("staged changes cannot be checked while merge conflicts remain in %s; resolve and stage them, or use --diff unstaged", strings.Join(conflicted, ", "))
+		}
 		staged, err := gitDiff(ctx, root, mode, gitDiffArgs("--cached"), paths)
 		if err != nil {
 			return ChangedLines{}, err
@@ -129,7 +140,23 @@ func FromMode(ctx context.Context, root string, mode string, paths []string) (Ch
 		}
 		return staged, nil
 	case "unstaged":
-		return gitDiff(ctx, root, mode, gitDiffArgs(), paths)
+		conflicted, err := conflictedFiles(ctx, root, paths)
+		if err != nil {
+			return ChangedLines{}, err
+		}
+		if len(conflicted) == 0 {
+			return gitDiff(ctx, root, mode, gitDiffArgs(), paths)
+		}
+		// Git describes a conflicted file against both sides at once, which is not a line patch, so check that file whole.
+		selection := appendGitPathArgs(nil, paths)
+		for _, file := range conflicted {
+			selection = append(selection, ":(exclude,literal)"+file)
+		}
+		edited, err := gitDiff(ctx, root, mode, gitDiffArgs(), selection)
+		if err != nil {
+			return ChangedLines{}, err
+		}
+		return Merge(mode, edited, WholeFiles(mode, conflicted)), nil
 	default:
 		// Any other mode is taken as a revision, so a mistyped mode such as stagd reaches git as a revision name and fails there.
 		revisionLines, err := FromGit(ctx, root, mode, paths)
@@ -177,10 +204,11 @@ func WholeFiles(base string, files []string) ChangedLines {
 // Merge combines multiple changed-line sets while preserving whole-file scope.
 //
 // It returns a new ChangedLines with base as Base holding the union of sets; a file whole in any set stays whole and drops its line hunks.
-// With no sets, both maps and ChangedFiles are empty.
+// With no sets, every map and ChangedFiles are empty.
 func Merge(base string, sets ...ChangedLines) ChangedLines {
-	merged := ChangedLines{Base: base, LinesByFile: map[string]map[int]struct{}{}, WholeFiles: map[string]struct{}{}}
+	merged := ChangedLines{Base: base, LinesByFile: map[string]map[int]struct{}{}, WholeFiles: map[string]struct{}{}, IntroducedFiles: map[string]struct{}{}}
 	for _, set := range sets {
+		maps.Copy(merged.IntroducedFiles, set.IntroducedFiles)
 		for file := range set.WholeFiles {
 			merged.WholeFiles[file] = struct{}{}
 			delete(merged.LinesByFile, file)
@@ -204,7 +232,7 @@ func Merge(base string, sets ...ChangedLines) ChangedLines {
 // It returns ChangedLines with base as Base. New and binary files are marked whole, and other files collect their added-side hunk lines.
 // A pure-deletion hunk records its anchor line instead. Deleted files are skipped, and an empty patch gives empty maps.
 func Parse(base string, patch []byte) ChangedLines {
-	result := ChangedLines{Base: base, LinesByFile: map[string]map[int]struct{}{}, WholeFiles: map[string]struct{}{}}
+	result := ChangedLines{Base: base, LinesByFile: map[string]map[int]struct{}{}, WholeFiles: map[string]struct{}{}, IntroducedFiles: map[string]struct{}{}}
 	state := patchParseState{}
 	for _, raw := range bytes.Split(bytes.TrimSuffix(patch, []byte("\n")), []byte("\n")) {
 		parsePatchLine(&result, &state, strings.TrimSuffix(string(raw), "\r"))
@@ -787,12 +815,13 @@ func parsePatchLine(result *ChangedLines, state *patchParseState, line string) {
 		finishSection(result, state)
 		header := strings.TrimPrefix(line, "diff --git ")
 		state.currentFile, state.renameTarget = "", ""
-		state.wholeFile, state.modeChange, state.deleted = false, false, false
+		state.wholeFile, state.newFile, state.modeChange, state.deleted = false, false, false, false
 		state.sourcePrefix = gitSourcePrefix(gitHeaderSourcePath(header))
 		state.headerDest = gitHeaderDestPath(header, state.sourcePrefix)
 	// Git gives no line numbers for binary edits. Keep the whole destination so the parser can still report invalid source.
 	case strings.HasPrefix(line, "new file mode "), isBinaryMarker(line):
 		state.wholeFile = true
+		state.newFile = state.newFile || strings.HasPrefix(line, "new file mode ")
 	case strings.HasPrefix(line, "new mode "):
 		state.modeChange = true
 	case strings.HasPrefix(line, "deleted file mode "):
@@ -814,9 +843,10 @@ func parsePatchLine(result *ChangedLines, state *patchParseState, line string) {
 	case strings.HasPrefix(line, "+++ "):
 		finishHunk(result, state)
 		state.currentFile = parseNewFile(line, state.sourcePrefix)
+		// The source header above marks the file whole only when there is no earlier file, so either condition makes this path a new one.
+		markParsedFile(result, state.currentFile, state.wholeFile, state.wholeFile || state.renameTarget != "")
 		state.renameTarget = ""
 		state.sourcePrefix = 0
-		markParsedFile(result, state.currentFile, state.wholeFile)
 	case state.currentFile != "" && strings.HasPrefix(line, "@@ "):
 		finishHunk(result, state)
 		beginHunk(state, line)
@@ -830,11 +860,11 @@ func finishSection(result *ChangedLines, state *patchParseState) {
 	if state.currentFile == "" && !state.deleted {
 		switch {
 		case state.renameTarget != "":
-			markParsedFile(result, state.renameTarget, true)
+			markParsedFile(result, state.renameTarget, true, true)
 		case state.wholeFile && state.headerDest != "":
-			markParsedFile(result, state.headerDest, true)
+			markParsedFile(result, state.headerDest, true, state.newFile)
 		case state.modeChange && state.headerDest != "":
-			markParsedFile(result, state.headerDest, false)
+			markParsedFile(result, state.headerDest, false, false)
 		}
 	}
 	state.renameTarget, state.headerDest = "", ""
@@ -957,10 +987,14 @@ func finishHunk(result *ChangedLines, state *patchParseState) {
 
 // markParsedFile records a non-empty destination file in result for whole-file or line-level review.
 // When wholeFile is true, file joins WholeFiles. Otherwise it gets an empty LinesByFile entry if absent. An empty file name is ignored.
+// When introduced is true, the patch creates file or renames or copies another one to it, so it joins IntroducedFiles too.
 // Returns no value.
-func markParsedFile(result *ChangedLines, file string, wholeFile bool) {
+func markParsedFile(result *ChangedLines, file string, wholeFile, introduced bool) {
 	if file == "" {
 		return
+	}
+	if introduced {
+		result.IntroducedFiles[file] = struct{}{}
 	}
 	if wholeFile {
 		result.WholeFiles[file] = struct{}{}
@@ -1012,6 +1046,15 @@ func MatchesFinding(item finding.Finding, changed ChangedLines) bool {
 		}
 	}
 	return RangeChanged(changed, item.File, item.Location.Line, item.Location.EndLine)
+}
+
+// FileIntroduced reports whether a patch from stdin adds file, or renames or copies another file to it.
+//
+// Such a patch has no earlier version to compare, but this path had no whole-file finding before it.
+// It is false for every Git mode in changed, because those compare with an earlier version instead.
+func FileIntroduced(changed ChangedLines, file string) bool {
+	_, introduced := changed.IntroducedFiles[file]
+	return introduced && changed.Base == "stdin"
 }
 
 // FileChanged reports whether any hunk or whole-file marker exists for file.
@@ -1135,6 +1178,20 @@ func appendGitPathArgs(args []string, paths []string) []string {
 		return append(args, ".")
 	}
 	return append(args, paths...)
+}
+
+// conflictedFiles lists the files under paths, or all of root when paths is empty, that have an unresolved merge conflict.
+// Editing a file does not resolve it; only git add or git rm does. ctx can cancel the lookup.
+//
+// It returns sorted paths relative to root, empty when no merge is unfinished, or an error when Git cannot read the index.
+func conflictedFiles(ctx context.Context, root string, paths []string) ([]string, error) {
+	output, err := runGitCommand(ctx, root, "git diff", appendGitPathArgs([]string{"diff", "--name-only", "--diff-filter=U", "--relative", "-z", "--"}, paths))
+	if err != nil {
+		return nil, err
+	}
+	conflicted := splitNullPaths(output)
+	slices.Sort(conflicted)
+	return slices.Compact(conflicted), nil
 }
 
 // CheckStagedFiles asks Git whether changedFiles under root have unstaged edits. An empty list skips Git, and ctx can cancel the check.

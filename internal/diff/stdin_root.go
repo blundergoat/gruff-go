@@ -400,10 +400,15 @@ func countExistingFiles(repoRoot string, dirPrefix string, paths []string) int {
 
 // remapChangedLines projects every file key in changed through transform, dropping entries for which transform returns false.
 func remapChangedLines(changed ChangedLines, transform func(string) (string, bool)) ChangedLines {
-	remapped := ChangedLines{Base: changed.Base, LinesByFile: map[string]map[int]struct{}{}, WholeFiles: map[string]struct{}{}}
+	remapped := ChangedLines{Base: changed.Base, LinesByFile: map[string]map[int]struct{}{}, WholeFiles: map[string]struct{}{}, IntroducedFiles: map[string]struct{}{}}
 	for file := range changed.WholeFiles {
 		if target, ok := transform(file); ok && target != "" {
 			remapped.WholeFiles[target] = struct{}{}
+		}
+	}
+	for file := range changed.IntroducedFiles {
+		if target, ok := transform(file); ok && target != "" {
+			remapped.IntroducedFiles[target] = struct{}{}
 		}
 	}
 	for file, lines := range changed.LinesByFile {
