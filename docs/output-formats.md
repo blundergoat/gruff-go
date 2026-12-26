@@ -10,19 +10,30 @@ Compact terminal-friendly output:
 
 ```text
 gruff-go 0.8.0 analyse
-Composite: A (99.00 / 100)
-Findings: 1 total · 0 error · 1 warning · 0 advisory
+Composite: A (95.83 / 100)
+Findings: 1 total · 0 error · 0 warning · 1 advisory
+Status: complete
+Files: 1 checked · 0 skipped · list: paths.extensions.go.paths.scanned
+Review: 1 active · 0 baselined
 schema: gruff.analysis.v3
-files: 65 scanned, 6 skipped
-score coverage: size
-score caveat: Composite grade is driven by 1 score-impacting pillar; clean pillars mean no above-threshold findings from configured rules, not broad risk coverage.
+files: 1 scanned, 0 skipped
+score coverage: complexity
+score caveat: Composite grade is driven by 1 score-impacting pillar; clean pillars mean no above-threshold findings from configured rules, not broad risk coverage. Grade A averages higher-scoring pillars alongside failing (F) pillar: complexity.
 complexity distribution: finding-only
 findings:
-- [warning] internal/foo/bar.go:42 complexity.cyclomatic - function cyclomatic complexity is 31, above threshold 20
+- [advisory] complex.go:6 complexity.cognitive - function cognitive complexity is 26, above threshold 25
 exit: 1
 ```
 
 The text format is intentionally terse. For human review of a full run, prefer `--format html` and open it in a browser.
+
+### Reading a scan
+
+Both `analyse` and `summary` use the project’s `gruff-baseline.json`. To see reviewed findings, run `gruff-go summary --no-baseline .`. To use another file, run `gruff-go summary --baseline reviews.json .`. The grade excludes baselined findings. An incompatible baseline exits with code 2.
+
+Read the status below the finding counts. A complete scan checked the selected files. An empty selection has no grade and can still have project findings. A partial scan grades only the files it checked. A failed scan has no grade. Both incomplete states exit with code 2. See `paths.extensions.go.paths.scanned` in the JSON report for the paths counted by `analysedFiles`.
+
+The terminal lists security and sensitive-data findings first, then other errors, then the remaining findings. It shows up to ten examples per selected missing-documentation rule and counts the rest. Use `gruff-go analyse --format json .` for every active finding. SARIF and hook results also retain all rows.
 
 ### Summary scan surface
 

@@ -158,8 +158,7 @@ func WriteSummaryText(writer io.Writer, report analysis.Report, opts SummaryOpti
 	if err := writeFreshStartHint(writer, report); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintf(writer, "exit: %d\n", report.Summary.ExitCode)
-	return err
+	return writeTextExit(writer, report)
 }
 
 // summaryFileCounts records the scan categories shown in human-readable summary output.
@@ -228,6 +227,9 @@ func countSummaryFiles(analysisReport analysis.Report) summaryFileCounts {
 func writeSummaryBaseline(writer io.Writer, summary analysis.BaselineSummary) error {
 	if !summary.Applied {
 		return nil
+	}
+	if err := writeTextAppliedBaseline(writer, summary); err != nil {
+		return err
 	}
 	_, err := fmt.Fprintf(writer, "baseline: %d new, %d unchanged, %d resolved\n",
 		summary.NewFindings, summary.UnchangedFindings, summary.ResolvedFindings)
@@ -519,12 +521,15 @@ func gradeOrNA(grade *string) string {
 // It matches the gruff-ts reference port byte for byte; only the language token and data differ across ports.
 //
 // Both lines go to writer from report, and a nil composite prints n/a with a nothing-evaluated note instead of a grade and score.
-// It returns the first write error, or nil once the Findings line is written.
+// It returns the first write error, or nil once the tally and coverage lines are written.
 func writeCompositeBlock(writer io.Writer, report analysis.Report) error {
 	counts := severityCounts(report)
+	files := countSummaryFiles(report)
+	checked := files.parsedGoFiles + files.scannedTextFiles + files.degradedGoFiles
+	status := scanStatus(report, checked)
 	// A run that evaluated nothing has no composite to render, and printing 100.00 here is exactly what let an empty directory read as perfect before
 	// the scoring change.
-	if report.Score.Composite == nil {
+	if report.Score.Composite == nil || status == "failed" {
 		if _, err := fmt.Fprintf(writer, "Composite: n/a (nothing evaluated)\n"); err != nil {
 			return err
 		}
@@ -533,7 +538,10 @@ func writeCompositeBlock(writer io.Writer, report analysis.Report) error {
 	}
 	_, err := fmt.Fprintf(writer, "Findings: %d total · %d error · %d warning · %d advisory\n",
 		counts.total, counts.error, counts.warning, counts.advisory)
-	return err
+	if err != nil {
+		return err
+	}
+	return writeScanStatus(writer, report, status, checked)
 }
 
 // summaryInputs renders the run's input paths for the scanned line, falling back to "." when the slice is empty.

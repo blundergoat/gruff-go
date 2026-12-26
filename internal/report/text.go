@@ -7,6 +7,8 @@ package report
 import (
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -39,8 +41,7 @@ func WriteText(writer io.Writer, report analysis.Report) error {
 	if err := writeTextBaselineStatus(writer, report.Baseline); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintf(writer, "exit: %d\n", report.Summary.ExitCode)
-	return err
+	return writeTextExit(writer, report)
 }
 
 // writeTextSuppressions writes the family suppression total with one clause per suppression row, so no accepted suppression is invisible.
@@ -213,7 +214,7 @@ func writeTextDiagnostics(writer io.Writer, diagnostics []analysis.Diagnostic) e
 	return nil
 }
 
-// writeTextFindings emits one line per finding in the order produced by the analyser.
+// writeTextFindings prints prioritized examples and a count for each limited documentation rule.
 //
 // writer receives a findings heading and one dash line per entry in findings, giving severity, file, line when known, rule ID and message.
 // An empty findings slice writes findings: none instead; the error of the first write that fails is returned, otherwise nil.
@@ -225,7 +226,8 @@ func writeTextFindings(writer io.Writer, findings []finding.Finding) error {
 	if _, err := fmt.Fprintln(writer, "findings:"); err != nil {
 		return err
 	}
-	for _, item := range findings {
+	visible, omitted := terminalFindings(findings)
+	for _, item := range visible {
 		location := ""
 		if item.Location != nil && item.Location.Line > 0 {
 			location = fmt.Sprintf(":%d", item.Location.Line)
@@ -233,6 +235,11 @@ func writeTextFindings(writer io.Writer, findings []finding.Finding) error {
 		// FAMILY-CONTRACT section 1 fixes this dash line for every port: dash, severity in brackets, file:line, rule ID, dash, message.
 		// The shared shape lets a reader compare findings across gruff ports.
 		if _, err := fmt.Fprintf(writer, "- [%s] %s%s %s - %s\n", item.Severity, item.File, location, item.RuleID, item.Message); err != nil {
+			return err
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(omitted)) {
+		if _, err := fmt.Fprintf(writer, "Omitted: %s · %d more. Full list: analyse --format json\n", id, omitted[id]); err != nil {
 			return err
 		}
 	}

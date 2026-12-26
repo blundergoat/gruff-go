@@ -140,6 +140,8 @@ For example, `--include-rules docs.package-comment` means `--show-rule docs.pack
 
 `go tool gruff-go report --format <fmt>` accepts `html` and `json`. See [`docs/output-formats.md`](https://github.com/blundergoat/gruff-go/blob/main/docs/output-formats.md) for schema details and HTML flags.
 
+Both `analyse` and `summary` use the project’s `gruff-baseline.json`. To see reviewed findings, run `gruff-go summary --no-baseline .`. To use another file, run `gruff-go summary --baseline reviews.json .`.
+
 ## Exit Codes
 
 | Code | Meaning |

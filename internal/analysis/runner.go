@@ -145,7 +145,7 @@ func Analyze(opts Options) (Report, error) {
 	diagnostics := []Diagnostic{}
 	// When every explicit input path is skipped, this reports it as fatal; advisory hook mode leaves it off and stays quiet.
 	if opts.ReportAllSkippedInputs {
-		diagnostics = append(diagnostics, diagnosticsFromAllSkippedInputs(opts.Paths, discovery)...)
+		diagnostics = append(diagnostics, diagnosticsFromAllSkippedInputs(root, opts.Paths, discovery)...)
 	}
 	changed, diffSummary, diagnostics := resolveChangedScope(ctx, root, discovery.Files, diagnostics, opts)
 	parsedScope, err := parseScopedDiscovery(ctx, scopedParseInput{

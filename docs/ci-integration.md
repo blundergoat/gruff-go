@@ -228,6 +228,8 @@ repos:
 
 ## Threshold knobs
 
+`analyse` and `summary` both load `gruff-baseline.json` at the project root. Use `gruff-go summary --no-baseline .` to include reviewed findings or `gruff-go summary --baseline reviews.json .` to select a file. An old baseline or one from another tool causes exit `2`. Treat a partial scan as incomplete even if the grade is high. The `summary --fail-on` gate counts active findings only.
+
 The one flag most CI configurations end up tuning:
 
 - `--fail-on` - the binary default is **per command**, not a single value: `advisory` for the gating command (`analyse`) and `none` for `summary` and the artifact generators (`report`, `dashboard`). A CI job that gates on `summary` passes `--fail-on` or sets `failOn.summary`. [`configuration.md`](configuration.md#failon) carries the authoritative table. `advisory` is the broadest gate: every finding can fail the run. `warning` narrows the gate to warning and error findings; `error` narrows it to error findings only; `none` disables finding-driven exit `1`.

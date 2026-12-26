@@ -1,6 +1,9 @@
 gruff-go 0.8.0 analyse
 Composite: A (95.83 / 100)
 Findings: 1 total · 0 error · 0 warning · 1 advisory
+Status: complete
+Files: 1 checked · 0 skipped · list: paths.extensions.go.paths.scanned
+Review: 1 active · 0 baselined
 schema: gruff.analysis.v3
 files: 1 scanned, 0 skipped
 score coverage: complexity
