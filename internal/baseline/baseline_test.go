@@ -385,7 +385,7 @@ func TestMigrationPreservesTheRetreatPath(t *testing.T) {
 	}
 	moved := ordinary("process", 30)
 	run := []finding.Finding{moved, ordinary("unreviewed", 90)}
-	if _, err := Migrate(inputPath, inputPath, run, stamp); err == nil || !strings.Contains(err.Error(), "same file") {
+	if _, err := Migrate(inputPath, inputPath, run, stamp, Write); err == nil || !strings.Contains(err.Error(), "same file") {
 		t.Fatalf("same-path migration = %v, want refusal", err)
 	}
 	linkPath := filepath.Join(root, "link.json")
@@ -393,11 +393,11 @@ func TestMigrationPreservesTheRetreatPath(t *testing.T) {
 	if err := os.Symlink(inputPath, linkPath); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if _, err := Migrate(inputPath, linkPath, run, stamp); err == nil || !strings.Contains(err.Error(), "resolves to the input") {
+	if _, err := Migrate(inputPath, linkPath, run, stamp, Write); err == nil || !strings.Contains(err.Error(), "resolves to the input") {
 		t.Fatalf("symlink migration = %v, want refusal", err)
 	}
 	outputPath := filepath.Join(root, "gruff-baseline.json")
-	result, err := Migrate(inputPath, outputPath, run, stamp)
+	result, err := Migrate(inputPath, outputPath, run, stamp, Write)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,7 +501,7 @@ func TestMigrationRefusesAnAmbiguousInput(t *testing.T) {
 	}
 
 	outputPath := filepath.Join(root, "migrated.json")
-	_, err := Migrate(inputPath, outputPath, []finding.Finding{ordinary("Process", 10)}, time.Now().UTC())
+	_, err := Migrate(inputPath, outputPath, []finding.Finding{ordinary("Process", 10)}, time.Now().UTC(), Write)
 
 	if err == nil || !strings.Contains(err.Error(), "more than one row container") {
 		t.Fatalf("migration error = %v, want a refusal naming the containers", err)
@@ -533,7 +533,7 @@ func TestMigrationRefusesAHardLinkedOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Migrate(inputPath, outputPath, []finding.Finding{ordinary("Process", 10)}, time.Now().UTC())
+	_, err := Migrate(inputPath, outputPath, []finding.Finding{ordinary("Process", 10)}, time.Now().UTC(), Write)
 
 	if err == nil || !strings.Contains(err.Error(), "resolves to the input path") {
 		t.Fatalf("migration error = %v, want a refusal naming the resolved path", err)
@@ -740,7 +740,7 @@ func TestMigrationMatchesLegacyMetricFindingsByContractStableIdentity(t *testing
 		t.Fatal(err)
 	}
 
-	result, err := Migrate(oldPath, newPath, []finding.Finding{currentFinding}, stamp)
+	result, err := Migrate(oldPath, newPath, []finding.Finding{currentFinding}, stamp, Write)
 	if err != nil {
 		t.Fatalf("Migrate error = %v", err)
 	}
