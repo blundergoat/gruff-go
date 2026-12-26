@@ -27,10 +27,6 @@ import (
 // It returns the process exit code: 2 when a flag is invalid or config loading, deep-scan budget parsing, analysis or writing the digest fails.
 // Otherwise it returns the analysis summary's ExitCode, which the analysis derives from the resolved fail-on threshold; 0 means the gate passed.
 func runSummary(args []string, stdout, stderr io.Writer, interactive bool) int {
-	if helpRequested(args, summaryFlagHasSeparateValue) {
-		writeCommandHelp("summary", commandUsages["summary"], stdout, ansiStyler{})
-		return 0
-	}
 	flags := flag.NewFlagSet("summary", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() { writeCommandHelp("summary", commandUsages["summary"], stderr, ansiStyler{}) }

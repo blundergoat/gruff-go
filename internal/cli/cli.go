@@ -60,6 +60,10 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	// Left to the flag parser, a help request would print to stderr and exit 2 as if the user had made a mistake.
+	if commandUsages[args[0]] != "" && commandHelpRequested(args[0], args[1:]) {
+		return helpForCommand(args[0], stdout, stderr, stdoutStyle, stderrStyle)
+	}
 	if exitCode, handled := runScanCommand(args, stdout, stderr, interactive); handled {
 		return exitCode
 	}
@@ -117,7 +121,7 @@ func runSupportCommand(args []string, stdout, stderr io.Writer, stdoutStyle, std
 		return 0
 	case "help", "-h", "--help":
 		// gruff-go help analyse shows that command's help; plain gruff-go help, -h, or --help prints the full usage to stdout and exits 0.
-		if len(args) > 1 {
+		if len(args) > 1 && args[1] != "-h" && args[1] != "--help" {
 			return helpForCommand(args[1], stdout, stderr, stdoutStyle, stderrStyle)
 		}
 		usage(stdout, stdoutStyle)
@@ -223,15 +227,11 @@ func (values analyseFlagValues) baselineScan(paths []string, registry rule.Regis
 
 // runAnalyse executes the analyse subcommand and renders the scan report.
 //
-// args follow the command name; stdout receives help and the report, stderr receives errors, and interactive reaches config loading.
+// args follow the command name; stdout receives the report, stderr receives errors, and interactive reaches config loading.
 //
-// It returns 0 after help and 2 when flags, selectors, config, targets, analysis, or the report write fail.
+// It returns 2 when flags, selectors, config, targets, analysis, or the report write fail.
 // A baseline run returns the writer's exit code, and a completed scan the report summary's exit code.
 func runAnalyse(args []string, stdout, stderr io.Writer, interactive bool) int {
-	if analyseHelpRequested(args) {
-		writeCommandHelp("analyse", commandUsages["analyse"], stdout, ansiStyler{})
-		return 0
-	}
 	flags, values, ok := parseAnalyseFlags(args, stderr)
 	// An unknown or malformed flag, such as --formt json, has already been explained on stderr, so the run exits 2.
 	if !ok {

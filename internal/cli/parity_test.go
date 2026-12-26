@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -233,8 +234,8 @@ func TestSummaryCommandSuggestsGeneratedBaseline(t *testing.T) {
 		t.Fatalf("summary exit = %d, want 0 when no gate was asked for; stderr = %s", code, errBuf.String())
 	}
 	for _, fragment := range []string{
-		"fresh start: gruff-go analyse --generate-baseline gruff-baseline.json \"complex path.go\"",
-		"then scan with: gruff-go analyse --baseline gruff-baseline.json \"complex path.go\"",
+		"fresh start: gruff-go analyse \"complex path.go\" --generate-baseline",
+		"then scan with: gruff-go analyse \"complex path.go\"\n",
 	} {
 		if !strings.Contains(out.String(), fragment) {
 			t.Fatalf("summary missing %q; got: %s", fragment, out.String())
@@ -351,7 +352,64 @@ func TestCommandCatalogueReachesEverySurface(t *testing.T) {
 			if code := Main([]string{"help", entry.name}, &out, &errBuf); code != 0 {
 				t.Errorf("help %s exit = %d, stderr = %s", entry.name, code, errBuf.String())
 			}
+			assertHelpFlagShowsSameScreen(t, entry.name, out.String())
+			// A new flag needs a description as well as a place on the usage line.
+			for _, flagName := range flagInUsage.FindAllString(entry.usage, -1) {
+				if !regexp.MustCompile(`(?m)^  ` + flagName + ` +\S`).MatchString(out.String()) {
+					t.Errorf("help %s does not describe %s", entry.name, flagName)
+				}
+			}
 		}
+	}
+}
+
+// TestHelpRequestsNeverLookLikeMistakes checks help requests that a first-time user can type in an unexpected place.
+//
+// init --force --help must not write a config, and a file named --help after -- is still a path.
+// Returns no value.
+func TestHelpRequestsNeverLookLikeMistakes(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	for _, args := range [][]string{{"init", "--force", "--help"}, {"init", "--help", "--force"}, {"list-rules", "docs.missing-param-doc", "-h"}, {"help", "--help"}} {
+		var out, errBuf bytes.Buffer
+		if code := Main(args, &out, &errBuf); code != 0 || out.Len() == 0 || errBuf.Len() > 0 {
+			t.Errorf("%v exit = %d, stdout = %q, stderr = %q; want help on stdout and exit 0", args, code, out.String(), errBuf.String())
+		}
+	}
+	if entries, err := os.ReadDir(root); err != nil || len(entries) > 0 {
+		t.Errorf("help requests wrote %v (error %v); want no files", entries, err)
+	}
+
+	var out, errBuf bytes.Buffer
+	if code := Main([]string{"check-ignore", "--no-config", "--", "--help"}, &out, &errBuf); code == 0 || strings.Contains(out.String(), "Options:") {
+		t.Errorf("check-ignore -- --help exit = %d, stdout = %q; want the path checked", code, out.String())
+	}
+}
+
+// TestAnalyzeHelpMatchesAnalyse checks that both spellings describe their flags the same way, including the default gate.
+// Returns no value.
+func TestAnalyzeHelpMatchesAnalyse(t *testing.T) {
+	var british, american, errBuf bytes.Buffer
+	Main([]string{"analyse", "--help"}, &british, &errBuf)
+	Main([]string{"analyze", "--help"}, &american, &errBuf)
+	if want := strings.ReplaceAll(british.String(), "gruff-go analyse", "gruff-go analyze"); american.String() != want {
+		t.Errorf("analyze --help = %q, want %q", american.String(), want)
+	}
+	if !strings.Contains(american.String(), "advisory (default)") {
+		t.Errorf("analyze --help does not name its default gate: %q", american.String())
+	}
+}
+
+// assertHelpFlagShowsSameScreen fails t unless command --help prints wantHelp to stdout, stays quiet on stderr and exits 0.
+//
+// A help request that exits 2 looks like a usage error to a first-time user and to scripts.
+// Returns no value.
+func assertHelpFlagShowsSameScreen(t *testing.T, command, wantHelp string) {
+	t.Helper()
+	var out, errBuf bytes.Buffer
+	code := Main([]string{command, "--help"}, &out, &errBuf)
+	if code != 0 || errBuf.Len() > 0 || out.String() != wantHelp {
+		t.Errorf("%s --help exit = %d, stderr = %q, stdout = %q; want exit 0 and %q", command, code, errBuf.String(), out.String(), wantHelp)
 	}
 }
 

@@ -227,13 +227,13 @@ func summarisePreserved(cfg cfgpkg.Config) string {
 
 // writeFreshStartSetupHint points new adopters at the first-run baseline flow without creating a baseline implicitly.
 //
-// stdout receives two lines: the analyse --generate-baseline command and the analyse --baseline scan, both using defaultBaselineFileName.
+// stdout receives two lines: the command that saves the default baseline and the plain scan, which applies that file on its own.
 // Returns an error when either write to stdout fails, and nil once both lines are written.
 func writeFreshStartSetupHint(stdout io.Writer) error {
-	if _, err := fmt.Fprintf(stdout, "fresh start for existing findings: gruff-go analyse --generate-baseline %s .\n", defaultBaselineFileName); err != nil {
+	if _, err := fmt.Fprintln(stdout, "fresh start for existing findings: gruff-go analyse . --generate-baseline"); err != nil {
 		return err
 	}
-	if _, err := fmt.Fprintf(stdout, "then scan with: gruff-go analyse --baseline %s .\n", defaultBaselineFileName); err != nil {
+	if _, err := fmt.Fprintln(stdout, "then scan with: gruff-go analyse ."); err != nil {
 		return err
 	}
 	return nil

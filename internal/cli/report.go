@@ -65,10 +65,6 @@ func (p reportDisplayFlagPointers) parse(definitions []rule.Definition) (analysi
 //
 // Returns the analysis summary exit code once the report is written, or 2 for any flag, config, analysis or report-writing failure.
 func runReport(args []string, stdout, stderr io.Writer, interactive bool) int {
-	if helpRequested(args, reportFlagHasSeparateValue) {
-		writeCommandHelp("report", commandUsages["report"], stdout, ansiStyler{})
-		return 0
-	}
 	flags := flag.NewFlagSet("report", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() { writeCommandHelp("report", commandUsages["report"], stderr, ansiStyler{}) }

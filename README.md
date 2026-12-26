@@ -76,8 +76,14 @@ go tool gruff-go summary .
 # Inspect the current module.
 go tool gruff-go analyse .
 
-# Raise the failure floor while exploring an existing codebase.
-go tool gruff-go analyse --fail-on error .
+# Gate on warning and error findings.
+go tool gruff-go analyse --fail-on warning .
+
+# Check your unstaged edits. If git fails, the command fails too, instead of passing on an empty patch.
+(set -o pipefail; git diff | go tool gruff-go analyse --diff - --fail-on warning)
+
+# Check a coding agent's edits. Low-confidence findings are reported but do not fail the check.
+go tool gruff-go hook --diff working-tree --fail-on warning --min-confidence medium .
 
 # Emit SARIF for code scanning.
 go tool gruff-go analyse --format sarif --fail-on error . > gruff.sarif

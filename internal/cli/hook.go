@@ -57,18 +57,13 @@ type hookFlagValues struct {
 
 // runHook executes the agent-hook JSON contract with advisory finding exits.
 //
-// commandArguments holds the hook's flags and paths; stdout gets help, capability or report JSON, and stderr gets errors and warnings.
+// commandArguments holds the hook's flags and paths; stdout gets capability or report JSON, and stderr gets errors and warnings.
 //
-// It returns 0 for help, capabilities or an unblocked report, 1 when hookExitCode blocks, and 2 when analysis reports exit code 2.
+// It returns 0 for capabilities or an unblocked report, 1 when hookExitCode blocks, and 2 when analysis reports exit code 2.
 //
 // It also returns 2 for flag, format, config, budget or analysis failures and for failed capability or report JSON writes.
 // Non-degradable changed-region or baseline errors also return 2, after writeHookFatal emits the fatal payload.
 func runHook(commandArguments []string, stdout, stderr io.Writer) int {
-	// A help request returns guidance without scanning the user's project.
-	if hookHelpRequested(commandArguments) {
-		writeCommandHelp("hook", commandUsages["hook"], stdout, ansiStyler{})
-		return 0
-	}
 	hookFlags, parsedFlags := parseHookFlags(commandArguments, stderr)
 	// Invalid flags stop before emitting a misleading hook report.
 	if !parsedFlags {

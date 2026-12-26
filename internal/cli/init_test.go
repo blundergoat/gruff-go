@@ -47,7 +47,7 @@ func TestInitWritesDefaultConfigFile(t *testing.T) {
 	if !strings.Contains(stdout.String(), "wrote default config to .gruff-go.yaml") {
 		t.Fatalf("stdout missing confirmation line: %s", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "gruff-go analyse --generate-baseline gruff-baseline.json .") {
+	if !strings.Contains(stdout.String(), "gruff-go analyse . --generate-baseline\nthen scan with: gruff-go analyse .\n") {
 		t.Fatalf("stdout missing baseline fresh-start hint: %s", stdout.String())
 	}
 	if _, err := os.Stat(filepath.Join(root, "gruff-baseline.json")); !os.IsNotExist(err) {
@@ -388,7 +388,7 @@ func TestBootstrapPromptCreatesConfigOnYes(t *testing.T) {
 	if !strings.Contains(stderr.String(), "wrote default config to .gruff-go.yaml") {
 		t.Fatalf("stderr missing write confirmation: %s", stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "gruff-go analyse --generate-baseline gruff-baseline.json .") {
+	if !strings.Contains(stderr.String(), "gruff-go analyse . --generate-baseline\nthen scan with: gruff-go analyse .\n") {
 		t.Fatalf("stderr missing baseline fresh-start hint: %s", stderr.String())
 	}
 }

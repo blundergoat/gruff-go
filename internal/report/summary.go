@@ -262,10 +262,10 @@ func writeFreshStartHint(writer io.Writer, report analysis.Report) error {
 		return nil
 	}
 	inputs := summaryCommandInputs(report.Run.Inputs)
-	if _, err := fmt.Fprintf(writer, "fresh start: gruff-go analyse --generate-baseline gruff-baseline.json %s\n", inputs); err != nil {
+	if _, err := fmt.Fprintf(writer, "fresh start: gruff-go analyse %s --generate-baseline\n", inputs); err != nil {
 		return err
 	}
-	_, err := fmt.Fprintf(writer, "then scan with: gruff-go analyse --baseline gruff-baseline.json %s\n", inputs)
+	_, err := fmt.Fprintf(writer, "then scan with: gruff-go analyse %s\n", inputs)
 	return err
 }
 
