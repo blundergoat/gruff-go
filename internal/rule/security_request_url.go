@@ -163,10 +163,6 @@ func (OpenRedirectRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Findi
 	scanFindings := []finding.Finding{}
 	// Review each handler separately so each reported location stays tied to one response.
 	forEachRequestFunc(unit.AST, httpPackageAliases, func(requestScope *requestTaintScope, functionBody *ast.BlockStmt) {
-		settledTargets := routedSiteSettled
-		if requestScope.passesRequestOn() {
-			settledTargets = redirectSiteSettled
-		}
 		ast.Inspect(functionBody, func(syntaxNode ast.Node) bool {
 			// Skip nested closures here; only those declaring their own named request parameter receive a separate scan.
 			if _, isNestedFunction := syntaxNode.(*ast.FuncLit); isNestedFunction {
@@ -188,7 +184,7 @@ func (OpenRedirectRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Findi
 				return true
 			}
 			// The visitor cannot leave the site when it is settled before their text, as in an HTTPS upgrade or "/login?next=" + r.URL.Path.
-			if requestScope.siteIsSettled(redirectTarget, candidateCall.Pos(), settledTargets) {
+			if requestScope.siteIsSettled(redirectTarget, candidateCall.Pos(), redirectSiteSettled) {
 				return true
 			}
 			constraintOptions := destinationConstraintOptions{additionalValidatorTokens: redirectDestinationTokens, stringPackageAliases: stringsPackageAliases}

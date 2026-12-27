@@ -185,10 +185,12 @@ func (opts baselineScanOptions) checkReplacement(scan analysis.Report, file base
 			return err
 		}
 		if override {
-			stillReported, err = opts.normalReviews(root, normal, ignored, cfg)
+			var comparison []analysis.Diagnostic
+			stillReported, comparison, err = opts.normalReviews(root, normal, ignored, cfg)
 			if err != nil {
 				return err
 			}
+			scan.Diagnostics = append(scan.Diagnostics, comparison...)
 		}
 	}
 	count := opts.uncheckedCount(scan, lost, file, enabledRules(normal), stillReported)
@@ -269,29 +271,29 @@ func enabledRules(registry rule.Registry) map[string]bool {
 
 // normalReviews compares only a potentially destructive config override with the project's usual settings.
 // root and the same targets keep identities stable. registry, ignored and cfg come from ordinary discovery.
-// It returns occurrence counts or an error if the normal scan cannot establish them.
-func (opts baselineScanOptions) normalReviews(root string, registry rule.Registry, ignored []string, cfg cfgpkg.Config) (map[string]int, error) {
+// It returns occurrence counts and diagnostics identifying files the ordinary scan could not check in full, or an error if that scan fails.
+func (opts baselineScanOptions) normalReviews(root string, registry rule.Registry, ignored []string, cfg cfgpkg.Config) (map[string]int, []analysis.Diagnostic, error) {
 	budget, err := resolveDeepScanBudget("", cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	scan, err := analysis.Analyze(analysis.Options{Root: root, Paths: targetsForRoot(root, opts.paths), Registry: registry, IgnorePaths: ignored,
 		IncludeIgnored: opts.includeIgnored, SensitiveExclusions: sensitiveExclusionsFor(cfg), DeepScanBudget: budget})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if scan.Summary.ExitCode == 2 {
-		return nil, fmt.Errorf("cannot verify reviews with the project's settings")
+		return nil, nil, fmt.Errorf("cannot verify reviews with the project's settings")
 	}
 	normal, err := baseline.FromFindings(scan.Findings)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	counts := map[string]int{}
 	for _, row := range normal.Occurrences {
 		counts[row.Identity] = row.Count
 	}
-	return counts, nil
+	return counts, scan.Diagnostics, nil
 }
 
 // shellSafePath matches a filename the shell parses as one literal argument without quotes.

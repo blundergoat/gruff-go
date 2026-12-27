@@ -96,13 +96,25 @@ import "crypto/sha1"
 var keyGUID = []byte("258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
 
 func acceptKey(challengeKey string) []byte {
+	_ = sha1.Sum([]byte(challengeKey))
 	hash := sha1.New()
 	hash.Write([]byte(challengeKey))
 	hash.Write(keyGUID)
 	return hash.Sum(nil)
 }
 `,
-			want: 0,
+			want: 1,
+		},
+		{
+			name: "websocket handshake written through io",
+			code: `package sample
+import ("crypto/sha1"; writer "io")
+func acceptKey(challengeKey string) []byte {
+	hash := sha1.New()
+	writer.WriteString(hash, challengeKey)
+	writer.WriteString(hash, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+	return hash.Sum(nil)
+}`, want: 0,
 		},
 		{
 			name: "cache key",

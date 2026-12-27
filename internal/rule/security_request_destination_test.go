@@ -11,8 +11,7 @@ import (
 
 // TestDestinationSiteSettledBeforeVisitorText checks both request rules on targets that mix fixed text with request data.
 //
-// A path of //evil.example is another site to a browser, so the request's own path is safe only behind a host, a folder or a question mark,
-// or used whole in a handler that a router chose by that path.
+// Routing a request does not establish that its decoded path is a local redirect target.
 // Returns no value.
 func TestDestinationSiteSettledBeforeVisitorText(t *testing.T) {
 	cases := []struct {
@@ -33,10 +32,10 @@ func TestDestinationSiteSettledBeforeVisitorText(t *testing.T) {
 		{"write to a value without a name", `target := r.FormValue("page")
 	(<-boxes).label = "sent"
 	http.Redirect(w, r, "/pages/"+target, 302)`, 0},
-		{"own path with a slash added", `http.Redirect(w, r, r.URL.Path+"/", 301)`, 0},
+		{"own path with a slash added", `http.Redirect(w, r, r.URL.Path+"/", 301)`, 1},
 		{"own URL with a slash added to its path", `target := *r.URL
 	target.Path += "/"
-	http.Redirect(w, r, target.String(), 301)`, 0},
+	http.Redirect(w, r, target.String(), 301)`, 1},
 		{"own URL with a fixed path", `target := *r.URL
 	target.Path = "/login"
 	http.Redirect(w, r, target.String(), 302)`, 0},
@@ -47,7 +46,7 @@ func TestDestinationSiteSettledBeforeVisitorText(t *testing.T) {
 	}
 	visits.count(w, r)
 	page(w, "index")
-	profiler.ServeHTTP(w, r)`, 0},
+	profiler.ServeHTTP(w, r)`, 1},
 
 		{"own path in middleware", `if r.URL.Path != "/" {
 		http.Redirect(w, r, r.URL.Path+"/", 301)

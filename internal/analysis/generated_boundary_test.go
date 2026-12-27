@@ -1,6 +1,8 @@
 package analysis
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -40,6 +42,13 @@ func TestAnalyzeExplicitAllSkippedInputReportsDiagnostic(t *testing.T) {
 		!strings.Contains(diagnostic.Message, "source=generated") ||
 		!strings.Contains(diagnostic.Message, "--include-ignored") {
 		t.Fatalf("diagnostic message missing remediation detail: %q", diagnostic.Message)
+	}
+	if err := os.Symlink("generated.go", filepath.Join(root, "alias.go")); err != nil {
+		t.Skipf("file symlinks unavailable: %v", err)
+	}
+	linked, err := Analyze(Options{Paths: []string{"alias.go"}, Registry: rule.Defaults(), FailOn: finding.FailThresholdNone, ReportAllSkippedInputs: true})
+	if err != nil || linked.Summary.ExitCode != 2 || len(linked.Diagnostics) != 1 || linked.Diagnostics[0].File != diagnostic.File {
+		t.Fatalf("explicit link to skipped source: %+v, error %v", linked.Diagnostics, err)
 	}
 }
 

@@ -30,11 +30,6 @@ var redirectSiteSettled = regexp.MustCompile(`^[^\x03\x04]*(?:$|[?#]|[^:/\\\x01\
 	`|^/[^/\\\x01-\x04]` +
 	`|^(?:(?:https?|\x01):)?//[^/\\?#\x03\x04]+[/\x03]`)
 
-// routedSiteSettled also matches the request's own path or URL used whole, as in r.URL.Path + "/".
-//
-// It is for handlers that a router chose by that path, which keeps out a path of //evil.example. Middleware can run before any router.
-var routedSiteSettled = regexp.MustCompile(redirectSiteSettled.String() + `|^[\x01\x02]*\x03[^\x04]*(?:$|[?#&])`)
-
 // requestSiteSettled matches a request URL whose host a visitor cannot choose. The host the visitor asked for counts as their choice here.
 var requestSiteSettled = regexp.MustCompile(`^[^\x02-\x04]*(?:$|[?#]|[^:/\\\x02-\x04][/\x03])|^\x01[^\x02-\x04]*&`)
 
@@ -88,29 +83,6 @@ func (s *requestTaintScope) siteIsSettled(destination ast.Expr, position token.P
 		hasRequestData = hasRequestData || strings.ContainsAny(shape, textHost+textPath+textVisitor)
 	}
 	return hasRequestData
-}
-
-// passesRequestOn reports whether the function hands its request to a handler it was given, as middleware does with next.ServeHTTP(w, r)
-// or next(w, r).
-//
-// A handler declared with var does not count, since a routed function can serve one fixed page through it.
-func (s *requestTaintScope) passesRequestOn() bool {
-	passesOn := false
-	ast.Inspect(s.body, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok || len(call.Args) != 2 {
-			return !passesOn
-		}
-		handler, members := flattenChain(call.Fun)
-		request, _ := flattenChain(call.Args[1])
-		if handler == nil || handler.Obj == nil || handler.Obj.Kind != ast.Var || !s.isRequestIdentifier(request) {
-			return true
-		}
-		_, isDeclared := handler.Obj.Decl.(*ast.ValueSpec)
-		passesOn = !isDeclared && (len(members) == 0 || members[len(members)-1] == "ServeHTTP")
-		return !passesOn
-	})
-	return passesOn
 }
 
 // shapesOf returns every text that expression can be at site, with a mark for each part the source does not spell out.

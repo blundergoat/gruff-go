@@ -21,6 +21,10 @@ func diagnosticsFromAllSkippedInputs(root string, inputs []string, discovery sou
 			input = filepath.Join(root, input)
 		}
 		explicit[filepath.Clean(input)] = true
+		// Discovery records the target of a symlink the caller named explicitly.
+		if target, err := filepath.EvalSymlinks(input); err == nil {
+			explicit[target] = true
+		}
 	}
 	var diagnostics []Diagnostic
 	for _, skipped := range discovery.Skipped {

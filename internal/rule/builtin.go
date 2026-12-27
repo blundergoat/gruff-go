@@ -32,9 +32,8 @@ const (
 // secretPattern is the compiled regex used by SensitiveDataRule to flag secret-like assignments.
 var secretPattern = regexp.MustCompile(secretAssignmentPattern)
 
-// dottedWords matches a value that names something instead of holding a secret, such as process.env.OPENAI_API_KEY or guide/access/secret.md.
-// Random text of this length has a digit, and a password has no reason to join its words with dots.
-var dottedWords = regexp.MustCompile(`^\+?[A-Za-z_/-]+(?:\.[A-Za-z_/-]+)+\+?$`)
+// environmentReference matches an explicit environment lookup in a configuration or code sample.
+var environmentReference = regexp.MustCompile(`^process\.env\.[A-Za-z_][A-Za-z0-9_]*$`)
 
 // FileLengthRule is size.file-length: it flags a Go file whose substantive lines exceed MaxLines.
 //
@@ -622,7 +621,7 @@ func (SensitiveDataRule) Definition() Definition {
 // For a Go unit, only code-bearing lines whose value starts with a quote or backtick count; any other unit skips comment lines.
 //
 // It returns at most one finding per line, for the first assignment on it that counts. An assignment does not count when
-// isPlaceholderSecretAssignment or isDocumentedSample accepts it, when its value is dottedWords, or when it names an AWS secret inside its ARN.
+// isPlaceholderSecretAssignment or isDocumentedSample accepts it, when it names an environment variable or documentation page, or when it names an AWS secret inside its ARN.
 // The result is empty, not nil, when nothing matches.
 func (r SensitiveDataRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
 	findings := []finding.Finding{}
@@ -652,7 +651,9 @@ func (r SensitiveDataRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Fi
 				continue
 			}
 			// A placeholder, or a vendor-documented sample such as AWS's example key pasted from its docs, is not a credential.
-			if value := secretAssignmentValue(match); isPlaceholderSecretAssignment(match) || isDocumentedSample(value) || dottedWords.MatchString(value) {
+			value := secretAssignmentValue(match)
+			docLink := strings.HasPrefix(strings.TrimSpace(line), "- ") && !goSecretAssignmentLooksLiteral(match) && strings.Contains(value, "/") && strings.HasSuffix(value, ".md")
+			if isPlaceholderSecretAssignment(match) || isDocumentedSample(value) || environmentReference.MatchString(value) || docLink {
 				continue
 			}
 			metadata := map[string]any{

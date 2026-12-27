@@ -61,6 +61,48 @@ func TestBaselineWriteCoverage(t *testing.T) {
 	}
 }
 
+// TestBoundedProjectComparison protects a saved review when a looser override hides it
+// and the project's ordinary scan skips deep analysis. Returns nothing.
+func TestBoundedProjectComparison(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	const config = "schemaVersion: gruff-go.config.v0.1\nrules:\n  complexity.cognitive:\n    threshold: 5\n"
+	writeFile(t, root, ".gruff-go.yaml", config)
+	writeFile(t, root, "loose.yaml", strings.Replace(config, "threshold: 5", "threshold: 200", 1))
+	writeFile(t, root, "sample.go", complexFixture())
+	save := []string{"analyse", "--include-rule", "complexity.cognitive", "--generate-baseline", "reviews.json"}
+	if out, diagnostic, status := runGoldenCLI(save...); status != 0 || !strings.Contains(out, "1 accepted") {
+		t.Fatal(status, out, diagnostic)
+	}
+	before, err := os.ReadFile("reviews.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, ".gruff-go.yaml", config+"deepScanBudget:\n  enabled: true\n  maxLines: 1\n  maxBytes: 99\n")
+	_, diagnostic, status := runGoldenCLI(append(save, "--config", "loose.yaml")...)
+	after, err := os.ReadFile("reviews.json")
+	if status != 2 || !strings.Contains(diagnostic, "--force") || err != nil || !bytes.Equal(before, after) {
+		t.Fatal(status, diagnostic, err)
+	}
+}
+
+// TestBaselineInputOperands checks both flag orders with force. The CLI must preserve the
+// source bytes and write the default baseline. It returns nothing.
+func TestBaselineInputOperands(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	for name, contents := range map[string]string{"go.mod": "module example.org/sample\n\ngo 1.24\n", "settings.yaml": "workers: 2\n"} {
+		writeFile(t, root, name, contents)
+		for _, args := range [][]string{{"--generate-baseline", name}, {name, "--generate-baseline"}} {
+			out, diagnostic, status := runGoldenCLI(append([]string{"analyse", "--no-config", "--force"}, args...)...)
+			after, err := os.ReadFile(name)
+			if status != 0 || !strings.Contains(out, "gruff-baseline.json") || err != nil || string(after) != contents {
+				t.Fatal(args, status, out, diagnostic, err)
+			}
+		}
+	}
+}
+
 // TestChildCannotRetireParentReview verifies that a different file with the same relative name
 // cannot discharge a parent review. It returns nothing and checks the refusal and retained bytes through t.
 func TestChildCannotRetireParentReview(t *testing.T) {

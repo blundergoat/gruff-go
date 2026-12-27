@@ -5,6 +5,7 @@
 package rule
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/blundergoat/gruff-go/internal/parser"
@@ -49,7 +50,11 @@ func TestSensitiveDataRuleSkipsConfigCommentsAndPlaceholders(t *testing.T) {
 	if got := (SensitiveDataRule{}).AnalyzeUnit(realCredential, Context{}); len(got) != 1 {
 		t.Fatalf("real uncommented credential should still flag, got %#v", got)
 	}
-	// A signed token has dots too, but its parts hold digits.
+	// A dotted password still needs review.
+	realCredential.Source = `password = "` + strings.Join([]string{"ordinary", "dotted", "sample", "words"}, ".") + "\"\n"
+	if got := (SensitiveDataRule{}).AnalyzeUnit(realCredential, Context{}); len(got) != 1 {
+		t.Fatalf("dotted words alone do not identify a reference, got %d findings", len(got))
+	}
 	realCredential.Source = `access_token = "` + secretPatternFixtureValue() + "." + secretPatternFixtureValue() + "\"\n"
 	if got := (SensitiveDataRule{}).AnalyzeUnit(realCredential, Context{}); len(got) != 1 {
 		t.Fatalf("credential with dots should still flag, got %#v", got)

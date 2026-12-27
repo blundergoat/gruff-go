@@ -369,14 +369,14 @@ func (w *discoveryWalker) visitDir(current string) error {
 //
 // path is the absolute file path; explicit marks a directly named input, exempt from path ignores after VCS internals but not generated-Go checks.
 //
-// A default minified-name skip is recorded only when classify accepts the file, so unsupported minified assets stay silent.
+// A default minified-name skip is recorded only when Classify accepts the file, so unsupported minified assets stay silent.
 // Any other unsupported file, such as notes.md, is listed in Skipped only if an ignore rule excludes it; otherwise addFile drops it silently.
 // Returns no value.
 func (w *discoveryWalker) visitFile(path string, explicit bool) {
 	rel := displayPath(w.rootAbs, path)
 	if decision := w.decideIgnore(rel, false, explicit); decision.Ignored {
 		// Only the default minified-name skip needs a supported file; config, .gitignore and other default skips are recorded for any file.
-		if _, eligible := classify(path); eligible || decision.Source != OriginDefault || decision.Reason != minifiedReason {
+		if _, eligible := Classify(path); eligible || decision.Source != OriginDefault || decision.Reason != minifiedReason {
 			w.result.Skipped = append(w.result.Skipped, decision.skippedPath(rel))
 		}
 		return
@@ -502,7 +502,7 @@ func (w *discoveryWalker) fallbackIgnoredDirPath(rel string, isDir bool) (string
 // Returns no value.
 func (w *discoveryWalker) addFile(path string) {
 	rel := displayPath(w.rootAbs, path)
-	fileType, ok := classify(path)
+	fileType, ok := Classify(path)
 	if !ok {
 		return
 	}
@@ -542,13 +542,13 @@ func hasWindowsDrivePrefix(path string) bool {
 	return path[1] == ':' && (path[2] == '/' || path[2] == '\\')
 }
 
-// classify returns the FileType for a path from its extension or base name, with true when gruff-go analyses that type.
+// Classify returns the FileType for a path from its extension or base name, with true when gruff-go analyses that type.
 //
 // Ignoring extension case, .go is Go; .json, .yaml, .yml, .toml, .ini, .xml, .env and .txt are text, as are remaining names starting with .env.
 //
 // go.mod and go.sum are matched by base name as text, so the dependency-posture rules can read go.mod.
 // Any other file, such as README.md or app.js, gives an empty type and false and is never analysed.
-func classify(path string) (FileType, bool) {
+func Classify(path string) (FileType, bool) {
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext == ".go" {
 		return FileTypeGo, true

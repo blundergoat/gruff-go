@@ -15,6 +15,7 @@ import (
 	"github.com/blundergoat/gruff-go/internal/analysis"
 	cfgpkg "github.com/blundergoat/gruff-go/internal/config"
 	"github.com/blundergoat/gruff-go/internal/finding"
+	"github.com/blundergoat/gruff-go/internal/source"
 )
 
 // analyseFlagValues is the parsed analyse command state after validation, holding what the user typed after gruff-go analyse.
@@ -100,14 +101,15 @@ type analyseFlagPointers struct {
 	deepScanBudget       *string
 }
 
-// baselineOperand reports whether token begins another option or names a source operand.
-// A typed JSON destination remains relative to the launch directory.
+// baselineOperand returns true when token is another option or a path to scan.
+// A separate .json filename is a destination. --generate-baseline=PATH can name any destination.
 func baselineOperand(token string) bool {
-	if strings.HasPrefix(token, "-") || strings.HasSuffix(token, ".go") {
+	if strings.HasPrefix(token, "-") {
 		return true
 	}
 	info, err := os.Stat(token)
-	return err == nil && info.IsDir()
+	_, scanned := source.Classify(token)
+	return (err == nil && info.IsDir()) || (scanned && !strings.HasSuffix(strings.ToLower(token), ".json"))
 }
 
 // analyseFlagHasSeparateValue identifies analyse flags whose value is the next token.
