@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestDestinationSiteSettledBeforeVisitorText checks both request rules on targets that mix fixed text with request data.
@@ -212,5 +213,32 @@ func handle(r *http.Request) {
 	findings := RequestControlledURLRule{}.AnalyzeUnit(unit, Context{})
 	if len(findings) != 1 || findings[0].Location.Line != 68 {
 		t.Fatalf("findings = %#v, want only the request on line 68, which the visitor picks completely", findings)
+	}
+}
+
+// TestRepeatedURLRewritesAreReadQuickly rewrites the request's URL 24 times from its own parts, which once doubled the work with every line.
+//
+// The first target of each handler is still reported and the second, on a fixed site, is not. Returns no value.
+func TestRepeatedURLRewritesAreReadQuickly(t *testing.T) {
+	for _, rewrite := range []string{
+		`r.URL = &url.URL{Path: r.URL.Path + "/a"}`,
+		`if r.Method == "PUT" { r.URL = &url.URL{Path: r.URL.Path + "/a"} }`,
+		`r.URL = &url.URL{Path: r.URL.Path, RawQuery: r.URL.String()}`,
+		`r = &http.Request{URL: r.URL}`,
+		`*r.URL = url.URL{Path: r.URL.Path}`,
+	} {
+		unit := parseOne(t, "handler.go", "package handler\n\nimport (\n\t\"net/http\"\n\t\"net/url\"\n)\n\nfunc handle(w http.ResponseWriter, r *http.Request) {\n"+
+			strings.Repeat(rewrite+"\n", 24)+`http.Redirect(w, r, r.URL.Path, 302)
+http.Redirect(w, r, "https://app.example/"+r.URL.Path, 302)
+}
+`)
+		started := time.Now()
+		findings := OpenRedirectRule{}.AnalyzeUnit(unit, Context{})
+		if elapsed := time.Since(started); elapsed > 2*time.Second {
+			t.Fatalf("%s: read in %s, want at most 2s", rewrite, elapsed)
+		}
+		if len(findings) != 1 || findings[0].Location.Line != 33 {
+			t.Errorf("%s: findings = %#v, want only the redirect on line 33", rewrite, findings)
+		}
 	}
 }

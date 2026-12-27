@@ -29,6 +29,8 @@ var requestTaintedMembers = map[string]bool{
 // It holds lexical request and taint bindings, helper import aliases, and parsed-URL bindings that keep caller-controlled destinations.
 // A new scope is built for each handler body, so taint found in one handler never marks values in another.
 type requestTaintScope struct {
+	// file declares the handler, and with it the validators whose result types can be read.
+	file              *ast.File
 	functionType      *ast.FuncType
 	requestNames      map[string]bool
 	requestBindings   map[*ast.Object]bool
@@ -119,6 +121,7 @@ func newRequestTaintScope(file *ast.File, funcType *ast.FuncType, body *ast.Bloc
 		return nil, false
 	}
 	scope := &requestTaintScope{
+		file:              file,
 		functionType:      funcType,
 		requestNames:      requestNames,
 		requestBindings:   requestBindings,

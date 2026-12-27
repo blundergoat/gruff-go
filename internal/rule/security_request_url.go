@@ -304,7 +304,7 @@ func destinationHasConstraint(requestScope *requestTaintScope, functionBody *ast
 	}
 	sinkValueNames := requestScope.sanitizerValueNames(sinkArgument)
 	// An earlier exact-named validator can protect a named sink value.
-	if bodyHasDestinationSanitizer(functionBody, sinkValueNames, constraintOptions.additionalValidatorTokens, sinkPosition) {
+	if bodyHasDestinationSanitizer(requestScope.file, functionBody, sinkValueNames, constraintOptions.additionalValidatorTokens, sinkPosition) {
 		return true
 	}
 	// Explicit scheme and host guards provide structural destination evidence.
@@ -337,8 +337,8 @@ func argHasDestinationSanitizer(requestScope *requestTaintScope, sinkArgument as
 //
 // functionBody is searched outside nested closures for such a call before sinkPosition, with additionalValidatorTokens added to the shared set.
 // It reports true when the call reads one of sinkValueNames, no intervening write is recognised, and the call guards it; no names give false.
-// Range-clause assignments do not invalidate that evidence.
-func bodyHasDestinationSanitizer(functionBody *ast.BlockStmt, sinkValueNames, additionalValidatorTokens map[string]bool, sinkPosition token.Pos) bool {
+// Range-clause assignments do not invalidate that evidence. file declares the handler.
+func bodyHasDestinationSanitizer(file *ast.File, functionBody *ast.BlockStmt, sinkValueNames, additionalValidatorTokens map[string]bool, sinkPosition token.Pos) bool {
 	// Inline request expressions have no local name for a separate validator call.
 	if len(sinkValueNames) == 0 {
 		return false
@@ -362,7 +362,7 @@ func bodyHasDestinationSanitizer(functionBody *ast.BlockStmt, sinkValueNames, ad
 		// control whether the sink is reachable, and remain valid for that value.
 		if nodeUsesAnyIdent(candidateCall, sinkValueNames) &&
 			!anyNameAssignedBetween(functionBody, sinkValueNames, candidateCall.End(), sinkPosition) &&
-			validatorCallProtectsSink(functionBody, candidateCall, sinkPosition) {
+			validatorCallProtectsSink(file, functionBody, candidateCall, sinkPosition) {
 			foundBodySanitizer = true
 		}
 		return !foundBodySanitizer
@@ -376,11 +376,11 @@ func bodyHasDestinationSanitizer(functionBody *ast.BlockStmt, sinkValueNames, ad
 // A positive guard counts when its true body contains the sink and its true condition implies validator success. Goto paths are not followed.
 //
 // It searches functionBody, outside nested closures, for an if whose enclosing regions hold sinkPosition and whose condition holds validatorCall,
-// or tests its stored result, as in if err := validateURL(target); err != nil.
+// or tests its stored result, as in if err := validateURL(target); err != nil. file tells what the validator returns.
 // It reports true when such a guard has either form for the sink, and false otherwise.
-func validatorCallProtectsSink(functionBody *ast.BlockStmt, validatorCall *ast.CallExpr, sinkPosition token.Pos) bool {
+func validatorCallProtectsSink(file *ast.File, functionBody *ast.BlockStmt, validatorCall *ast.CallExpr, sinkPosition token.Pos) bool {
 	protected := false
-	result := validatorResult(functionBody, validatorCall)
+	result := findValidatorResult(file, functionBody, validatorCall)
 	ast.Inspect(functionBody, func(node ast.Node) bool {
 		if protected {
 			return false
@@ -413,27 +413,40 @@ func validatorCallProtectsSink(functionBody *ast.BlockStmt, validatorCall *ast.C
 	return protected
 }
 
-// validatorResult returns the variable that takes the last result of validatorCall, as err does in _, err := validateURL(target).
-// It returns nil when functionBody does not store that result in a variable.
-func validatorResult(functionBody *ast.BlockStmt, validatorCall *ast.CallExpr) *ast.Object {
-	var result *ast.Object
+// validatorResult is the variable that takes the last result of a validator call, as err does in _, err := validateURL(target).
+type validatorResult struct {
+	// variable is nil when no variable takes the result.
+	variable *ast.Object
+	// isError tells that nil in variable means success. In a parsed address, nil means that the validator refused the text.
+	isError bool
+}
+
+// isIn reports whether expression is the variable of result.
+func (result validatorResult) isIn(expression ast.Expr) bool {
+	return result.variable != nil && identifierBinds(expression, result.variable)
+}
+
+// findValidatorResult returns the variable in functionBody that takes the last result of validatorCall, and whether it holds an error.
+// It returns the zero value when there is none. file tells what the validator returns.
+func findValidatorResult(file *ast.File, functionBody *ast.BlockStmt, validatorCall *ast.CallExpr) validatorResult {
+	var variable *ast.Object
 	ast.Inspect(functionBody, func(node ast.Node) bool {
 		if assignment, ok := node.(*ast.AssignStmt); ok && len(assignment.Rhs) == 1 && assignment.Rhs[0] == validatorCall {
 			if name, ok := assignment.Lhs[len(assignment.Lhs)-1].(*ast.Ident); ok {
-				result = name.Obj
+				variable = name.Obj
 			}
 		}
-		return result == nil
+		return variable == nil
 	})
-	return result
+	return validatorResult{variable: variable, isError: variable != nil && validatorReturnsError(file, validatorCall, variable)}
 }
 
 // validatorResultReaches reports whether result still says at position that validatorCall failed, if it did.
 //
 // The call must run on every path in functionBody that reaches position. A later write to result ends the proof, except one that runs only after
 // the validator passed: if err == nil && target == "" { err = errEmpty } cannot hide a failure.
-func validatorResultReaches(functionBody *ast.BlockStmt, validatorCall *ast.CallExpr, result *ast.Object, position token.Pos) bool {
-	if result == nil || validatorCall.End() > position || !enclosingControlRegionsContainPosition(functionBody, validatorCall, position) {
+func validatorResultReaches(functionBody *ast.BlockStmt, validatorCall *ast.CallExpr, result validatorResult, position token.Pos) bool {
+	if result.variable == nil || validatorCall.End() > position || !enclosingControlRegionsContainPosition(functionBody, validatorCall, position) {
 		return false
 	}
 	reaches := true
@@ -448,7 +461,7 @@ func validatorResultReaches(functionBody *ast.BlockStmt, validatorCall *ast.Call
 		case *ast.IfStmt:
 			return statement.Init != nil || statement.Else != nil || !conditionOutcomeImpliesValidator(statement.Cond, validatorCall, result, true)
 		case *ast.AssignStmt:
-			reaches = !assignmentWritesBinding(statement, result)
+			reaches = !assignmentWritesBinding(statement, result.variable)
 		}
 		return reaches
 	})
@@ -459,11 +472,12 @@ func validatorResultReaches(functionBody *ast.BlockStmt, validatorCall *ast.Call
 //
 // It preserves AND and OR semantics instead of counting a call merely because it appears somewhere in a condition.
 // outcome is the observed value of condition, and a condition that is validatorCall itself gives outcome back.
-// result is the variable that stores the call's last result, or nil: a boolean stands for the call, and an error means success when it is nil.
+// result is the variable that stores the call's last result, if any: a boolean stands for the call, and an error means success when it is nil.
+// Nil in any other result proves nothing.
 // Negation, comparison with true or false, && and || are followed recursively, and any other form gives false.
-func conditionOutcomeImpliesValidator(condition ast.Expr, validatorCall *ast.CallExpr, result *ast.Object, outcome bool) bool {
+func conditionOutcomeImpliesValidator(condition ast.Expr, validatorCall *ast.CallExpr, result validatorResult, outcome bool) bool {
 	condition = unwrapRequestExprParens(condition)
-	if condition == validatorCall || result != nil && identifierBinds(condition, result) {
+	if condition == validatorCall || result.isIn(condition) {
 		return outcome
 	}
 	switch expression := condition.(type) {
@@ -474,7 +488,7 @@ func conditionOutcomeImpliesValidator(condition ast.Expr, validatorCall *ast.Cal
 	case *ast.BinaryExpr:
 		switch expression.Op {
 		case token.EQL, token.NEQ:
-			if result != nil && identifierBinds(expression.X, result) && isNilIdentifier(expression.Y) {
+			if result.isError && result.isIn(expression.X) && isNilIdentifier(expression.Y) {
 				return (expression.Op == token.EQL) == outcome
 			}
 			// validate(u) == false guards exactly what !validate(u) guards.
@@ -497,6 +511,137 @@ func conditionOutcomeImpliesValidator(condition ast.Expr, validatorCall *ast.Cal
 			}
 			return conditionOutcomeImpliesValidator(expression.X, validatorCall, result, false) ||
 				conditionOutcomeImpliesValidator(expression.Y, validatorCall, result, false)
+		}
+	}
+	return false
+}
+
+// validatorReturnsError reports whether variable, which stores the last result of validatorCall, holds an error.
+//
+// What file declares settles it: the validator's own result type first, then the type written for the variable.
+// For a validator from elsewhere, a name such as err has to do.
+func validatorReturnsError(file *ast.File, validatorCall *ast.CallExpr, variable *ast.Object) bool {
+	if validator := declaredValidatorType(file, validatorCall); validator != nil {
+		if validator.Results == nil || len(validator.Results.List) == 0 {
+			return false
+		}
+		return isErrorResult(file, validator.Results.List[len(validator.Results.List)-1].Type, variable.Name)
+	}
+	var written ast.Expr
+	switch declaration := variable.Decl.(type) {
+	case *ast.ValueSpec:
+		written = declaration.Type
+	case *ast.Field:
+		written = declaration.Type
+	}
+	return isErrorResult(file, written, variable.Name)
+}
+
+// declaredValidatorType finds the signature of the function, method or function variable that validatorCall runs.
+//
+// It returns nil when file does not declare it, or declares several methods of that name.
+func declaredValidatorType(file *ast.File, validatorCall *ast.CallExpr) *ast.FuncType {
+	switch callee := validatorCall.Fun.(type) {
+	case *ast.Ident:
+		if callee.Obj == nil {
+			return nil
+		}
+		switch declaration := callee.Obj.Decl.(type) {
+		case *ast.FuncDecl:
+			return declaration.Type
+		case *ast.Field:
+			signature, _ := declaration.Type.(*ast.FuncType)
+			return signature
+		case *ast.ValueSpec:
+			if signature, ok := declaration.Type.(*ast.FuncType); ok {
+				return signature
+			}
+			if len(declaration.Names) == 1 && len(declaration.Values) == 1 {
+				return literalSignature(declaration.Values[0])
+			}
+		case *ast.AssignStmt:
+			if len(declaration.Lhs) == 1 && len(declaration.Rhs) == 1 {
+				return literalSignature(declaration.Rhs[0])
+			}
+		}
+	case *ast.SelectorExpr:
+		// A name without a declaration in this file is an imported package, whose functions are not the methods below.
+		if owner, ok := callee.X.(*ast.Ident); ok && owner.Obj == nil {
+			return nil
+		}
+		return onlyMethodSignature(file, callee.Sel.Name)
+	}
+	return nil
+}
+
+// literalSignature returns the signature of value when it is a function literal, and nil otherwise.
+func literalSignature(value ast.Expr) *ast.FuncType {
+	if literal, ok := value.(*ast.FuncLit); ok {
+		return literal.Type
+	}
+	return nil
+}
+
+// onlyMethodSignature returns the signature of the method called name, or nil when file declares none or more than one.
+func onlyMethodSignature(file *ast.File, name string) *ast.FuncType {
+	var signature *ast.FuncType
+	for _, declaration := range file.Decls {
+		method, ok := declaration.(*ast.FuncDecl)
+		if !ok || method.Recv == nil || method.Name.Name != name {
+			continue
+		}
+		if signature != nil {
+			return nil
+		}
+		signature = method.Type
+	}
+	return signature
+}
+
+// isErrorResult reports whether a result of type resultType holds an error, or a list of them.
+//
+// The type error counts, a type with an Error method in file, and a type whose name says so, such as *AppError.
+// variableName decides when resultType is nil or a type of this package that shows none of these. A type of another package,
+// such as *url.URL, has only its own name to go by.
+func isErrorResult(file *ast.File, resultType ast.Expr, variableName string) bool {
+	switch written := resultType.(type) {
+	case *ast.StarExpr:
+		return isErrorResult(file, written.X, variableName)
+	case *ast.ArrayType:
+		return isErrorResult(file, written.Elt, variableName)
+	case *ast.SelectorExpr:
+		return nameSuggestsError(written.Sel.Name)
+	case *ast.Ident:
+		if isErrorType(written) || nameSuggestsError(written.Name) || declaresErrorMethod(file, written.Name) {
+			return true
+		}
+	}
+	return nameSuggestsError(variableName)
+}
+
+// declaresErrorMethod reports whether file gives the type called typeName an Error method, which makes it an error.
+func declaresErrorMethod(file *ast.File, typeName string) bool {
+	for _, declaration := range file.Decls {
+		method, ok := declaration.(*ast.FuncDecl)
+		if !ok || method.Name.Name != "Error" || method.Recv == nil || len(method.Recv.List) != 1 {
+			continue
+		}
+		if owner, _ := receiverType(method.Recv.List[0].Type); owner == typeName {
+			return true
+		}
+	}
+	return false
+}
+
+// nameSuggestsError reports whether a variable or type name says that its value describes a failure, as err2, errURL and problem do.
+func nameSuggestsError(name string) bool {
+	name = strings.TrimRight(strings.ToLower(name), "0123456789")
+	if name == "e" || strings.HasSuffix(name, "err") || strings.HasSuffix(name, "error") || strings.HasSuffix(name, "errors") {
+		return true
+	}
+	for _, start := range []string{"err", "failed", "failure", "invalid", "problem", "violation"} {
+		if strings.HasPrefix(name, start) {
+			return true
 		}
 	}
 	return false

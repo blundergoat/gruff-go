@@ -298,6 +298,11 @@ func (d *destinationReader) shapesAssigned(assignment *ast.AssignStmt, value des
 		case strings.HasPrefix(value.member, written):
 			// r = r.WithContext(ctx) keeps the address, and any other request or URL replaces it.
 			if source, _ := flattenChain(assigned); !d.scope.isRequestIdentifier(source) {
+				// The new address can be made of the old one, so each such write reads all the writes before it again.
+				d.steps--
+				if d.steps < 0 {
+					return []string{textVisitor}
+				}
 				return []string{d.strongestMark(assigned, site)}
 			}
 		case field == ".Host":

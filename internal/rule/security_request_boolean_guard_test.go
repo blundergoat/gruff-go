@@ -4,7 +4,10 @@
 // A comparison against a variable, or a guard through a local named true, proves nothing and still gets one.
 package rule
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // TestRequestControlledURLBooleanComparisonGuards pins that comparing a validator result with a boolean literal guards the sink as negation does.
 // A comparison that proves nothing still reports; a failure means a guarded fetch was flagged or an unproven one went unreported.
@@ -120,7 +123,97 @@ func TestRequestControlledURLErrorGuards(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			unit := parseOne(t, "handler.go", booleanGuardSource(tt.body))
+			source := strings.Replace(booleanGuardSource(tt.body), "raw string) bool { return raw != \"\" }", "raw string) error { return check(raw) }", 1)
+			unit := parseOne(t, "handler.go", source)
+			if findings := (RequestControlledURLRule{}).AnalyzeUnit(unit, Context{}); len(findings) != tt.want {
+				t.Fatalf("findings = %#v, want %d", findings, tt.want)
+			}
+		})
+	}
+}
+
+// TestRequestControlledURLNilResults checks that nil means success only for an error.
+// A validator that returns the parsed address uses nil to refuse the text.
+// Returns no value.
+func TestRequestControlledURLNilResults(t *testing.T) {
+	const parsed = `func validateURL(raw string) *url.URL { return allowed[raw] }`
+	const failing = `func validateURL(raw string) error { return check(raw) }`
+	tests := []struct {
+		name      string
+		validator string
+		body      string
+		want      int
+	}{
+		{"nil address refuses the text", parsed, `checked := validateURL(target)
+	if checked == nil { http.Get(target) }`, 1},
+		{"nil address named like an error", parsed, `err := validateURL(target)
+	if err != nil { return }
+	http.Get(target)`, 1},
+		{"error under another name", failing, `problem := validateURL(target)
+	if problem != nil { return }
+	http.Get(target)`, 0},
+		{"unknown result from another package", "", `checked := urls.Validate(target)
+	if checked == nil { http.Get(target) }`, 1},
+		{"error from another package", "", `err := urls.Validate(target)
+	if err != nil { return }
+	http.Get(target)`, 0},
+		{"declared error from another package", "", `var problem error
+	problem = urls.Validate(target)
+	if problem != nil { return }
+	http.Get(target)`, 0},
+		{"declared address from another package", "", `var err *url.URL
+	err = urls.Validate(target)
+	if err == nil { http.Get(target) }`, 1},
+		{"numbered error from another file", "", `err2 := validateURL(target)
+	if err2 != nil { return }
+	http.Get(target)`, 0},
+		{"short error name from another file", "", `e := validateURL(target)
+	if e != nil { return }
+	http.Get(target)`, 0},
+		{"address whose name starts like a problem", "", `issuer := validateURL(target)
+	if issuer != nil { return }
+	http.Get(target)`, 1},
+		{"list of errors", `func validateURL(raw string) []error { return check(raw) }`, `found := validateURL(target)
+	if found != nil { return }
+	http.Get(target)`, 0},
+		{"own error type", `type refusal struct{}
+func (*refusal) Error() string { return "refused" }
+func validateURL(raw string) *refusal { return check(raw) }`, `answer := validateURL(target)
+	if answer != nil { return }
+	http.Get(target)`, 0},
+		{"own type without an error method", `type address struct{}
+func validateURL(raw string) *address { return check(raw) }`, `answer := validateURL(target)
+	if answer != nil { return }
+	http.Get(target)`, 1},
+		{"error type of another package", `func validateURL(raw string) *model.AppError { return check(raw) }`, `answer := validateURL(target)
+	if answer != nil { return }
+	http.Get(target)`, 0},
+		{"error from a method", `type checker struct{}
+func (checker) validateURL(raw string) error { return check(raw) }`, `var rules checker
+	answer := rules.validateURL(target)
+	if answer != nil { return }
+	http.Get(target)`, 0},
+		{"address from a method", `type checker struct{}
+func (checker) validateURL(raw string) *url.URL { return allowed[raw] }`, `var rules checker
+	err := rules.validateURL(target)
+	if err != nil { return }
+	http.Get(target)`, 1},
+		{"package function named like a method", `type checker struct{}
+func (checker) Validate(raw string) error { return check(raw) }`, `answer := urls.Validate(target)
+	if answer != nil { return }
+	http.Get(target)`, 1},
+		{"error from a function variable", `var validateURL = func(raw string) error { return check(raw) }`, `answer := validateURL(target)
+	if answer != nil { return }
+	http.Get(target)`, 0},
+		{"address from a local function", "", `validateURL := func(raw string) *url.URL { return allowed[raw] }
+	err := validateURL(target)
+	if err != nil { return }
+	http.Get(target)`, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			source := strings.Replace(booleanGuardSource(tt.body), "func validateURL(raw string) bool { return raw != \"\" }", tt.validator, 1)
+			unit := parseOne(t, "handler.go", source)
 			if findings := (RequestControlledURLRule{}).AnalyzeUnit(unit, Context{}); len(findings) != tt.want {
 				t.Fatalf("findings = %#v, want %d", findings, tt.want)
 			}
