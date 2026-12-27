@@ -9,7 +9,7 @@ The default is `text` if you omit `--format`.
 Compact terminal-friendly output:
 
 ```text
-gruff-go 0.8.0 analyse
+gruff-go 0.9.0 analyse
 Composite: A (95.83 / 100)
 Findings: 1 total · 0 error · 0 warning · 1 advisory
 Status: complete
@@ -79,7 +79,7 @@ The important shared shape is:
 ```jsonc
 {
   "schemaVersion": "gruff.analysis.v3",
-  "tool": { "name": "gruff-go", "version": "0.8.0" },
+  "tool": { "name": "gruff-go", "version": "0.9.0" },
   "run": {
     "projectRoot": ".",
     "inputs": ["."],

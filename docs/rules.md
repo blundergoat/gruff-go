@@ -39,7 +39,7 @@ Generated Go files are skipped by default when their leading comments contain bo
 | [`maintainability.context-todo-production`](#maintainabilitycontext-todo-production) | maintainability | advisory | parser | - | `context.TODO()` calls in production files. |
 | [`maintainability.ignored-error`](#maintainabilityignored-error) | maintainability | advisory | parser | - | Error-looking values assigned directly to the blank identifier. |
 | [`maintainability.log-fatal-library`](#maintainabilitylog-fatal-library) | maintainability | advisory | parser | - | `log.Fatal*` and `os.Exit` calls outside command entrypoints and tests. |
-| [`maintainability.loop-variable-address`](#maintainabilityloop-variable-address) | maintainability | advisory | parser | - | Storing, returning, or appending the address of a range variable copy. |
+| [`maintainability.loop-variable-address`](#maintainabilityloop-variable-address) | maintainability | advisory | parser | - | Storing, sending, or appending the address of a range variable copy. |
 | [`modernisation.ioutil-deprecated`](#modernisationioutil-deprecated) | modernisation | advisory | parser | - | Deprecated `io/ioutil` APIs with direct `io` or `os` replacements. |
 | [`naming.acronym-case`](#namingacronym-case) | naming | advisory | parser | - | Identifiers that spell Go initialisms with mixed casing. |
 | [`naming.contextual-generic`](#namingcontextual-generic) | naming | advisory | parser | `minBodyLines: 15`, `minFunctionLines: 50` | Generic names used only when the surrounding loop or function is large enough that context is weak. |
@@ -94,7 +94,7 @@ Generated Go files are skipped by default when their leading comments contain bo
 | [`test-quality.fatal-in-goroutine`](#test-qualityfatal-in-goroutine) | test-quality | advisory | parser | - | `t.Fatal`, `t.Fatalf`, and `t.FailNow` calls inside goroutines. |
 | [`test-quality.helper-missing-t-helper`](#test-qualityhelper-missing-t-helper) | test-quality | advisory | parser | - | Failing test helpers that never call `t.Helper()`. |
 | [`test-quality.parallel-range-capture`](#test-qualityparallel-range-capture) | test-quality | advisory | parser | - | Parallel subtests in pre-Go 1.22 modules that capture range variables without an explicit shadow copy. |
-| [`test-quality.sleep-in-test`](#test-qualitysleep-in-test) | test-quality | advisory | parser | - | `time.Sleep` calls in tests. |
+| [`test-quality.sleep-in-test`](#test-qualitysleep-in-test) | test-quality | advisory | parser | - | `time.Sleep` calls that wait a written-out time for work the test started. |
 | [`test-quality.static-analysis-redundant-test`](#test-qualitystatic-analysis-redundant-test) | test-quality | advisory | parser | - | Opt-in candidate for test assertions that restate parser-visible code-shape facts. |
 | [`test-quality.tempdir-misuse`](#test-qualitytempdir-misuse) | test-quality | advisory | parser | - | `os.MkdirTemp("", …)` and `ioutil.TempDir("", …)` in tests where `t.TempDir()` is available. |
 
@@ -411,7 +411,7 @@ Naming the error result, using a failure word such as `fails`, or returning a Go
 
 **Remediation.** Say what the callable returns, including when it returns no value. If it can return an error, say when.
 
-**Known precision limit.** A doc comment can explain the result without a return word, such as a constructor summary or an interface-implementation note, so the prose is not recognised as describing it. Say what the callable returns in plain words, or keep this opt-in rule disabled for the reviewed path. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+**Known precision limit.** A doc comment can explain the result with a verb the rule does not know, or in a language other than English, so the prose is not recognised as describing it. Say what the callable returns in plain words, or keep this opt-in rule disabled for the reviewed path. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
 ### `docs.package-comment`
 
@@ -480,7 +480,7 @@ Each finding's metadata carries the ignored expression and the parser-only evide
 
 **Remediation.** Handle the error, return it to the caller, or document why ignoring it is safe.
 
-**Known precision limit.** A deliberately discarded value whose name or constructor marks it as an error is indistinguishable from an accidental discard. Handle or log the error, or disable the rule at the reviewed scope when discarding it is intentional. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+**Known precision limit.** A deliberately discarded value whose name or constructor marks it as an error is indistinguishable from an accidental discard unless a comment beside it gives the reason. Handle or log the error, or give the reason in a comment beside the discard. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
 ### `maintainability.log-fatal-library`
 
@@ -958,7 +958,7 @@ Each finding's metadata carries the host (`host`) and the client call (`sink`).
 
 **Remediation.** Use https:// for remote endpoints; keep http:// for loopback and metadata addresses, or for a network path you have confirmed is private and trusted.
 
-**Known precision limit.** An http:// address for a service on a private network, such as a sidecar or cluster-internal name, reports because the rule cannot see the network path. Use https:// where the service supports it, or confirm the path stays on a trusted private network before disabling the rule. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+**Known precision limit.** An http:// address for a service on a private network, such as a private IP address or a cluster-internal name with a dot, reports because the rule cannot see the network path. Use https:// where the service supports it, or confirm the path stays on a trusted private network before disabling the rule. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
 ### `security.request-body-without-limit`
 
@@ -1007,7 +1007,7 @@ Each finding's metadata carries the HTTP sink and request source label.
 
 Flags `exec.Command` and `exec.CommandContext` calls that invoke a shell interpreter (`sh`, `bash`, `zsh`, `cmd.exe`, `powershell.exe`, etc.) with a command string argument. The matcher recognises aliased `os/exec` imports and path-qualified shell binaries such as `/bin/sh` or `C:\Windows\System32\cmd.exe`. Direct execution stays quiet whether an argument varies (`exec.Command("gofmt", "-l", dir)`) or the executable name varies (`exec.Command(userInput)`); explicit shell execution such as `exec.Command("sh", "-c", command)` remains a warning because shell interpretation is present. A script written out in full at the call, such as `exec.Command("sh", "-c", "ldd --version || true")`, stays quiet because no input can change it.
 
-**Known precision limit.** Intentional shell orchestration whose interpreter and command text are fixed and reviewed can still look like injection-prone execution. Call the target executable directly where possible, or disable the rule for the reviewed path when shell syntax is required. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+**Known precision limit.** Intentional shell orchestration whose command text is fixed in a constant or variable, not written at the call, can still look like injection-prone execution. Call the target executable directly where possible, or disable the rule for the reviewed path when shell syntax is required. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
 **Remediation.** Call the target executable directly and pass arguments without shell interpretation.
 
@@ -1067,7 +1067,7 @@ Each finding's metadata carries the unsafe `field` and `value`.
 
 **Remediation.** Keep certificate verification enabled and require TLS 1.2 or newer for minimum protocol versions.
 
-**Known precision limit.** The rule reports `InsecureSkipVerify: true` in a `tls.Config` literal even when the same literal supplies a `VerifyConnection` callback for ACME TLS-ALPN verification. Document beside the flag that `VerifyConnection` handles hostname verification, and confirm that the callback checks the self-signed certificate's signature, negotiated protocol, certificate count, and critical extensions.
+**Known precision limit.** The rule reads one `tls.Config` literal, so it still reports `InsecureSkipVerify: true` when `VerifyConnection` is assigned in a later statement. Set `VerifyConnection` in the same literal, and confirm that the callback checks the certificate's signature, negotiated protocol, certificate count, and critical extensions.
 
 ### `security.unsafe-deserialization`
 
@@ -1525,9 +1525,7 @@ Many tests need real time to pass, for example until a token expires, and the pa
 
 **Remediation.** Wait on channels, contexts, condition variables, fake clocks, or explicit readiness signals instead of sleeping for an assumed duration.
 
-**Known precision limit.** A `time.Sleep` that crosses a deadline or supplies measured latency can still be reported, and the measured-sleep exemption requires a standalone sleep after a `time.Now()` assignment in the same block, with a later statement in that block containing a `time.Since` call whose sole argument matches the assigned identifier by name, even if that name is shadowed in a nested block or closure. When measuring the delay, put `start := time.Now()` before the standalone `time.Sleep(delay)` and use `time.Since(start)` in the elapsed-time assertion that follows in the same block.
-
-**Known precision limit.** A `time.Sleep` that backs off a retry, throttles a workload, or models device latency can still be reported when it falls outside the rule's syntactic exemptions for polling and test-double delays. Document what the delay paces and keep any readiness check or completion channel explicit.
+**Known precision limit.** A test that starts work and then needs real time to pass, for example to let a lease expire or to check that nothing happens, can still be reported. Name the duration for what it stands for, such as `leaseTTL`, or measure it with `start := time.Now()` and `time.Since(start)` in the same block.
 
 ### `test-quality.static-analysis-redundant-test`
 
@@ -1559,7 +1557,7 @@ A directory that visibly holds a Unix socket is not reported, because the long p
 
 **Remediation.** Replace process-wide temporary directory creation with `t.TempDir()` unless the test deliberately needs a non-test-owned parent directory.
 
-**Known precision limit.** The rule reports `os.MkdirTemp` or `ioutil.TempDir` with an empty parent when a test handle is in scope, even when `t.TempDir()` could make the Unix socket path too long. Keep the short directory, document the socket path limit at the call site, and make cleanup explicit with `os.RemoveAll`. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+**Known precision limit.** A directory that needs a short path for a Unix socket is still reported when neither the call, the code that uses the directory, nor a comment beside the call mentions a socket. Keep the short directory, say in a comment beside the call why `t.TempDir` does not fit, and make cleanup explicit with `os.RemoveAll`. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
 ## Confidence evidence
 

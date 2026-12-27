@@ -324,7 +324,7 @@
           {
             "id": "maintainability.loop-variable-address",
             "title": "Range variable address escapes",
-            "description": "Flags storing, returning, or appending the address of a range variable copy.",
+            "description": "Flags storing, sending, or appending the address of a range variable copy.",
             "pillar": "maintainability",
             "severity": "advisory",
             "confidence": "medium",
@@ -629,7 +629,7 @@
           {
             "id": "security.github-actions-unpinned-action",
             "title": "Unpinned GitHub Actions action",
-            "description": "Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions/* and github/* are exempt.",
+            "description": "Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions are exempt: actions/*, github/* and those of the GitHub owner in go.mod.",
             "pillar": "security",
             "severity": "warning",
             "confidence": "high",
@@ -1216,7 +1216,7 @@
           {
             "id": "test-quality.sleep-in-test",
             "title": "Sleep in test",
-            "description": "Flags time.Sleep calls in _test.go files. Sleeps are the dominant source of test flakiness; prefer explicit synchronisation primitives or fake clocks.",
+            "description": "Flags time.Sleep calls in _test.go files that wait a written-out time for work the test started. Such a guess makes tests flaky; prefer explicit synchronisation primitives or fake clocks.",
             "pillar": "test-quality",
             "severity": "advisory",
             "confidence": "medium",
@@ -1500,6 +1500,6 @@
   "suppressions": [],
   "tool": {
     "name": "gruff-go",
-    "version": "0.8.0"
+    "version": "0.9.0"
   }
 }

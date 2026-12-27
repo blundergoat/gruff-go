@@ -20,7 +20,7 @@ import (
 type SuppressionWithoutRationaleRule struct{}
 
 // Definition declares the docs.suppression-without-rationale rule for suppression comments.
-// It returns the same fixed metadata on every call: advisory severity, medium confidence, the documentation pillar, and enabled by default.
+// It returns the same fixed metadata on every call: advisory severity, high confidence, the documentation pillar, and enabled by default.
 func (SuppressionWithoutRationaleRule) Definition() Definition {
 	return Definition{
 		ID:             "docs.suppression-without-rationale",

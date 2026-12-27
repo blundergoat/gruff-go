@@ -2,6 +2,14 @@
 
 Use the section for your current version and review the [changelog](CHANGELOG.md) before upgrading.
 
+## From 0.8.x to 0.9.0
+
+Your config and `gruff.baseline.v3` baseline from `0.8.0` still load.
+
+- `summary` now uses your project baseline, so its totals and grade can change. It exits with code `2` if the baseline has an old format or comes from another tool. Pass `--no-baseline` for the previous view.
+- `analyse --generate-baseline` and `baseline --out` exit with code `2` if a narrower scan would drop reviews that it did not check. Repeat the original scan, or pass `--force` to drop them.
+- Unchanged code can get new findings, so a gate that used to pass can now fail. `complexity.cognitive` and `complexity.nesting-depth` now measure labelled loops, which they used to skip. Review the new findings. If you use a baseline, save it again.
+
 ## From 0.7.x to 0.8.0
 
 ### Check your GitHub Actions gate

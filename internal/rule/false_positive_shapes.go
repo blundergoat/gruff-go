@@ -52,7 +52,7 @@ var reviewedFalsePositiveShapes = map[string]FalsePositiveShape{
 		Mitigation: "Name the parameter in the doc comment, rename it to the word the prose already uses, or keep this opt-in rule disabled for the reviewed path.",
 	},
 	"docs.missing-return-doc": {
-		Shape:      "A doc comment can explain the result without a return word, such as a constructor summary or an interface-implementation note, so the prose is not recognised as describing it.",
+		Shape:      "A doc comment can explain the result with a verb the rule does not know, or in a language other than English, so the prose is not recognised as describing it.",
 		Mitigation: "Say what the callable returns in plain words, or keep this opt-in rule disabled for the reviewed path.",
 	},
 	"docs.suppression-without-rationale": {
@@ -60,8 +60,8 @@ var reviewedFalsePositiveShapes = map[string]FalsePositiveShape{
 		Mitigation: "Put the rationale directly above the directive in a standalone comment, or explain it inline.",
 	},
 	"maintainability.ignored-error": {
-		Shape:      "A deliberately discarded value whose name or constructor marks it as an error is indistinguishable from an accidental discard.",
-		Mitigation: "Handle or log the error, or disable the rule at the reviewed scope when discarding it is intentional.",
+		Shape:      "A deliberately discarded value whose name or constructor marks it as an error is indistinguishable from an accidental discard unless a comment beside it gives the reason.",
+		Mitigation: "Handle or log the error, or give the reason in a comment beside the discard.",
 	},
 	"maintainability.loop-variable-address": {
 		Shape:      "The nearest go.mod syntax version can differ from the effective build semantics selected by an external toolchain override.",
@@ -116,7 +116,7 @@ var reviewedFalsePositiveShapes = map[string]FalsePositiveShape{
 		Mitigation: "Apply filepath.IsLocal or filepath.Rel beside the filesystem sink or in a same-package helper, or review the helper before disabling the rule.",
 	},
 	"security.plaintext-transport-literal": {
-		Shape:      "An http:// address for a service on a private network, such as a sidecar or cluster-internal name, reports because the rule cannot see the network path.",
+		Shape:      "An http:// address for a service on a private network, such as a private IP address or a cluster-internal name with a dot, reports because the rule cannot see the network path.",
 		Mitigation: "Use https:// where the service supports it, or confirm the path stays on a trusted private network before disabling the rule.",
 	},
 	"security.request-body-without-limit": {

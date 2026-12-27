@@ -58,7 +58,7 @@ func (GitHubActionsUnpinnedActionRule) Definition() Definition {
 	return Definition{
 		ID:             "security.github-actions-unpinned-action",
 		Title:          "Unpinned GitHub Actions action",
-		Description:    "Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions/* and github/* are exempt.",
+		Description:    "Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions are exempt: actions/*, github/* and those of the GitHub owner in go.mod.",
 		Pillar:         finding.PillarSecurity,
 		Severity:       finding.SeverityWarning,
 		Confidence:     finding.ConfidenceHigh,

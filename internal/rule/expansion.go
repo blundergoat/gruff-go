@@ -185,7 +185,7 @@ func (ShellCommandRule) Definition() Definition {
 		Tags:             []string{"security"},
 		Remediation:      "Call the target executable directly and pass arguments without shell interpretation.",
 		FalsePositiveShapes: []FalsePositiveShape{{
-			Shape:      "Intentional shell orchestration whose interpreter and command text are fixed and reviewed can still look like injection-prone execution.",
+			Shape:      "Intentional shell orchestration whose command text is fixed in a constant or variable, not written at the call, can still look like injection-prone execution.",
 			Mitigation: "Call the target executable directly where possible, or disable the rule for the reviewed path when shell syntax is required.",
 		}},
 	}

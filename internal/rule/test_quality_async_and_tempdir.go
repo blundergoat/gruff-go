@@ -71,7 +71,7 @@ func (FatalInGoroutineRule) AnalyzeUnit(unit parser.Unit, ctx Context) []finding
 type TempDirMisuseRule struct{}
 
 // Definition declares the test-quality.tempdir-misuse rule for per-test temporary directories.
-// It returns the same fixed metadata on every call: an advisory, high-confidence, default-enabled test-quality rule with its remediation text.
+// It returns the same fixed metadata on every call: an advisory, medium-confidence, default-enabled test-quality rule with its remediation text.
 func (TempDirMisuseRule) Definition() Definition {
 	return Definition{
 		ID:                  "test-quality.tempdir-misuse",
@@ -80,7 +80,7 @@ func (TempDirMisuseRule) Definition() Definition {
 		Pillar:              finding.PillarTestQuality,
 		Severity:            finding.SeverityAdvisory,
 		Confidence:          finding.ConfidenceMedium,
-		FalsePositiveShapes: []FalsePositiveShape{{Shape: "The rule reports `os.MkdirTemp` or `ioutil.TempDir` with an empty parent when a test handle is in scope, even when `t.TempDir()` could make the Unix socket path too long.", Mitigation: "Keep the short directory, document the socket path limit at the call site, and make cleanup explicit with `os.RemoveAll`."}},
+		FalsePositiveShapes: []FalsePositiveShape{{Shape: "A directory that needs a short path for a Unix socket is still reported when neither the call, the code that uses the directory, nor a comment beside the call mentions a socket.", Mitigation: "Keep the short directory, say in a comment beside the call why `t.TempDir` does not fit, and make cleanup explicit with `os.RemoveAll`."}},
 		DefaultEnabled:      true,
 		Tags:                []string{"tests"},
 		Remediation:         "Use t.TempDir() for per-test isolation and automatic cleanup.",

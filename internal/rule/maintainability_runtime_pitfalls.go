@@ -84,7 +84,7 @@ func (LogFatalLibraryRule) AnalyzeUnit(unit parser.Unit, ctx Context) []finding.
 // LoopVariableAddressRule flags the address of a range variable taken where it may outlive the iteration.
 //
 // It checks = range loops always, and := range loops only when the module language version still gives them one shared variable.
-// Matching is syntactic: a return, field, index or dereference store, send, or append argument counts without proof that the pointer escapes.
+// Matching is syntactic: a field, index or dereference store, send, or append argument counts without proof that the pointer escapes.
 type LoopVariableAddressRule struct{}
 
 // Definition declares the maintainability.loop-variable-address rule for range-copy pointer hazards.
@@ -93,7 +93,7 @@ func (LoopVariableAddressRule) Definition() Definition {
 	return Definition{
 		ID:             "maintainability.loop-variable-address",
 		Title:          "Range variable address escapes",
-		Description:    "Flags storing, returning, or appending the address of a range variable copy.",
+		Description:    "Flags storing, sending, or appending the address of a range variable copy.",
 		Pillar:         finding.PillarMaintain,
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
@@ -313,7 +313,7 @@ func isBuiltinAppendCall(call *ast.CallExpr) bool {
 // loopVariableAddressFinding builds the finding for one matched range variable address.
 //
 // It returns a finding located at expr in the file of unit, with symbol as its enclosing function; the value is always populated.
-// variable names the range variable in the message and metadata, and context labels the matched syntax: return, store, send or append.
+// variable names the range variable in the message and metadata, and context labels the matched syntax: store, send or append.
 func loopVariableAddressFinding(unit parser.Unit, expr ast.Expr, symbol string, variable string, context string) finding.Finding {
 	position := unit.FileSet.Position(expr.Pos())
 	return finding.Finding{

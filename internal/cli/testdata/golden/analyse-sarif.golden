@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "gruff-go",
-          "semanticVersion": "0.8.0",
+          "semanticVersion": "0.9.0",
           "rules": [
             {
               "id": "complexity.cognitive",
@@ -584,7 +584,7 @@
                 "text": "Range variable address escapes"
               },
               "fullDescription": {
-                "text": "Flags storing, returning, or appending the address of a range variable copy."
+                "text": "Flags storing, sending, or appending the address of a range variable copy."
               },
               "help": {
                 "text": "Take the address of the indexed collection element, or copy the value into a deliberately scoped variable before storing its address."
@@ -1069,7 +1069,7 @@
                 "text": "Unpinned GitHub Actions action"
               },
               "fullDescription": {
-                "text": "Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions/* and github/* are exempt."
+                "text": "Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions are exempt: actions/*, github/* and those of the GitHub owner in go.mod."
               },
               "help": {
                 "text": "Pin third-party actions to a release tag or a full commit SHA instead of a branch ref so the referenced code cannot change underneath you."
@@ -2136,7 +2136,7 @@
                 "text": "Sleep in test"
               },
               "fullDescription": {
-                "text": "Flags time.Sleep calls in _test.go files. Sleeps are the dominant source of test flakiness; prefer explicit synchronisation primitives or fake clocks."
+                "text": "Flags time.Sleep calls in _test.go files that wait a written-out time for work the test started. Such a guess makes tests flaky; prefer explicit synchronisation primitives or fake clocks."
               },
               "help": {
                 "text": "Replace time.Sleep with channel/WaitGroup synchronisation, polling against an observable condition, or a fake clock that advances deterministically."

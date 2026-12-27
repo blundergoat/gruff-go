@@ -8,8 +8,8 @@
 
 | Version | Security fixes |
 |---------|-----------|
-| `0.8.x` (current public line) | Until the next minor release |
-| `0.7.x` and earlier | Unsupported |
+| `0.9.x` (current public line) | Until the next minor release |
+| `0.8.x` and earlier | Unsupported |
 
 ## Reporting a vulnerability
 

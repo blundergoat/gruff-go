@@ -24,7 +24,7 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 
 | Field | Value |
 | --- | --- |
-| Release line | `0.8.0` source tree |
+| Release line | `0.9.0` source tree |
 | Runtime | Go `1.25+` |
 | Module | `github.com/blundergoat/gruff-go` |
 | Binary | `gruff-go` |
@@ -35,7 +35,7 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 | Severity gate | `--fail-on` with `advisory`, `warning`, `error`, `none` |
 | Dashboard | `127.0.0.1:8765` by default |
 
-See the [0.8.0 changes](CHANGELOG.md) and [upgrade guide](UPGRADING.md) before updating CI. Three GitHub Actions rules now default to `warning` and can fail a build that uses `--fail-on warning`.
+See the [0.9.0 changes](CHANGELOG.md) and [upgrade guide](UPGRADING.md) before updating CI. `summary` now uses your project baseline, so its totals and grade can change.
 
 ## Requirements
 

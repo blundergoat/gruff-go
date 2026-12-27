@@ -50,7 +50,7 @@ type IdentifierQualityRule struct {
 
 // Definition declares the naming.identifier-quality rule that fires when variable or constant names match the configured placeholderNames list.
 //
-// It returns a fixed Definition with advisory severity, medium confidence and DefaultEnabled true.
+// It returns a fixed Definition with advisory severity, high confidence and DefaultEnabled true.
 // Its placeholderNames option always holds defaultPlaceholderNames, even when the receiver sets PlaceholderNames.
 func (r IdentifierQualityRule) Definition() Definition {
 	return Definition{

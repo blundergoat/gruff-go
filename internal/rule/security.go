@@ -21,7 +21,7 @@ import (
 type TLSInsecureConfigRule struct{}
 
 // Definition declares the security.tls-insecure-config rule for direct TLS misconfiguration evidence.
-// It returns the same populated Definition on every call: security pillar, warning severity, high confidence, enabled by default.
+// It returns the same populated Definition on every call: security pillar, warning severity, medium confidence, enabled by default.
 func (TLSInsecureConfigRule) Definition() Definition {
 	return Definition{
 		ID:                  "security.tls-insecure-config",
@@ -30,7 +30,7 @@ func (TLSInsecureConfigRule) Definition() Definition {
 		Pillar:              finding.PillarSecurity,
 		Severity:            finding.SeverityWarning,
 		Confidence:          finding.ConfidenceMedium,
-		FalsePositiveShapes: []FalsePositiveShape{{Shape: "The rule reports `InsecureSkipVerify: true` in a `tls.Config` literal even when the same literal supplies a `VerifyConnection` callback for ACME TLS-ALPN verification.", Mitigation: "Document beside the flag that `VerifyConnection` handles hostname verification, and confirm that the callback checks the self-signed certificate's signature, negotiated protocol, certificate count, and critical extensions."}},
+		FalsePositiveShapes: []FalsePositiveShape{{Shape: "The rule reads one `tls.Config` literal, so it still reports `InsecureSkipVerify: true` when `VerifyConnection` is assigned in a later statement.", Mitigation: "Set `VerifyConnection` in the same literal, and confirm that the callback checks the certificate's signature, negotiated protocol, certificate count, and critical extensions."}},
 		DefaultEnabled:      true,
 		Tags:                []string{"security", "tls"},
 		Remediation:         "Keep certificate verification enabled and require TLS 1.2 or newer for minimum protocol versions.",
