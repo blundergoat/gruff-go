@@ -1224,6 +1224,20 @@
             "remediation": "Create an explicit shadow copy such as `tc := tc` before starting the parallel subtest, or update the module to Go 1.22+ loop-variable semantics."
           },
           {
+            "id": "test-quality.self-comparison",
+            "title": "Testify equality compares a value with itself",
+            "description": "Flags Testify Equal or Equalf calls comparing the same variable or constant whose type is inferred from a string, integer or rune literal in this file.",
+            "pillar": "test-quality",
+            "severity": "warning",
+            "confidence": "high",
+            "capability": "parser",
+            "defaultEnabled": false,
+            "tags": [
+              "tests"
+            ],
+            "remediation": "Preserve the expected value before reading the actual result, and compare the two."
+          },
+          {
             "id": "test-quality.sleep-in-test",
             "title": "Sleep in test",
             "description": "Flags time.Sleep calls in _test.go files that wait a written-out time for work the test started. Such a guess makes tests flaky; prefer explicit synchronisation primitives or fake clocks.",

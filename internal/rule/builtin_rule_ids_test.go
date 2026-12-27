@@ -161,6 +161,7 @@ func defaultRuleIDsSecurityOnward() []string {
 		"test-quality.fatal-in-goroutine",
 		"test-quality.helper-missing-t-helper",
 		"test-quality.parallel-range-capture",
+		"test-quality.self-comparison",
 		"test-quality.sleep-in-test",
 		"test-quality.static-analysis-redundant-test",
 		"test-quality.tempdir-misuse",
@@ -192,6 +193,7 @@ func defaultDisabledRuleIDs() map[string]bool {
 		"naming.receiver-consistency":                 true,
 		"sensitive-data.phi-pattern":                  true,
 		"sensitive-data.pii-pattern":                  true,
+		"test-quality.self-comparison":                true,
 		"test-quality.static-analysis-redundant-test": true,
 	}
 }

@@ -28,7 +28,7 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 | Runtime | Go `1.25+` |
 | Module | `github.com/blundergoat/gruff-go` |
 | Binary | `gruff-go` |
-| Rule catalogue | 79 rules across 10 pillars; 61 enabled by default |
+| Rule catalogue | 80 rules across 10 pillars; 61 enabled by default |
 | Primary config | `.gruff-go.yaml` |
 | Analysis schema | `gruff.analysis.v3` |
 | Baseline schema | `gruff.baseline.v3` |
@@ -216,9 +216,10 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 
 ## Rules And Pillars
 
-`gruff-go` ships 79 rules across 10 pillars. The 61 rules enabled by default include all 23 security rules. You can enable the other 18 rules in `.gruff-go.yaml`. The opt-in set covers the following checks.
+`gruff-go` ships 80 rules across 10 pillars. The 61 rules enabled by default include all 23 security rules. You can enable the other 19 rules in `.gruff-go.yaml`. The opt-in set covers the following checks.
 
 - Convention-only naming and modernisation checks, parser-only dead-code candidates, PII/PHI sensitive-data detectors, and the static-analysis-redundant test candidate.
+- `test-quality.self-comparison` checks Testify equality calls where both operands refer to the same name declared with an inferred string, integer or rune literal.
 - Five sensitive-data rules turned off in 0.6.0 after scoring below 50% accuracy on small samples (fewer than ten findings each).
 - `complexity.cyclomatic`, turned off in 0.6.0 after its upper-band findings measured below the accuracy floor.
 
@@ -233,7 +234,7 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 | `security` | 23 |
 | `sensitive-data` | 15 |
 | `size` | 3 |
-| `test-quality` | 8 |
+| `test-quality` | 9 |
 
 See [`docs/rules.md`](https://github.com/blundergoat/gruff-go/blob/main/docs/rules.md) for rule IDs, severities, thresholds, and remediation guidance.
 

@@ -2130,6 +2130,32 @@
               }
             },
             {
+              "id": "test-quality.self-comparison",
+              "name": "Testify equality compares a value with itself",
+              "shortDescription": {
+                "text": "Testify equality compares a value with itself"
+              },
+              "fullDescription": {
+                "text": "Flags Testify Equal or Equalf calls comparing the same variable or constant whose type is inferred from a string, integer or rune literal in this file."
+              },
+              "help": {
+                "text": "Preserve the expected value before reading the actual result, and compare the two."
+              },
+              "properties": {
+                "pillar": "test-quality",
+                "defaultSeverity": "warning",
+                "confidence": "high",
+                "capability": "parser",
+                "defaultEnabled": false,
+                "tags": [
+                  "tests"
+                ]
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              }
+            },
+            {
               "id": "test-quality.sleep-in-test",
               "name": "Sleep in test",
               "shortDescription": {

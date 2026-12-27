@@ -2,6 +2,10 @@
 
 ## v0.9.0 - 2026-12-27
 
+### Added
+
+- Enable `test-quality.self-comparison` to flag Testify `Equal` or `Equalf` calls that compare the same value on both sides.
+
 ### Changed
 
 - `init` now writes a smaller config that inherits rule defaults on upgrade. `init --force` keeps local ignores and overrides that differ from current defaults, and lists each setting it removes.

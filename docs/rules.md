@@ -1,8 +1,8 @@
 # Rule Catalog
 
-`gruff-go` ships **79 rules** across **10 pillars**. **61 rules are enabled by default** and 18 rules are opt-in. Projects can disable default rules via `selection.excludeRules` or `rules.<id>.enabled: false`, and can enable opt-in rules with `rules.<id>.enabled: true`.
+`gruff-go` ships **80 rules** across **10 pillars**. **61 rules are enabled by default** and 19 rules are opt-in. Projects can disable default rules via `selection.excludeRules` or `rules.<id>.enabled: false`, and can enable opt-in rules with `rules.<id>.enabled: true`.
 
-Opt-in rules: `complexity.cyclomatic`, `dead-code.unused-private-const`, `dead-code.unused-private-type`, `dead-code.unused-private-var`, `modernisation.ioutil-deprecated`, `naming.acronym-case`, `naming.get-prefix`, `naming.package-stutter`, `naming.package-underscore`, `naming.receiver-consistency`, `sensitive-data.aws-access-key`, `sensitive-data.connection-string`, `sensitive-data.gcp-service-account`, `sensitive-data.github-token`, `sensitive-data.google-api-key`, `sensitive-data.phi-pattern`, `sensitive-data.pii-pattern`, `test-quality.static-analysis-redundant-test`.
+Opt-in rules: `complexity.cyclomatic`, `dead-code.unused-private-const`, `dead-code.unused-private-type`, `dead-code.unused-private-var`, `modernisation.ioutil-deprecated`, `naming.acronym-case`, `naming.get-prefix`, `naming.package-stutter`, `naming.package-underscore`, `naming.receiver-consistency`, `sensitive-data.aws-access-key`, `sensitive-data.connection-string`, `sensitive-data.gcp-service-account`, `sensitive-data.github-token`, `sensitive-data.google-api-key`, `sensitive-data.phi-pattern`, `sensitive-data.pii-pattern`, `test-quality.self-comparison`, `test-quality.static-analysis-redundant-test`.
 
 Print the live registry any time with `gruff-go list-rules` (text) or `gruff-go list-rules --format json` (full metadata including thresholds, severities, capability labels, and any documented `falsePositiveShapes`). The listing is always the built-in release defaults; a project `.gruff-go.yaml` is validated but its overrides are not shown.
 
@@ -94,6 +94,7 @@ Generated Go files are skipped by default when their leading comments contain bo
 | [`test-quality.fatal-in-goroutine`](#test-qualityfatal-in-goroutine) | test-quality | advisory | parser | - | `t.Fatal`, `t.Fatalf`, and `t.FailNow` calls inside goroutines. |
 | [`test-quality.helper-missing-t-helper`](#test-qualityhelper-missing-t-helper) | test-quality | advisory | parser | - | Failing test helpers that never call `t.Helper()`. |
 | [`test-quality.parallel-range-capture`](#test-qualityparallel-range-capture) | test-quality | advisory | parser | - | Parallel subtests in pre-Go 1.22 modules that capture range variables without an explicit shadow copy. |
+| [`test-quality.self-comparison`](#test-qualityself-comparison) | test-quality | warning | parser | - | Testify compares the same string or integer binding with itself. |
 | [`test-quality.sleep-in-test`](#test-qualitysleep-in-test) | test-quality | advisory | parser | - | `time.Sleep` calls that wait a written-out time for work the test started. |
 | [`test-quality.static-analysis-redundant-test`](#test-qualitystatic-analysis-redundant-test) | test-quality | advisory | parser | - | Opt-in candidate for test assertions that restate parser-visible code-shape facts. |
 | [`test-quality.tempdir-misuse`](#test-qualitytempdir-misuse) | test-quality | advisory | parser | - | `os.MkdirTemp("", …)` and `ioutil.TempDir("", …)` in tests where `t.TempDir()` is available. |
@@ -1503,6 +1504,19 @@ The rule recognises the common `tc := tc` pattern as the local evidence that cap
 **Remediation.** Create an explicit shadow copy such as `tc := tc` before starting the parallel subtest, or update the module to Go 1.22+ loop-variable semantics.
 
 **Known precision limit.** The nearest go.mod syntax version can differ from the effective build semantics selected by an external toolchain override. Update the go directive or copy the range value before t.Parallel, then review against the effective Go version. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+
+### `test-quality.self-comparison`
+
+- **Pillar:** test-quality
+- **Default severity:** warning
+- **Default-enabled:** no
+- **Confidence:** high
+- **Capability:** parser
+- **Tags:** `tests`
+
+This opt-in rule checks Testify’s `assert.Equal`, `assert.Equalf`, `require.Equal` and `require.Equalf`, including package aliases. It reports two references to the same variable or constant declared in the file with a string, integer or rune literal and no explicit type. It skips shadowed imports, repeated calls and other initializers. Precision is unmeasured.
+
+Save the expected value before reading the result. If a test overwrites `content` with a page readback, `assert.Equal(t, content, content)` accepts any page.
 
 ### `test-quality.sleep-in-test`
 
