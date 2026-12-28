@@ -41,7 +41,7 @@ func (MissingParamDocRule) Definition() Definition {
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
 		DefaultEnabled: true,
-		Remediation:    "Name each listed parameter in the doc comment and say what it carries; plain prose is enough and no tag format is required.",
+		Remediation:    "Name each listed parameter in plain prose. Explain what it controls and when a limit, nil or an empty input changes the result.",
 	}
 }
 
@@ -369,7 +369,7 @@ func (MissingReturnDocRule) Definition() Definition {
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceMedium,
 		DefaultEnabled: true,
-		Remediation:    "Say what the callable returns, including when it returns no value. If it can return an error, say when.",
+		Remediation:    "Explain what each result means, including any special meaning of nil. If the call can fail, say when it returns an error. If it returns no value, say so and describe what it does.",
 	}
 }
 

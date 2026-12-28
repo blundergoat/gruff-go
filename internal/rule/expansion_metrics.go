@@ -301,7 +301,7 @@ func (ExportedSymbolCommentRule) Definition() Definition {
 		Confidence:     finding.ConfidenceHigh,
 		DefaultEnabled: true,
 		Options:        map[string]any{"ignoreInternalPackages": true},
-		Remediation:    "Add a Go-style doc comment that begins with the symbol name.",
+		Remediation:    "Start with the symbol name and purpose. For a callable, explain what each input controls, what it returns and when it can fail. If it returns no value, say so and describe the effect.",
 	}
 }
 
@@ -341,7 +341,7 @@ func (UnexportedFunctionCommentRule) Definition() Definition {
 		Severity:       finding.SeverityAdvisory,
 		Confidence:     finding.ConfidenceHigh,
 		DefaultEnabled: true,
-		Remediation:    "Add a doc comment naming the function and explaining its purpose, inputs and return.",
+		Remediation:    "Explain the helper's purpose and what each named input controls. Describe its results or state that it returns no value and explain the effect. Describe any error conditions.",
 	}
 }
 

@@ -360,7 +360,7 @@ For a function or method, the message also lists what the new comment should cov
 
 Set `ignoreInternalPackages: false` when internal package exports should follow the same documentation bar as public API packages.
 
-**Remediation.** Add a Go-style doc comment that begins with the symbol name.
+**Remediation.** Start with the symbol name and purpose. For a callable, explain what each input controls, what it returns and when it can fail. If it returns no value, say so and describe the effect.
 
 **Known precision limit.** A generated or externally constrained exported declaration outside the built-in generated, internal, and test exclusions can lack a local doc comment. Add the Go doc comment, mark generated source canonically, or disable the rule for the reviewed path. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
@@ -376,9 +376,19 @@ Checks parameter descriptions on documented functions, receiver methods, methods
 
 The rule reads the doc comment as plain prose: a parameter counts as named when its full name appears as a word in any letter case, or when every meaningful camelCase or snake_case token appears in singular or simple plural form (ignoring trailing `Val`, `Str`, `List`, `Slice`, or `Map` suffixes when preceded by a stem). A conventional short name also matches its full word, so “the target directory” names `dir` and “the request” names `req`. No tag format is required. The parameter check starts once a callable has useful prose. For a function or method with a missing or placeholder comment, the applicable exported or unexported comment rule gives one finding with the signature details to document. A package-level var holding a function literal is read through the var's own doc comment, and closures inside function bodies are out of scope. Blank and unnamed parameters are skipped, and so are parameters whose type expression is `context.Context`, `*http.Request`, `http.ResponseWriter`, or a `testing` handle (`*testing.T`, `*testing.B`, `*testing.F`, `*testing.M`, `testing.TB`, `*testing.PB`). One finding per callable names every missing parameter.
 
-**Remediation.** Name each listed parameter in the doc comment and say what it carries; plain prose is enough and no tag format is required.
+**Remediation.** Name each listed parameter in plain prose. Explain what it controls and when a limit, nil or an empty input changes the result.
 
-**Known precision limit.** A doc comment can describe a parameter by its role instead of its name, or leave a self-explanatory parameter unmentioned, so the parameter name never appears as a word. Name the parameter in the doc comment, rename it to the word the prose already uses, or keep this opt-in rule disabled for the reviewed path. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+**Known precision limit.** A doc comment can describe a parameter by its role instead of its name, or leave a self-explanatory parameter unmentioned, so the parameter name never appears as a word. Keep the useful explanation and add the parameter name beside the role it describes. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+
+#### Explain a returned slice
+
+Cobra’s `AppendActiveHelp` adds a marked help line to the completions. Callers need the returned slice. Keep the display order in the comment when adding the two parameter names.
+
+```go
+// AppendActiveHelp appends activeHelpStr as a marked help line to compArray.
+// It returns the updated completion slice. The shell displays successive
+// help lines in the order they were added.
+```
 
 ### `docs.missing-return-doc`
 
@@ -410,9 +420,9 @@ An alternative such as “or an error” describes the failure case and does not
 Explain errors separately. “Returns an error when the file is missing” describes the error alone, while “returns the error message” describes a value.
 Naming the error result, using a failure word such as `fails`, or returning a Go error by name also counts, as in “returns `ErrCacheMiss` when the key is absent”. The rule reports at most one finding per callable.
 
-**Remediation.** Say what the callable returns, including when it returns no value. If it can return an error, say when.
+**Remediation.** Explain what each result means, including any special meaning of nil. If the call can fail, say when it returns an error. If it returns no value, say so and describe what it does.
 
-**Known precision limit.** A doc comment can explain the result with a verb the rule does not know, or in a language other than English, so the prose is not recognised as describing it. Say what the callable returns in plain words, or keep this opt-in rule disabled for the reviewed path. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
+**Known precision limit.** A doc comment can explain the result with a verb the rule does not know, or in a language other than English, so the prose is not recognised as describing it. Keep the accurate summary. Spell out what the call returns and when it can fail. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
 ### `docs.package-comment`
 
@@ -449,7 +459,7 @@ Flags `//nolint` and `#nosec` suppression comments that contain only the directi
 - **Confidence:** high
 - **Capability:** parser
 
-Flags unexported functions and methods, including exported methods on unexported receiver types, whose comments are missing, contain only generator markers, or merely repeat the callable name. It checks internal packages and test files. Add a comment that explains the callable's purpose, inputs, and return. Use `rules.docs.unexported-function-comment.enabled: false` to disable this check.
+Flags unexported functions and methods, including exported methods on unexported receiver types, whose comments are missing, contain only generator markers, or merely repeat the callable name. It checks internal packages and test files. Explain the helper's purpose and what each named input controls. Describe its results or state that it returns no value and explain the effect. Describe any error conditions. Use `rules.docs.unexported-function-comment.enabled: false` to disable this check.
 
 ### `maintainability.context-todo-production`
 

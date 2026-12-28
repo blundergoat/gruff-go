@@ -8,6 +8,61 @@ import (
 	"testing"
 )
 
+// TestCallableDocAdviceMatchesDefaults catches a catalogue that calls enabled checks opt-in
+// or asks the author to rename a parameter just to make the prose match.
+// Returns no value.
+func TestCallableDocAdviceMatchesDefaults(t *testing.T) {
+	registry := Defaults()
+	definitions := make(map[string]Definition)
+	for _, def := range registry.Definitions() {
+		definitions[def.ID] = def
+	}
+	for _, id := range []string{"docs.missing-param-doc", "docs.missing-return-doc"} {
+		def := definitions[id]
+		if !def.DefaultEnabled || len(def.FalsePositiveShapes) != 1 {
+			t.Fatalf("%s must publish an enabled check with its precision guidance, got %+v", id, def)
+		}
+		mitigation := def.FalsePositiveShapes[0].Mitigation
+		if strings.Contains(mitigation, "opt-in") || strings.Contains(mitigation, "rename") {
+			t.Errorf("%s should suggest a comment repair, got %q", id, mitigation)
+		}
+	}
+	input := definitions["docs.missing-param-doc"].Remediation
+	if !strings.Contains(input, "plain prose") || !strings.Contains(input, "controls") {
+		t.Errorf("parameter advice should explain the role in Go prose, got %q", input)
+	}
+}
+
+// TestCallableDocAdviceCoversEffectsAndErrors checks that the same guidance can repair
+// a function without results and one whose error and value have distinct meanings.
+// Returns no value.
+func TestCallableDocAdviceCoversEffectsAndErrors(t *testing.T) {
+	exported := (ExportedSymbolCommentRule{}).Definition().Remediation
+	if !strings.Contains(exported, "returns no value, say so") || !strings.Contains(exported, "effect") {
+		t.Errorf("exported advice must ask for both the absence of a result and the effect, got %q", exported)
+	}
+	advice := (MissingReturnDocRule{}).Definition().Remediation
+	for _, ask := range []string{"returns no value", "what it does", "when it returns an error"} {
+		if !strings.Contains(advice, ask) {
+			t.Errorf("result advice %q leaves out %q", advice, ask)
+		}
+	}
+	findings := analyseMissingReturnDoc(t, "cache/cache.go", `package cache
+
+// Reset clears the cache. It returns no value.
+func Reset() { clear(cache) }
+
+// Get returns the cached bytes for key, or an error when the key is absent.
+func Get(key string) ([]byte, error) {
+	if value, ok := cache[key]; ok { return value, nil }
+	return nil, ErrCacheMiss
+}
+`)
+	if len(findings) != 0 {
+		t.Fatalf("a complete effect or result and error description should clear the check, got %#v", findings)
+	}
+}
+
 // TestMissingParamDocRuleReadsConventionalAbbreviations confirms the full word covers a short parameter name such as dir or req.
 // A short name whose full word is absent, or that only looks like an abbreviation, still reports.
 // Returns no value.

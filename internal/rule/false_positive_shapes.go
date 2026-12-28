@@ -49,11 +49,11 @@ var reviewedFalsePositiveShapes = map[string]FalsePositiveShape{
 	},
 	"docs.missing-param-doc": {
 		Shape:      "A doc comment can describe a parameter by its role instead of its name, or leave a self-explanatory parameter unmentioned, so the parameter name never appears as a word.",
-		Mitigation: "Name the parameter in the doc comment, rename it to the word the prose already uses, or keep this opt-in rule disabled for the reviewed path.",
+		Mitigation: "Keep the useful explanation and add the parameter name beside the role it describes.",
 	},
 	"docs.missing-return-doc": {
 		Shape:      "A doc comment can explain the result with a verb the rule does not know, or in a language other than English, so the prose is not recognised as describing it.",
-		Mitigation: "Say what the callable returns in plain words, or keep this opt-in rule disabled for the reviewed path.",
+		Mitigation: "Keep the accurate summary. Spell out what the call returns and when it can fail.",
 	},
 	"docs.suppression-without-rationale": {
 		Shape:      "A suppression separated from its explanation by a blank line, another directive or a declaration doc comment can be reported.",

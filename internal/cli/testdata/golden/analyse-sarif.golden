@@ -363,7 +363,7 @@
                 "text": "Flags undocumented exported declarations and methods of exported interfaces. A function or method comment must say more than its name, and generator markers alone do not document types or callables."
               },
               "help": {
-                "text": "Add a Go-style doc comment that begins with the symbol name."
+                "text": "Start with the symbol name and purpose. For a callable, explain what each input controls, what it returns and when it can fail. If it returns no value, say so and describe the effect."
               },
               "properties": {
                 "pillar": "documentation",
@@ -389,7 +389,7 @@
                 "text": "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit a parameter. Context, HTTP and testing handles are skipped."
               },
               "help": {
-                "text": "Name each listed parameter in the doc comment and say what it carries; plain prose is enough and no tag format is required."
+                "text": "Name each listed parameter in plain prose. Explain what it controls and when a limit, nil or an empty input changes the result."
               },
               "properties": {
                 "pillar": "documentation",
@@ -412,7 +412,7 @@
                 "text": "Flags documented functions, methods (including those of exported interfaces), and package-level function variables whose comments omit the returned value, no-value return, or error case."
               },
               "help": {
-                "text": "Say what the callable returns, including when it returns no value. If it can return an error, say when."
+                "text": "Explain what each result means, including any special meaning of nil. If the call can fail, say when it returns an error. If it returns no value, say so and describe what it does."
               },
               "properties": {
                 "pillar": "documentation",
@@ -485,7 +485,7 @@
                 "text": "Flags unexported Go functions and methods, including methods on unexported types, whose comments are missing, contain only generator markers, or just repeat the callable name."
               },
               "help": {
-                "text": "Add a doc comment naming the function and explaining its purpose, inputs and return."
+                "text": "Explain the helper's purpose and what each named input controls. Describe its results or state that it returns no value and explain the effect. Describe any error conditions."
               },
               "properties": {
                 "pillar": "documentation",
