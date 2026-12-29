@@ -496,7 +496,7 @@ func (d *destinationReader) shapesAssigned(assignment *ast.AssignStmt, value des
 				return mergeShapes(before, shapes)
 			}
 			return shapes
-		case strings.HasPrefix(value.member, written):
+		case written == "" || strings.HasPrefix(value.member, written+"."):
 			// r = r.WithContext(ctx) keeps the address, and any other request or URL replaces it.
 			if source, _ := flattenChain(assigned); !d.scope.isRequestIdentifier(source) {
 				// The new address can be made of the old one, so each such write reads all the writes before it again.

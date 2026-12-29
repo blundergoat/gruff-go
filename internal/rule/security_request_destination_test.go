@@ -212,7 +212,7 @@ import (
 
 var shared string
 
-type service struct{ host, Domain, Host string }
+type service struct{ host, Domain, Host, HostName string }
 
 func parameter(r *http.Request, host string) {
 	http.Get("https://" + host + "/before?" + r.URL.RawQuery)
@@ -242,6 +242,12 @@ func (s *service) neighbour(r *http.Request) {
 	s.Domain = r.FormValue("domain")
 	s.Host = "api.example.com"
 	http.Get("https://" + s.Domain + "/status?" + r.URL.RawQuery) // reports
+}
+
+func (s *service) longerName(r *http.Request) {
+	s.HostName = r.FormValue("host")
+	s.Host = "api.example.com"
+	http.Get("https://" + s.HostName + "/status?" + r.URL.RawQuery) // reports
 }
 
 func (s *service) appended(r *http.Request) {
