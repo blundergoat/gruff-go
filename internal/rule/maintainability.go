@@ -37,6 +37,7 @@ func (IgnoredErrorRule) Definition() Definition {
 //
 // It stays conservative because parser-only analysis cannot prove arbitrary call return types without type information.
 // unit is that file; assignments with unequal left and right counts are skipped, so a blank from a multi-value call is never reported.
+// A discard with a comment of three or more words beside it or directly above it is skipped too, unless that comment is a TODO.
 //
 // It returns one finding per error-looking blank, recording the expression and evidence kind, and nil when unit has no AST or FileSet.
 func (IgnoredErrorRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
@@ -45,6 +46,7 @@ func (IgnoredErrorRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Findi
 	}
 	errorsPackages := packageImportNames(unit.AST, "errors", "errors")
 	fmtPackages := packageImportNames(unit.AST, "fmt", "fmt")
+	var comments map[int]string
 	findings := []finding.Finding{}
 	ast.Inspect(unit.AST, func(node ast.Node) bool {
 		assign, ok := node.(*ast.AssignStmt)
@@ -60,6 +62,14 @@ func (IgnoredErrorRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Findi
 				continue
 			}
 			position := unit.FileSet.Position(lhs.Pos())
+			// Most files discard no error, so their comments are only read once one turns up.
+			if comments == nil {
+				comments = adjacentComments(unit)
+			}
+			// The remediation asks for a reason, so a comment that already gives one beside the discard settles it.
+			if len(proseWords(comments[unit.FileSet.PositionFor(lhs.Pos(), false).Line])) >= 3 {
+				continue
+			}
 			findings = append(findings, finding.Finding{
 				Message:  "error value is assigned to the blank identifier",
 				File:     unit.File.Path,
@@ -77,7 +87,7 @@ func (IgnoredErrorRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Findi
 
 // ContextTODOProductionRule flags context.TODO calls in production code, as rule maintainability.context-todo-production.
 //
-// Test files and testdata or example paths are exempt; elsewhere cancellation ownership should be explicit.
+// Test files, helpers that import testing, and testdata or example paths are exempt; elsewhere cancellation ownership should be explicit.
 type ContextTODOProductionRule struct{}
 
 // Definition declares the maintainability.context-todo-production rule for TODO contexts outside tests and examples.
@@ -99,9 +109,9 @@ func (ContextTODOProductionRule) Definition() Definition {
 // AnalyzeUnit emits findings for context.TODO() calls outside test and example paths.
 //
 // unit is one parsed file; only calls through its own context import names count, and each finding records the rendered callee.
-// It returns one finding per such call, nil for a non-production path, a missing AST or FileSet, or no usable context import.
+// It returns one finding per such call, nil for a non-production path, a file importing testing, a missing AST or FileSet, or no usable context import.
 func (ContextTODOProductionRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
-	if unit.AST == nil || unit.FileSet == nil || !isProductionCodePath(unit.File.Path) {
+	if unit.AST == nil || unit.FileSet == nil || !isProductionCodePath(unit.File.Path) || len(testingPackageNames(unit.AST)) > 0 {
 		return nil
 	}
 	contextPackages := packageImportNames(unit.AST, "context", "context")

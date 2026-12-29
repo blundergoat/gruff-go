@@ -47,7 +47,7 @@ func TestInitWritesDefaultConfigFile(t *testing.T) {
 	if !strings.Contains(stdout.String(), "wrote default config to .gruff-go.yaml") {
 		t.Fatalf("stdout missing confirmation line: %s", stdout.String())
 	}
-	if !strings.Contains(stdout.String(), "gruff-go analyse --generate-baseline gruff-baseline.json .") {
+	if !strings.Contains(stdout.String(), "gruff-go analyse . --generate-baseline\nthen scan with: gruff-go analyse .\n") {
 		t.Fatalf("stdout missing baseline fresh-start hint: %s", stdout.String())
 	}
 	if _, err := os.Stat(filepath.Join(root, "gruff-baseline.json")); !os.IsNotExist(err) {
@@ -102,6 +102,20 @@ func TestInitForcePreservesInvalidInput(t *testing.T) {
 	}
 }
 
+// TestInitForceRefusesDevices checks that init --force neither reads nor writes a .gruff-go.yaml that links to a device.
+// Reading one may never end, and a config written to it would be lost.
+// Returns no value.
+func TestInitForceRefusesDevices(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.Symlink(os.DevNull, ".gruff-go.yaml"); err != nil {
+		t.Skip("this system does not allow links")
+	}
+	code, _, stderr := captureCLIResult([]string{"init", "--force"})
+	if code != 1 || !strings.Contains(stderr, "not a regular file") {
+		t.Fatalf("init --force = %d, stderr = %q, want a refusal", code, stderr)
+	}
+}
+
 // TestInitForcePreservesExistingTuning verifies init --force merges existing tuning into the regenerated config instead of clobbering it.
 //
 // A hand-tuned .gruff-go.yaml keeps its paths.ignore, allowlists and per-rule overrides, and stderr says the tuning was preserved.
@@ -118,7 +132,14 @@ allowlists:
   acceptedAbbreviations:
     - ID
     - HTTP
+selection:
+  rules: []
+  excludeRules: []
 rules:
+  size.file-length:
+    enabled: false
+    threshold: 1000
+    severity: error
   complexity.nesting-depth:
     enabled: true
     severity: warning
@@ -152,6 +173,14 @@ rules:
 	}
 	if !strings.Contains(rendered, "threshold: 4") {
 		t.Fatalf("init --force lost preserved complexity.nesting-depth threshold:\n%s", rendered)
+	}
+	if !strings.Contains(rendered, "size.file-length:\n    enabled: false") {
+		t.Fatalf("init --force lost the explicit disable:\n%s", rendered)
+	}
+	for _, field := range []string{"selection.rules", "selection.excludeRules", "rules.size.file-length.threshold", "rules.size.file-length.severity"} {
+		if !strings.Contains(stderr.String(), field) {
+			t.Fatalf("removal notice missing %q: %s", field, stderr.String())
+		}
 	}
 	if !strings.Contains(stderr.String(), "preserved existing tuning") {
 		t.Fatalf("stderr should describe preservation: %s", stderr.String())
@@ -359,7 +388,7 @@ func TestBootstrapPromptCreatesConfigOnYes(t *testing.T) {
 	if !strings.Contains(stderr.String(), "wrote default config to .gruff-go.yaml") {
 		t.Fatalf("stderr missing write confirmation: %s", stderr.String())
 	}
-	if !strings.Contains(stderr.String(), "gruff-go analyse --generate-baseline gruff-baseline.json .") {
+	if !strings.Contains(stderr.String(), "gruff-go analyse . --generate-baseline\nthen scan with: gruff-go analyse .\n") {
 		t.Fatalf("stderr missing baseline fresh-start hint: %s", stderr.String())
 	}
 }

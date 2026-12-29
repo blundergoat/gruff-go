@@ -187,7 +187,7 @@ rules:
     enabled: true
     severity: advisory
 
-  # Flags storing, returning, or appending the address of a range variable copy.
+  # Flags storing, sending, or appending the address of a range variable copy.
   maintainability.loop-variable-address:
     enabled: true
     severity: advisory
@@ -276,7 +276,7 @@ rules:
     enabled: true
     severity: advisory
 
-  # Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions/* and github/* are exempt.
+  # Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions are exempt: actions/*, github/* and those of the GitHub owner in go.mod.
   security.github-actions-unpinned-action:
     enabled: true
     severity: warning
@@ -479,7 +479,7 @@ rules:
     enabled: true
     severity: advisory
 
-  # Flags time.Sleep calls in _test.go files. Sleeps are the dominant source of test flakiness; prefer explicit synchronisation primitives or fake clocks.
+  # Flags time.Sleep calls in _test.go files that wait a written-out time for work the test started. Such a guess makes tests flaky; prefer explicit synchronisation primitives or fake clocks.
   test-quality.sleep-in-test:
     enabled: true
     severity: advisory

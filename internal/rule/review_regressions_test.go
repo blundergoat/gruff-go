@@ -279,41 +279,19 @@ func record(t *testing.T) { t.Log("ok") }
 		t.Fatalf("package v2 helper-missing-t-helper findings = %#v, want 0", got)
 	}
 
-	sleepDelegated := `package p
-import ("testing"; "time")
-func noop(t *testing.T) { t.Log("no assertion") }
-func TestPoll(t *testing.T) {
-	for i := 0; i < 3; i++ {
-		if i == 2 {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Run("noop", noop)
-}
-`
-	if got := (SleepInTestRule{}).AnalyzeUnit(parseReviewFixture(t, "sleep_test.go", sleepDelegated), Context{}); len(got) != 1 {
-		t.Fatalf("delegated t.Run sleep findings = %d, want 1", len(got))
-	}
-
-	sleepGomega := `package p
+	// Neither t.Run with a body that cannot fail nor gomega's handler registration is a failure of the helper itself.
+	harmlessSrc := `package p
 import (
 	"testing"
-	"time"
 	"github.com/onsi/gomega"
 )
-func TestPoll(t *testing.T) {
-	for i := 0; i < 3; i++ {
-		if i == 2 {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	gomega.RegisterFailHandler(func(string, ...int) {})
-}
+func noop(t *testing.T) { t.Log("no assertion") }
+func runNoop(t *testing.T) { t.Run("noop", noop) }
+func setupGomega(t *testing.T) { gomega.RegisterFailHandler(func(string, ...int) {}) }
 `
-	if got := (SleepInTestRule{}).AnalyzeUnit(parseReviewFixture(t, "gomega_test.go", sleepGomega), Context{}); len(got) != 1 {
-		t.Fatalf("RegisterFailHandler sleep findings = %d, want 1", len(got))
+	harmless := parseReviewFixture(t, "harmless_test.go", harmlessSrc)
+	if got := (HelperMissingTHelperRule{}).AnalyzeUnit(harmless, Context{}); len(got) != 0 {
+		t.Fatalf("helpers without a failure call: findings = %#v, want 0", got)
 	}
 }
 

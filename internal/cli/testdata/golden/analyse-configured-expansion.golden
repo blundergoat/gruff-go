@@ -217,7 +217,7 @@
             "options": {
               "ignoreInternalPackages": true
             },
-            "remediation": "Add a Go-style doc comment that begins with the symbol name."
+            "remediation": "Start with the symbol name and purpose. For a callable, explain what each input controls, what it returns and when it can fail. If it returns no value, say so and describe the effect."
           },
           {
             "id": "docs.missing-param-doc",
@@ -228,7 +228,7 @@
             "confidence": "medium",
             "capability": "parser",
             "defaultEnabled": true,
-            "remediation": "Name each listed parameter in the doc comment and say what it carries; plain prose is enough and no tag format is required."
+            "remediation": "Name each listed parameter in plain prose. Explain what it controls and when a limit, nil or an empty input changes the result."
           },
           {
             "id": "docs.missing-return-doc",
@@ -239,7 +239,7 @@
             "confidence": "medium",
             "capability": "parser",
             "defaultEnabled": true,
-            "remediation": "Say what the callable returns, including when it returns no value. If it can return an error, say when."
+            "remediation": "Explain what each result means, including any special meaning of nil. If the call can fail, say when it returns an error. If it returns no value, say so and describe what it does."
           },
           {
             "id": "docs.package-comment",
@@ -276,7 +276,7 @@
             "confidence": "high",
             "capability": "parser",
             "defaultEnabled": true,
-            "remediation": "Add a doc comment naming the function and explaining its purpose, inputs and return."
+            "remediation": "Explain the helper's purpose and what each named input controls. Describe its results or state that it returns no value and explain the effect. Describe any error conditions."
           },
           {
             "id": "maintainability.context-todo-production",
@@ -324,7 +324,7 @@
           {
             "id": "maintainability.loop-variable-address",
             "title": "Range variable address escapes",
-            "description": "Flags storing, returning, or appending the address of a range variable copy.",
+            "description": "Flags storing, sending, or appending the address of a range variable copy.",
             "pillar": "maintainability",
             "severity": "advisory",
             "confidence": "medium",
@@ -629,7 +629,7 @@
           {
             "id": "security.github-actions-unpinned-action",
             "title": "Unpinned GitHub Actions action",
-            "description": "Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions/* and github/* are exempt.",
+            "description": "Flags third-party GitHub Actions referenced by a mutable branch ref (for example @main or @master), which can be repointed to new code without review. Version-shaped tags (@v4, @v4.1.0) and full 40-character commit-SHA pins pass, and first-party actions are exempt: actions/*, github/* and those of the GitHub owner in go.mod.",
             "pillar": "security",
             "severity": "warning",
             "confidence": "high",
@@ -1214,9 +1214,23 @@
             "remediation": "Create an explicit shadow copy such as `tc := tc` before starting the parallel subtest, or update the module to Go 1.22+ loop-variable semantics."
           },
           {
+            "id": "test-quality.self-comparison",
+            "title": "Testify equality compares a value with itself",
+            "description": "Flags Testify Equal or Equalf calls comparing the same variable or constant whose type is inferred from a string, integer or rune literal in this file.",
+            "pillar": "test-quality",
+            "severity": "warning",
+            "confidence": "high",
+            "capability": "parser",
+            "defaultEnabled": false,
+            "tags": [
+              "tests"
+            ],
+            "remediation": "Preserve the expected value before reading the actual result, and compare the two."
+          },
+          {
             "id": "test-quality.sleep-in-test",
             "title": "Sleep in test",
-            "description": "Flags time.Sleep calls in _test.go files. Sleeps are the dominant source of test flakiness; prefer explicit synchronisation primitives or fake clocks.",
+            "description": "Flags time.Sleep calls in _test.go files that wait a written-out time for work the test started. Such a guess makes tests flaky; prefer explicit synchronisation primitives or fake clocks.",
             "pillar": "test-quality",
             "severity": "advisory",
             "confidence": "medium",
@@ -1500,6 +1514,6 @@
   "suppressions": [],
   "tool": {
     "name": "gruff-go",
-    "version": "0.8.0"
+    "version": "0.9.0"
   }
 }

@@ -27,14 +27,12 @@ import (
 // It returns the process exit code: 2 when a flag is invalid or config loading, deep-scan budget parsing, analysis or writing the digest fails.
 // Otherwise it returns the analysis summary's ExitCode, which the analysis derives from the resolved fail-on threshold; 0 means the gate passed.
 func runSummary(args []string, stdout, stderr io.Writer, interactive bool) int {
-	if helpRequested(args, summaryFlagHasSeparateValue) {
-		writeCommandHelp("summary", commandUsages["summary"], stdout, ansiStyler{})
-		return 0
-	}
 	flags := flag.NewFlagSet("summary", flag.ContinueOnError)
 	flags.SetOutput(stderr)
 	flags.Usage = func() { writeCommandHelp("summary", commandUsages["summary"], stderr, ansiStyler{}) }
 	format := flags.String("format", "text", "output format: text or json")
+	baseline := flags.String("baseline", "", "apply the named baseline instead of the project default")
+	noBaseline := flags.Bool("no-baseline", false, "skip the project baseline, overriding --baseline")
 	top := flags.Int("top", 10, "limit on top rules and top offenders shown")
 	configPath := flags.String("config", "", "gruff config file (.gruff-go.yaml)")
 	noConfig := flags.Bool("no-config", false, "skip auto-loading default gruff config")
@@ -82,8 +80,20 @@ func runSummary(args []string, stdout, stderr io.Writer, interactive bool) int {
 		fmt.Fprintln(stderr, err)
 		return 2
 	}
-	analysisReport, ok := analyseFromTargets(analysis.Options{
-		Paths:               flags.Args(),
+	root, err := projectRootForScan(flags.Args(), *configPath, *noConfig)
+	if err != nil {
+		fmt.Fprintln(stderr, "project root:", err)
+		return 2
+	}
+	if *noBaseline {
+		*baseline = ""
+	}
+	path := baselinePathForRun(root, analyseFlagValues{baselinePath: *baseline, noBaseline: *noBaseline})
+	analysisReport, err := analysis.Analyze(analysis.Options{
+		Root:                root,
+		Paths:               targetsForRoot(root, flags.Args()),
+		BaselinePath:        path,
+		BaselineDiscovered:  path != "" && *baseline == "",
 		Format:              *format,
 		FailOn:              failOn,
 		Registry:            registry,
@@ -91,28 +101,21 @@ func runSummary(args []string, stdout, stderr io.Writer, interactive bool) int {
 		SensitiveExclusions: sensitiveExclusionsFor(cfg),
 		DeepScanBudget:      deepScanBudget,
 		IncludeIgnored:      *includeIgnored,
-	}, *configPath, *noConfig, stderr)
-	// A fatal analysis error exits 2 here before any digest reaches stdout.
-	if !ok {
+	})
+	if err != nil {
+		fmt.Fprintln(stderr, err)
 		return 2
 	}
 	floor, _ := cfg.MinimumSeverity.Severity()
 	analysis.ApplyDisplayFilter(&analysisReport, analysis.DisplayFilter{MinimumSeverity: floor})
-	scanDuration := time.Since(started)
-	switch *format {
-	case "json":
-		if err := report.WriteSummaryV01JSON(stdout, analysisReport); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 2
-		}
-	default:
-		if err := report.WriteSummaryText(stdout, analysisReport, report.SummaryOptions{
-			Top:          *top,
-			ScanDuration: scanDuration,
-		}); err != nil {
-			fmt.Fprintln(stderr, err)
-			return 2
-		}
+	if *format == "json" {
+		err = report.WriteSummaryV01JSON(stdout, analysisReport)
+	} else {
+		err = report.WriteSummaryText(stdout, analysisReport, report.SummaryOptions{Top: *top, ScanDuration: time.Since(started)})
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
 	}
 	return analysisReport.Summary.ExitCode
 }
@@ -126,7 +129,7 @@ func summaryFlagHasSeparateValue(flagArgument string) bool {
 		return false
 	}
 	switch strings.TrimLeft(flagArgument, "-") {
-	case "format", "top", "config", "deep-scan-budget", "fail-on", "min-severity":
+	case "format", "top", "config", "baseline", "deep-scan-budget", "fail-on", "min-severity":
 		return true
 	default:
 		return false

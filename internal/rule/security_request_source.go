@@ -29,6 +29,8 @@ var requestTaintedMembers = map[string]bool{
 // It holds lexical request and taint bindings, helper import aliases, and parsed-URL bindings that keep caller-controlled destinations.
 // A new scope is built for each handler body, so taint found in one handler never marks values in another.
 type requestTaintScope struct {
+	// file declares the handler, and with it the validators whose result types can be read.
+	file              *ast.File
 	functionType      *ast.FuncType
 	requestNames      map[string]bool
 	requestBindings   map[*ast.Object]bool
@@ -53,7 +55,8 @@ type requestTaintScope struct {
 //
 // This covers top-level handlers and closures registered with mux.HandleFunc. Each handler body gets its own taint scope.
 //
-// httpPkgs holds the net/http import names of file, used to recognise request parameters; declarations without a body are skipped.
+// httpPkgs holds the net/http import names of file, used to recognise request parameters. Declarations without a body are skipped, and so is
+// a function that sendsOwnRequest recognises as an HTTP client.
 // visit receives each scope together with the body it was built from.
 // Returns no value.
 func forEachRequestFunc(file *ast.File, httpPkgs map[string]bool, visit func(scope *requestTaintScope, body *ast.BlockStmt)) {
@@ -63,16 +66,58 @@ func forEachRequestFunc(file *ast.File, httpPkgs map[string]bool, visit func(sco
 			if fn.Body == nil {
 				return true
 			}
-			if scope, ok := newRequestTaintScope(file, fn.Type, fn.Body, httpPkgs); ok {
+			if scope, ok := newRequestTaintScope(file, fn.Type, fn.Body, httpPkgs); ok && !sendsOwnRequest(fn.Type, fn.Body, httpPkgs) {
 				visit(scope, fn.Body)
 			}
 		case *ast.FuncLit:
-			if scope, ok := newRequestTaintScope(file, fn.Type, fn.Body, httpPkgs); ok {
+			if scope, ok := newRequestTaintScope(file, fn.Type, fn.Body, httpPkgs); ok && !sendsOwnRequest(fn.Type, fn.Body, httpPkgs) {
 				visit(scope, fn.Body)
 			}
 		}
 		return true
 	})
+}
+
+// sendsOwnRequest reports whether a function is an HTTP client that was handed a request to send, so nothing in it came from a visitor.
+//
+// The proof is a call such as client.Do(req) in body, when funcType has no http.ResponseWriter to answer through. Do refuses a request that a
+// server received until its RequestURI is cleared, so a function that writes RequestURI is no client. RoundTrip accepts one, so it proves nothing.
+// The call has to hand on a response and an error, which tells a client from another type with a Do method, such as audit.Do(r).
+// httpPkgs holds the file's import names for net/http.
+func sendsOwnRequest(funcType *ast.FuncType, body *ast.BlockStmt, httpPkgs map[string]bool) bool {
+	for _, field := range funcType.Params.List {
+		if isHTTPResponseWriter(field.Type, httpPkgs) {
+			return false
+		}
+	}
+	_, requests := requestParameters(funcType, httpPkgs)
+	sends, forwards := false, false
+	isSend := func(results []ast.Expr) bool {
+		if len(results) != 1 {
+			return false
+		}
+		call, ok := results[0].(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 {
+			return false
+		}
+		selector, isMethod := call.Fun.(*ast.SelectorExpr)
+		request, isName := call.Args[0].(*ast.Ident)
+		return isMethod && isName && selector.Sel.Name == "Do" && requests[request.Obj]
+	}
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch current := node.(type) {
+		case *ast.ReturnStmt:
+			sends = sends || isSend(current.Results)
+		case *ast.AssignStmt:
+			sends = sends || len(current.Lhs) == 2 && isSend(current.Rhs)
+			for _, target := range current.Lhs {
+				selector, ok := target.(*ast.SelectorExpr)
+				forwards = forwards || ok && selector.Sel.Name == "RequestURI"
+			}
+		}
+		return true
+	})
+	return sends && !forwards
 }
 
 // newRequestTaintScope builds the request-controlled evidence for one function body, given the file's net/http aliases.
@@ -86,6 +131,7 @@ func newRequestTaintScope(file *ast.File, funcType *ast.FuncType, body *ast.Bloc
 		return nil, false
 	}
 	scope := &requestTaintScope{
+		file:              file,
 		functionType:      funcType,
 		requestNames:      requestNames,
 		requestBindings:   requestBindings,

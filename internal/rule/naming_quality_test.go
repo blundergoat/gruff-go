@@ -4,7 +4,10 @@
 // A failure here means users would see placeholder or empty-test findings on the wrong code, or miss them on the right code.
 package rule
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // TestIdentifierQualityFlagsPlaceholders verifies short-variable declarations matching the default placeholder list are flagged.
 // foo and tmp must fire while user must not; a failure means placeholder findings land on real names or miss throwaway ones.
@@ -38,6 +41,38 @@ func load() int    { return 3 }
 	}
 	if names["user"] {
 		t.Errorf("user should not be flagged")
+	}
+}
+
+// TestIdentifierQualityAcceptsNamesThatRepeatTheValue expects no finding where the value or its type says the same word, as in Kubernetes objects.
+// What goes into a call does not say what comes out, so converting oldObj still leaves obj unexplained.
+// Returns no value.
+func TestIdentifierQualityAcceptsNamesThatRepeatTheValue(t *testing.T) {
+	unit := parseOne(t, "pkg/file.go", `package pkg
+
+func Accepted(dir string, items []Item) {
+	obj := decoder.Object()
+	var tmp *TempStore
+	temp := sensor.ReadTemperature()
+	bar := progressbar.New(len(items))
+	todo := todos[0]
+	func() {
+		obj := &unstructured.Object{}
+		tmp := filepath.Join(dir, "tmp")
+	}()
+}
+
+func Reported(oldObj Object, dir string) {
+	obj := convert(oldObj)
+	tmp := lookup(dir)
+}
+`)
+	lines := []int{}
+	for _, current := range (IdentifierQualityRule{}).AnalyzeUnit(unit, Context{}) {
+		lines = append(lines, current.Location.Line)
+	}
+	if !slices.Equal(lines, []int{16, 17}) {
+		t.Fatalf("lines = %v, want only the two in Reported, 16 and 17", lines)
 	}
 }
 

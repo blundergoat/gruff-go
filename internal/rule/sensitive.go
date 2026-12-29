@@ -23,7 +23,8 @@ import (
 
 // Regular expressions used by the sensitive-data rules to detect embedded secrets in source.
 var (
-	privateKeyPattern = regexp.MustCompile(`-----BEGIN[ A-Z]*PRIVATE KEY-----`)
+	// BLOCK ends the label of an OpenPGP key. It stays optional, not an alternative, so that requiredLiteral still finds PRIVATE KEY.
+	privateKeyPattern = regexp.MustCompile(`-----BEGIN[ A-Z]*PRIVATE KEY(?: BLOCK)?-----`)
 	// ASIA is AWS's prefix for temporary session credentials, and the body is the same fixed shape. Missing it
 	// left a live credential unnamed, which is the worse direction for this pillar.
 	awsAccessPattern = regexp.MustCompile(`(?:AKIA|ASIA)[0-9A-Z]{16}`)
@@ -379,7 +380,7 @@ func isDocumentedSample(matchedValue string) bool {
 	return documentedSampleDigests[hex.EncodeToString(digest[:])]
 }
 
-// isNonSecretPrivateKeyMention exempts a matched PEM header used as a recognized prose mention or a supported Go parser marker.
+// isNonSecretPrivateKeyMention exempts a matched header of a block without a key, in a recognized prose mention or in a supported Go parser marker.
 //
 // A developer can define a parser pattern without embedding a credential; an unmatched header still needs review.
 //
@@ -389,6 +390,9 @@ func isDocumentedSample(matchedValue string) bool {
 func isNonSecretPrivateKeyMention(unit parser.Unit, line string, match string, matchStart int, matchEnd int) bool {
 	if !privateKeyPattern.MatchString(match) {
 		return false
+	}
+	if isMaskedPrivateKey(unit.Source, match, matchEnd) || isPrivateKeyBlockWithoutKey(unit.Source, match, matchEnd) {
+		return true
 	}
 	if unit.File.Type == source.FileTypeGo {
 		return isGoPrivateKeyParserMarker(unit, match, matchStart, matchEnd)

@@ -87,6 +87,84 @@ func buildKey() {
 			want: 1,
 		},
 		{
+			name: "websocket handshake answer",
+			code: `// Package sample is a test package.
+package sample
+
+import "crypto/sha1"
+
+var keyGUID = []byte("258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+
+func acceptKey(challengeKey string) []byte {
+	_ = sha1.Sum([]byte(challengeKey))
+	hash := sha1.New()
+	hash.Write([]byte(challengeKey))
+	hash.Write(keyGUID)
+	return hash.Sum(nil)
+}
+`,
+			want: 1,
+		},
+		{
+			name: "websocket handshake written through io",
+			code: `package sample
+import ("crypto/sha1"; writer "io")
+func acceptKey(challengeKey string) []byte {
+	hash := sha1.New()
+	writer.WriteString(hash, challengeKey)
+	writer.WriteString(hash, "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+	return hash.Sum(nil)
+}`, want: 0,
+		},
+		{
+			name: "digest taken before the websocket suffix",
+			code: `package sample
+import "crypto/sha1"
+func acceptKey(challengeKey string, early bool) []byte {
+	hash := sha1.New()
+	hash.Write([]byte(challengeKey))
+	if early { return hash.Sum(nil) }
+	hash.Write([]byte("258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+	return hash.Sum(nil)
+}`, want: 1,
+		},
+		{
+			name: "websocket suffix declared beside the value that is hashed",
+			code: `package sample
+import "crypto/sha1"
+func acceptKey(challengeKey string) [20]byte {
+	var suffix, input = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11", challengeKey
+	_ = suffix
+	return sha1.Sum([]byte(input))
+}`, want: 1,
+		},
+		{
+			name: "cache key",
+			code: `// Package sample is a test package.
+package sample
+
+import "crypto/md5"
+
+func SearchCacheKey(keyword string) [16]byte {
+	return md5.Sum([]byte(keyword))
+}
+`,
+			want: 0,
+		},
+		{
+			name: "cache key made from a token",
+			code: `// Package sample is a test package.
+package sample
+
+import "crypto/md5"
+
+func SearchCacheKey(accessToken string) [16]byte {
+	return md5.Sum([]byte(accessToken))
+}
+`,
+			want: 1,
+		},
+		{
 			name: "md5 checksum",
 			code: `// Package sample is a test package.
 package sample

@@ -96,6 +96,10 @@ func (RequestControlledURLRule) AnalyzeUnit(unit parser.Unit, _ Context) []findi
 			if !isRequestControlled {
 				return true
 			}
+			// Request text after a fixed host picks a path or query there, not where the server connects.
+			if requestScope.siteIsSettled(urlArgument, candidateCall.Pos(), requestSiteSettled) {
+				return true
+			}
 			// Recognised destination-guard syntax suppresses this candidate; validator behaviour is not inspected.
 			if destinationHasConstraint(requestScope, functionBody, urlArgument, destinationConstraintOptions{}, candidateCall.Pos()) {
 				return true
@@ -141,7 +145,7 @@ func (OpenRedirectRule) Definition() Definition {
 // A nested closure is scanned only when it declares such a parameter itself, so a sink in one that captures the outer request is missed.
 //
 // It returns one finding, with sink and source metadata, per http.Redirect or Location-header sink whose target is request-controlled.
-// A target is skipped when it is a recognised HTTPS upgrade, starts with a safe relative prefix, or has recognised guard syntax.
+// A target is skipped when its site is settled before any visitor text, or when it has recognised guard syntax.
 // With no such sink it gives an empty slice; guard evidence is syntactic, so a validator is trusted by name and placement, not by its body.
 //
 // It returns nil when unit has no AST or FileSet, isProductionCodePath rejects its path, or the file does not import net/http.
@@ -179,13 +183,8 @@ func (OpenRedirectRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Findi
 			if !isRequestControlled {
 				return true
 			}
-			// An HTTPS upgrade of this request's host does not accept a new destination.
-			if redirectIsHTTPSUpgrade(unit.AST, requestScope, redirectTarget, candidateCall.Pos()) {
-				return true
-			}
-			fixedPrefix, hasFixedPrefix := leftmostStringLiteral(redirectTarget)
-			// A literal path segment keeps any appended user value on the same host.
-			if hasFixedPrefix && isSafeRelativePrefix(fixedPrefix) {
+			// The visitor cannot leave the site when it is settled before their text, as in an HTTPS upgrade or "/login?next=" + r.URL.Path.
+			if requestScope.siteIsSettled(redirectTarget, candidateCall.Pos(), redirectSiteSettled) {
 				return true
 			}
 			constraintOptions := destinationConstraintOptions{additionalValidatorTokens: redirectDestinationTokens, stringPackageAliases: stringsPackageAliases}
@@ -282,185 +281,6 @@ func equalFoldASCII(leftValue, rightValue string) bool {
 	return true
 }
 
-// leftmostStringLiteral returns the text of the leftmost literal in a + concatenation, the fixed prefix of a constructed redirect target.
-//
-// targetExpression is followed through parentheses and the left operand of each +; a leftmost string or rune literal gives its unquoted value.
-// Any other shape, including a number literal or a non-addition operator, gives an empty string and false.
-func leftmostStringLiteral(targetExpression ast.Expr) (string, bool) {
-	switch targetSyntax := targetExpression.(type) {
-	case *ast.ParenExpr:
-		return leftmostStringLiteral(targetSyntax.X)
-	case *ast.BinaryExpr:
-		// A concatenated target inherits its user-visible prefix from the left side.
-		if targetSyntax.Op == token.ADD {
-			return leftmostStringLiteral(targetSyntax.X)
-		}
-	case *ast.BasicLit:
-		return stringLiteral(targetSyntax)
-	}
-	return "", false
-}
-
-// redirectIsHTTPSUpgrade accepts only a fixed HTTPS scheme, the current request's host, and its escaped request URI.
-//
-// Submitted host or path values stay candidates, and a recognised write to the request before the sink keeps the finding.
-// Writes made inside a closure, a called function, through another name for the request or by a range clause are not seen.
-//
-// target is traced through one local assignment with no recognised later write before sinkPosition; scope supplies the request names and body.
-// file supplies the net import names a host-preserving helper must call, and sinkPosition ends the check for writes to the request.
-// It reports true only for that exact upgrade shape, and false for any other target.
-func redirectIsHTTPSUpgrade(file *ast.File, scope *requestTaintScope, target ast.Expr, sinkPosition token.Pos) bool {
-	target = redirectAssignedTarget(scope.body, target, sinkPosition)
-	host, uri := redirectHTTPSParts(target)
-	uriCall, ok := uri.(*ast.CallExpr)
-	if !ok || len(uriCall.Args) != 0 {
-		return false
-	}
-	request, members := flattenChain(uriCall.Fun)
-	if !scope.isRequestIdentifier(request) || strings.Join(members, ".") != "URL.RequestURI" {
-		return false
-	}
-	if helper, ok := host.(*ast.CallExpr); ok {
-		if len(helper.Args) != 1 || !redirectHelperPreservesHost(file, helper) {
-			return false
-		}
-		host = helper.Args[0]
-	}
-	hostRequest, hostMembers := flattenChain(host)
-	return identifiersShareBinding(request, hostRequest) && strings.Join(hostMembers, ".") == "Host" &&
-		!anyNameAssignedBetween(scope.body, map[string]bool{request.Name: true}, scope.body.Pos(), sinkPosition)
-}
-
-// redirectAssignedTarget follows one local assignment when no later recognised write invalidates it.
-//
-// Recognised reassignment keeps the finding; range-clause assignments and writes inside closures are ignored.
-// It returns target without parentheses, or the assigned value when target is a resolved identifier.
-// It returns nil when that declaration is not an assignment ending before sinkPosition, or a later write in body before the sink is recognised.
-//
-// It also returns nil when replacementValueFor finds no assigned value; in redirectIsHTTPSUpgrade a nil target keeps the redirect a candidate.
-func redirectAssignedTarget(body *ast.BlockStmt, target ast.Expr, sinkPosition token.Pos) ast.Expr {
-	target = unwrapRequestExprParens(target)
-	if identifier, ok := target.(*ast.Ident); ok && identifier.Obj != nil {
-		assignment, ok := identifier.Obj.Decl.(*ast.AssignStmt)
-		if !ok || assignment.End() >= sinkPosition ||
-			anyNameAssignedBetween(body, map[string]bool{identifier.Name: true}, assignment.End(), sinkPosition) {
-			return nil
-		}
-		var assigned bool
-		target, assigned = replacementValueFor(assignment, identifier.Obj)
-		if !assigned {
-			return nil
-		}
-	}
-	return target
-}
-
-// redirectHTTPSParts separates an HTTPS concatenation's operands without validating the host or URI expressions.
-// It returns the host and URI operands, without parentheses, of a target built as "https://" + host + URI, and two nils for any other shape.
-func redirectHTTPSParts(target ast.Expr) (ast.Expr, ast.Expr) {
-	outer, ok := unwrapRequestExprParens(target).(*ast.BinaryExpr)
-	if !ok || outer.Op != token.ADD {
-		return nil, nil
-	}
-	prefix, ok := unwrapRequestExprParens(outer.X).(*ast.BinaryExpr)
-	if !ok || prefix.Op != token.ADD {
-		return nil, nil
-	}
-	scheme, literal := stringLiteral(prefix.X)
-	if !literal || scheme != "https://" {
-		return nil, nil
-	}
-	return unwrapRequestExprParens(prefix.Y), unwrapRequestExprParens(outer.Y)
-}
-
-// redirectHelperPreservesHost recognises the observed SplitHostPort and JoinHostPort helper by its complete body, never by its name.
-//
-// call must name a receiverless function in this file with one parameter and a three-statement body; file gives the net import names.
-// It reports true only when those statements split the host, return the parameter on a split error, and join the host with port 443.
-func redirectHelperPreservesHost(file *ast.File, call *ast.CallExpr) bool {
-	name, ok := call.Fun.(*ast.Ident)
-	if !ok || name.Obj == nil {
-		return false
-	}
-	function, ok := name.Obj.Decl.(*ast.FuncDecl)
-	if !ok || function.Recv != nil || function.Body == nil || len(function.Body.List) != 3 ||
-		function.Type.Params == nil || len(function.Type.Params.List) != 1 || len(function.Type.Params.List[0].Names) != 1 {
-		return false
-	}
-	netPackages := packageImportNames(file, "net", "net")
-	parameter, host, errName, ok := redirectSplitHostPort(function, netPackages)
-	return ok && redirectPortFallback(function.Body.List[1], parameter, errName) &&
-		redirectJoinedHost(function.Body.List[2], host, netPackages)
-}
-
-// redirectSplitHostPort ties the helper's host to net.SplitHostPort's host and error results, so no other input inherits the exemption.
-//
-// function must already have one named parameter and a non-empty body, as redirectHelperPreservesHost checks before calling.
-// netPackages holds the local names of the net import; success gives the parameter, host and error identifiers with true.
-// Failure gives false with nils when the first statement is not that split, or partial results when the host or error target is not an identifier.
-func redirectSplitHostPort(function *ast.FuncDecl, netPackages map[string]bool) (*ast.Ident, *ast.Ident, *ast.Ident, bool) {
-	parameter := function.Type.Params.List[0].Names[0]
-	split, ok := function.Body.List[0].(*ast.AssignStmt)
-	if !ok || split.Tok != token.DEFINE || len(split.Lhs) != 3 || len(split.Rhs) != 1 {
-		return nil, nil, nil, false
-	}
-	splitCall, ok := split.Rhs[0].(*ast.CallExpr)
-	if !ok || !selectorCallMatches(splitCall, netPackages, "SplitHostPort") || len(splitCall.Args) != 1 ||
-		!identifierBinds(splitCall.Args[0], parameter.Obj) {
-		return nil, nil, nil, false
-	}
-	host, hostOK := split.Lhs[0].(*ast.Ident)
-	errName, errOK := split.Lhs[2].(*ast.Ident)
-	return parameter, host, errName, hostOK && errOK
-}
-
-// redirectPortFallback recognises a split-error guard that returns the parameter binding.
-//
-// statement must be an if without init or else whose condition is errName != nil and whose only statement returns parameter alone.
-// It reports true for that exact fallback and false for any other statement shape.
-func redirectPortFallback(statement ast.Stmt, parameter, errName *ast.Ident) bool {
-	guard, ok := statement.(*ast.IfStmt)
-	if !ok || guard.Init != nil || guard.Else != nil || len(guard.Body.List) != 1 {
-		return false
-	}
-	condition, ok := guard.Cond.(*ast.BinaryExpr)
-	if !ok || condition.Op != token.NEQ || !identifierBinds(condition.X, errName.Obj) || !isNilIdentifier(condition.Y) {
-		return false
-	}
-	fallback, ok := guard.Body.List[0].(*ast.ReturnStmt)
-	return ok && len(fallback.Results) == 1 && identifierBinds(fallback.Results[0], parameter.Obj)
-}
-
-// redirectJoinedHost accepts only the split host with the fixed HTTPS port.
-//
-// statement must return only a net.JoinHostPort call, through a name in netPackages, that joins host with the string literal "443".
-// It reports true for that exact return and false for any other statement.
-func redirectJoinedHost(statement ast.Stmt, host *ast.Ident, netPackages map[string]bool) bool {
-	returned, ok := statement.(*ast.ReturnStmt)
-	if !ok || len(returned.Results) != 1 {
-		return false
-	}
-	joined, ok := returned.Results[0].(*ast.CallExpr)
-	if !ok || !selectorCallMatches(joined, netPackages, "JoinHostPort") || len(joined.Args) != 2 ||
-		!identifierBinds(joined.Args[0], host.Obj) {
-		return false
-	}
-	port, literal := stringLiteral(joined.Args[1])
-	return literal && port == "443"
-}
-
-// isSafeRelativePrefix requires a literal path segment before submitted text.
-//
-// A bare slash is unsafe because a visitor can extend it into //external-host and leave the site.
-// It reports true only when fixedPrefix has at least two bytes, starts with a slash, and has a second byte that is neither slash nor backslash.
-func isSafeRelativePrefix(fixedPrefix string) bool {
-	// Empty, bare-slash, and absolute inputs can still become external redirects.
-	if len(fixedPrefix) < 2 || fixedPrefix[0] != '/' {
-		return false
-	}
-	return fixedPrefix[1] != '/' && fixedPrefix[1] != '\\'
-}
-
 // destinationConstraintOptions adds redirect-only evidence to the shared URL policy.
 //
 // Request scans leave both maps empty; redirect scans provide relative tokens and strings aliases.
@@ -484,7 +304,7 @@ func destinationHasConstraint(requestScope *requestTaintScope, functionBody *ast
 	}
 	sinkValueNames := requestScope.sanitizerValueNames(sinkArgument)
 	// An earlier exact-named validator can protect a named sink value.
-	if bodyHasDestinationSanitizer(functionBody, sinkValueNames, constraintOptions.additionalValidatorTokens, sinkPosition) {
+	if bodyHasDestinationSanitizer(requestScope.file, functionBody, sinkValueNames, constraintOptions.additionalValidatorTokens, sinkPosition) {
 		return true
 	}
 	// Explicit scheme and host guards provide structural destination evidence.
@@ -517,8 +337,8 @@ func argHasDestinationSanitizer(requestScope *requestTaintScope, sinkArgument as
 //
 // functionBody is searched outside nested closures for such a call before sinkPosition, with additionalValidatorTokens added to the shared set.
 // It reports true when the call reads one of sinkValueNames, no intervening write is recognised, and the call guards it; no names give false.
-// Range-clause assignments do not invalidate that evidence.
-func bodyHasDestinationSanitizer(functionBody *ast.BlockStmt, sinkValueNames, additionalValidatorTokens map[string]bool, sinkPosition token.Pos) bool {
+// Range-clause assignments do not invalidate that evidence. file declares the handler.
+func bodyHasDestinationSanitizer(file *ast.File, functionBody *ast.BlockStmt, sinkValueNames, additionalValidatorTokens map[string]bool, sinkPosition token.Pos) bool {
 	// Inline request expressions have no local name for a separate validator call.
 	if len(sinkValueNames) == 0 {
 		return false
@@ -542,7 +362,7 @@ func bodyHasDestinationSanitizer(functionBody *ast.BlockStmt, sinkValueNames, ad
 		// control whether the sink is reachable, and remain valid for that value.
 		if nodeUsesAnyIdent(candidateCall, sinkValueNames) &&
 			!anyNameAssignedBetween(functionBody, sinkValueNames, candidateCall.End(), sinkPosition) &&
-			validatorCallProtectsSink(functionBody, candidateCall, sinkPosition) {
+			validatorCallProtectsSink(file, functionBody, candidateCall, sinkPosition) {
 			foundBodySanitizer = true
 		}
 		return !foundBodySanitizer
@@ -555,10 +375,12 @@ func bodyHasDestinationSanitizer(functionBody *ast.BlockStmt, sinkValueNames, ad
 // A rejecting guard counts when the whole if ends before the sink, its body ends with return, and its false condition implies validator success.
 // A positive guard counts when its true body contains the sink and its true condition implies validator success. Goto paths are not followed.
 //
-// It searches functionBody, outside nested closures, for an if whose condition holds validatorCall and whose enclosing regions hold sinkPosition.
+// It searches functionBody, outside nested closures, for an if whose enclosing regions hold sinkPosition and whose condition holds validatorCall,
+// or tests its stored result, as in if err := validateURL(target); err != nil. file tells what the validator returns.
 // It reports true when such a guard has either form for the sink, and false otherwise.
-func validatorCallProtectsSink(functionBody *ast.BlockStmt, validatorCall *ast.CallExpr, sinkPosition token.Pos) bool {
+func validatorCallProtectsSink(file *ast.File, functionBody *ast.BlockStmt, validatorCall *ast.CallExpr, sinkPosition token.Pos) bool {
 	protected := false
+	result := findValidatorResult(file, functionBody, validatorCall)
 	ast.Inspect(functionBody, func(node ast.Node) bool {
 		if protected {
 			return false
@@ -567,7 +389,8 @@ func validatorCallProtectsSink(functionBody *ast.BlockStmt, validatorCall *ast.C
 			return false
 		}
 		guard, ok := node.(*ast.IfStmt)
-		if !ok || !exprContainsExactCall(guard.Cond, validatorCall) {
+		if !ok || !exprContainsExactCall(guard.Cond, validatorCall) &&
+			!validatorResultReaches(functionBody, validatorCall, result, guard.Cond.Pos()) {
 			return true
 		}
 		// A guard inside an optional outer branch does not dominate a sink after
@@ -576,12 +399,12 @@ func validatorCallProtectsSink(functionBody *ast.BlockStmt, validatorCall *ast.C
 			return true
 		}
 		if guard.Body.Pos() < sinkPosition && sinkPosition < guard.Body.End() &&
-			conditionOutcomeImpliesValidator(guard.Cond, validatorCall, true) {
+			conditionOutcomeImpliesValidator(guard.Cond, validatorCall, result, true) {
 			protected = true
 			return false
 		}
 		if guard.End() < sinkPosition && blockEndsWithReturn(guard.Body) &&
-			conditionOutcomeImpliesValidator(guard.Cond, validatorCall, false) {
+			conditionOutcomeImpliesValidator(guard.Cond, validatorCall, result, false) {
 			protected = true
 			return false
 		}
@@ -590,44 +413,238 @@ func validatorCallProtectsSink(functionBody *ast.BlockStmt, validatorCall *ast.C
 	return protected
 }
 
-// conditionOutcomeImpliesValidator reports whether observing one boolean result of condition proves that validatorCall itself returned true.
+// validatorResult is the variable that takes the last result of a validator call, as err does in _, err := validateURL(target).
+type validatorResult struct {
+	// variable is nil when no variable takes the result.
+	variable *ast.Object
+	// isError tells that nil in variable means success. In a parsed address, nil means that the validator refused the text.
+	isError bool
+}
+
+// isIn reports whether expression is the variable of result.
+func (result validatorResult) isIn(expression ast.Expr) bool {
+	return result.variable != nil && identifierBinds(expression, result.variable)
+}
+
+// findValidatorResult returns the variable in functionBody that takes the last result of validatorCall, and whether it holds an error.
+// It returns the zero value when there is none. file tells what the validator returns.
+func findValidatorResult(file *ast.File, functionBody *ast.BlockStmt, validatorCall *ast.CallExpr) validatorResult {
+	var variable *ast.Object
+	ast.Inspect(functionBody, func(node ast.Node) bool {
+		if assignment, ok := node.(*ast.AssignStmt); ok && len(assignment.Rhs) == 1 && assignment.Rhs[0] == validatorCall {
+			if name, ok := assignment.Lhs[len(assignment.Lhs)-1].(*ast.Ident); ok {
+				variable = name.Obj
+			}
+		}
+		return variable == nil
+	})
+	return validatorResult{variable: variable, isError: variable != nil && validatorReturnsError(file, validatorCall, variable)}
+}
+
+// validatorResultReaches reports whether result still says at position that validatorCall failed, if it did.
+//
+// The call must run on every path in functionBody that reaches position. A later write to result ends the proof, except one that runs only after
+// the validator passed: if err == nil && target == "" { err = errEmpty } cannot hide a failure.
+func validatorResultReaches(functionBody *ast.BlockStmt, validatorCall *ast.CallExpr, result validatorResult, position token.Pos) bool {
+	if result.variable == nil || validatorCall.End() > position || !enclosingControlRegionsContainPosition(functionBody, validatorCall, position) {
+		return false
+	}
+	reaches := true
+	ast.Inspect(functionBody, func(node ast.Node) bool {
+		if !reaches || node == nil || node.Pos() >= position {
+			return false
+		}
+		if node.Pos() < validatorCall.End() {
+			return true
+		}
+		switch statement := node.(type) {
+		case *ast.IfStmt:
+			return statement.Init != nil || statement.Else != nil || !conditionOutcomeImpliesValidator(statement.Cond, validatorCall, result, true)
+		case *ast.AssignStmt:
+			reaches = !assignmentWritesBinding(statement, result.variable)
+		case *ast.RangeStmt:
+			reaches = !rangeWritesBinding(statement, result.variable)
+		}
+		return reaches
+	})
+	return reaches
+}
+
+// conditionOutcomeImpliesValidator reports whether observing one boolean result of condition proves that validatorCall itself succeeded.
 //
 // It preserves AND and OR semantics instead of counting a call merely because it appears somewhere in a condition.
 // outcome is the observed value of condition, and a condition that is validatorCall itself gives outcome back.
+// result is the variable that stores the call's last result, if any: a boolean stands for the call, and an error means success when it is nil.
+// Nil in any other result proves nothing.
 // Negation, comparison with true or false, && and || are followed recursively, and any other form gives false.
-func conditionOutcomeImpliesValidator(condition ast.Expr, validatorCall *ast.CallExpr, outcome bool) bool {
+func conditionOutcomeImpliesValidator(condition ast.Expr, validatorCall *ast.CallExpr, result validatorResult, outcome bool) bool {
 	condition = unwrapRequestExprParens(condition)
-	if condition == validatorCall {
+	if condition == validatorCall || result.isIn(condition) {
 		return outcome
 	}
 	switch expression := condition.(type) {
 	case *ast.UnaryExpr:
 		if expression.Op == token.NOT {
-			return conditionOutcomeImpliesValidator(expression.X, validatorCall, !outcome)
+			return conditionOutcomeImpliesValidator(expression.X, validatorCall, result, !outcome)
 		}
 	case *ast.BinaryExpr:
 		switch expression.Op {
 		case token.EQL, token.NEQ:
+			if result.isError && result.isIn(expression.X) && isNilIdentifier(expression.Y) {
+				return (expression.Op == token.EQL) == outcome
+			}
 			// validate(u) == false guards exactly what !validate(u) guards.
 			// Recognising both forms keeps correctly validated destinations from producing a finding.
 			if operand, literal, ok := booleanComparisonOperand(expression); ok {
-				return conditionOutcomeImpliesValidator(operand, validatorCall,
+				return conditionOutcomeImpliesValidator(operand, validatorCall, result,
 					comparisonOperandOutcome(expression.Op, literal, outcome))
 			}
 		case token.LAND:
 			if outcome {
-				return conditionOutcomeImpliesValidator(expression.X, validatorCall, true) ||
-					conditionOutcomeImpliesValidator(expression.Y, validatorCall, true)
+				return conditionOutcomeImpliesValidator(expression.X, validatorCall, result, true) ||
+					conditionOutcomeImpliesValidator(expression.Y, validatorCall, result, true)
 			}
-			return conditionOutcomeImpliesValidator(expression.X, validatorCall, false) &&
-				conditionOutcomeImpliesValidator(expression.Y, validatorCall, false)
+			return conditionOutcomeImpliesValidator(expression.X, validatorCall, result, false) &&
+				conditionOutcomeImpliesValidator(expression.Y, validatorCall, result, false)
 		case token.LOR:
 			if outcome {
-				return conditionOutcomeImpliesValidator(expression.X, validatorCall, true) &&
-					conditionOutcomeImpliesValidator(expression.Y, validatorCall, true)
+				return conditionOutcomeImpliesValidator(expression.X, validatorCall, result, true) &&
+					conditionOutcomeImpliesValidator(expression.Y, validatorCall, result, true)
 			}
-			return conditionOutcomeImpliesValidator(expression.X, validatorCall, false) ||
-				conditionOutcomeImpliesValidator(expression.Y, validatorCall, false)
+			return conditionOutcomeImpliesValidator(expression.X, validatorCall, result, false) ||
+				conditionOutcomeImpliesValidator(expression.Y, validatorCall, result, false)
+		}
+	}
+	return false
+}
+
+// validatorReturnsError reports whether variable, which stores the last result of validatorCall, holds an error.
+//
+// What file declares settles it: the validator's own result type first, then the type written for the variable.
+// For a validator from elsewhere, a name such as err has to do.
+func validatorReturnsError(file *ast.File, validatorCall *ast.CallExpr, variable *ast.Object) bool {
+	if validator := declaredValidatorType(file, validatorCall); validator != nil {
+		if validator.Results == nil || len(validator.Results.List) == 0 {
+			return false
+		}
+		return isErrorResult(file, validator.Results.List[len(validator.Results.List)-1].Type, variable.Name)
+	}
+	var written ast.Expr
+	switch declaration := variable.Decl.(type) {
+	case *ast.ValueSpec:
+		written = declaration.Type
+	case *ast.Field:
+		written = declaration.Type
+	}
+	return isErrorResult(file, written, variable.Name)
+}
+
+// declaredValidatorType finds the signature of the function, method or function variable that validatorCall runs.
+//
+// It returns nil when file does not declare it, or declares several methods of that name.
+func declaredValidatorType(file *ast.File, validatorCall *ast.CallExpr) *ast.FuncType {
+	switch callee := validatorCall.Fun.(type) {
+	case *ast.Ident:
+		if callee.Obj == nil {
+			return nil
+		}
+		switch declaration := callee.Obj.Decl.(type) {
+		case *ast.FuncDecl:
+			return declaration.Type
+		case *ast.Field:
+			signature, _ := declaration.Type.(*ast.FuncType)
+			return signature
+		case *ast.ValueSpec:
+			if signature, ok := declaration.Type.(*ast.FuncType); ok {
+				return signature
+			}
+			if len(declaration.Names) == 1 && len(declaration.Values) == 1 {
+				return literalSignature(declaration.Values[0])
+			}
+		case *ast.AssignStmt:
+			if len(declaration.Lhs) == 1 && len(declaration.Rhs) == 1 {
+				return literalSignature(declaration.Rhs[0])
+			}
+		}
+	case *ast.SelectorExpr:
+		// A name without a declaration in this file is an imported package, whose functions are not the methods below.
+		// A field such as h.checker has a type that this file need not show, so a method of the same name can belong to something else.
+		if owner, ok := callee.X.(*ast.Ident); !ok || owner.Obj == nil {
+			return nil
+		}
+		return onlyMethodSignature(file, callee.Sel.Name)
+	}
+	return nil
+}
+
+// literalSignature returns the signature of value when it is a function literal, and nil otherwise.
+func literalSignature(value ast.Expr) *ast.FuncType {
+	if literal, ok := value.(*ast.FuncLit); ok {
+		return literal.Type
+	}
+	return nil
+}
+
+// onlyMethodSignature returns the signature of the method called name, or nil when file declares none or more than one.
+func onlyMethodSignature(file *ast.File, name string) *ast.FuncType {
+	var signature *ast.FuncType
+	for _, declaration := range file.Decls {
+		method, ok := declaration.(*ast.FuncDecl)
+		if !ok || method.Recv == nil || method.Name.Name != name {
+			continue
+		}
+		if signature != nil {
+			return nil
+		}
+		signature = method.Type
+	}
+	return signature
+}
+
+// isErrorResult reports whether a result of type resultType holds an error, or a list of them.
+//
+// The type error counts, a type with an Error method in file, and a type whose name says so, such as *AppError.
+// variableName decides when resultType is nil or a type of this package that shows none of these. A type of another package,
+// such as *url.URL, has only its own name to go by.
+func isErrorResult(file *ast.File, resultType ast.Expr, variableName string) bool {
+	switch written := resultType.(type) {
+	case *ast.StarExpr:
+		return isErrorResult(file, written.X, variableName)
+	case *ast.ArrayType:
+		return isErrorResult(file, written.Elt, variableName)
+	case *ast.SelectorExpr:
+		return nameSuggestsError(written.Sel.Name)
+	case *ast.Ident:
+		if isErrorType(written) || nameSuggestsError(written.Name) || declaresErrorMethod(file, written.Name) {
+			return true
+		}
+	}
+	return nameSuggestsError(variableName)
+}
+
+// declaresErrorMethod reports whether file gives the type called typeName an Error method, which makes it an error.
+func declaresErrorMethod(file *ast.File, typeName string) bool {
+	for _, declaration := range file.Decls {
+		method, ok := declaration.(*ast.FuncDecl)
+		if !ok || method.Name.Name != "Error" || method.Recv == nil || len(method.Recv.List) != 1 {
+			continue
+		}
+		if owner, _ := receiverType(method.Recv.List[0].Type); owner == typeName {
+			return true
+		}
+	}
+	return false
+}
+
+// nameSuggestsError reports whether a variable or type name says that its value describes a failure, as err2, errURL and problem do.
+func nameSuggestsError(name string) bool {
+	name = strings.TrimRight(strings.ToLower(name), "0123456789")
+	if name == "e" || strings.HasSuffix(name, "err") || strings.HasSuffix(name, "error") || strings.HasSuffix(name, "errors") {
+		return true
+	}
+	for _, start := range []string{"err", "failed", "failure", "invalid", "problem", "violation"} {
+		if strings.HasPrefix(name, start) {
+			return true
 		}
 	}
 	return false

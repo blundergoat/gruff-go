@@ -9,8 +9,12 @@ package rule
 import (
 	"github.com/blundergoat/gruff-go/internal/source"
 	"go/ast"
+	"go/scanner"
 	"go/token"
+	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -53,13 +57,16 @@ type packageSymbolDecl struct {
 // newPackageReferenceIndex groups units by package and records parser-only declarations and references.
 //
 // units are the parsed inputs. A Go unit missing syntax prevents absence-based checks in its directory. ctx controls generated-file handling.
+// Its Root locates the package's Go files that the scan left out, such as generated ones, whose references count as well.
 //
 // A group is marked skipForPrecision when that check skips any of its units, or one of them is a vendor path or imports reflect.
 // Returns the index with groups keyed by directory and package name, ordered by those two fields; it has no groups when every unit is ignored.
 func newPackageReferenceIndex(units []parser.Unit, ctx Context) packageReferenceIndex {
 	index := packageReferenceIndex{groups: map[packageReferenceKey]*packageReferenceGroup{}}
 	incompleteDirs := map[string]bool{}
+	scanned := map[string]bool{}
 	for _, unit := range units {
+		scanned[filepath.Clean(unit.File.Path)] = true
 		if unit.AST == nil || unit.AST.Name == nil {
 			// A budget-skipped Go file may contain references that keep nearby private declarations in use.
 			if unit.File.Type == source.FileTypeGo {
@@ -80,6 +87,10 @@ func newPackageReferenceIndex(units []parser.Unit, ctx Context) packageReference
 	// Each package scan notes whether all directory references were available for unused-declaration checks.
 	for _, group := range index.ordered {
 		group.skipForPrecision = group.skipForPrecision || incompleteDirs[group.key.dir]
+		// A project without a root on disk, as in a rule test, has no further files to read.
+		if ctx.Root != "" && !group.skipForPrecision && group.hasUnreferenced() {
+			group.countUnscannedReferences(ctx.Root, scanned)
+		}
 	}
 	index.sortGroups()
 	return index
@@ -127,14 +138,41 @@ func (g *packageReferenceGroup) countIdentifiers(file *ast.File) {
 // unit is the parsed file whose top-level function and general declarations go to collectPrivateFunc and collectPrivateGenDecl.
 // Returns no value.
 func (g *packageReferenceGroup) collectPrivateDeclarations(unit parser.Unit) {
+	linked := linknameSymbols(unit.AST)
 	for _, decl := range unit.AST.Decls {
 		switch value := decl.(type) {
 		case *ast.FuncDecl:
-			g.collectPrivateFunc(unit, value)
+			// Code outside this package runs a function that a directive hands over, so no call here proves nothing about it.
+			if value.Body == nil || !(linked[value.Name.Name] || hasExportDirective(value.Doc)) {
+				g.collectPrivateFunc(unit, value)
+			}
 		case *ast.GenDecl:
 			g.collectPrivateGenDecl(unit, value)
 		}
 	}
+}
+
+// linknameSymbols returns the names that a //go:linkname line in file opens to other packages, wherever in the file that line stands.
+func linknameSymbols(file *ast.File) map[string]bool {
+	names := map[string]bool{}
+	for _, group := range file.Comments {
+		for _, comment := range group.List {
+			if symbols, ok := strings.CutPrefix(comment.Text, "//go:linkname "); ok {
+				local, _, _ := strings.Cut(strings.TrimSpace(symbols), " ")
+				names[local] = true
+			}
+		}
+	}
+	return names
+}
+
+// hasExportDirective reports whether doc holds a line that exports the function to C or WebAssembly under a name of its own.
+func hasExportDirective(doc *ast.CommentGroup) bool {
+	return doc != nil && slices.ContainsFunc(doc.List, func(comment *ast.Comment) bool {
+		return strings.HasPrefix(comment.Text, "//export ") ||
+			strings.HasPrefix(comment.Text, "//go:export ") ||
+			strings.HasPrefix(comment.Text, "//go:wasmexport ")
+	})
 }
 
 // collectPrivateFunc records parser-visible package-private top-level functions.
@@ -228,6 +266,97 @@ func (g *packageReferenceGroup) collectPrivateConsts(unit parser.Unit, decl *ast
 			continue
 		}
 		g.privateConsts = append(g.privateConsts, packageSymbolDecl{unit: unit, name: name.Name, pos: name.Pos()})
+	}
+}
+
+// hasUnreferenced reports whether any private declaration of the group still looks unused.
+func (g *packageReferenceGroup) hasUnreferenced() bool {
+	return slices.ContainsFunc(slices.Concat(g.privateFuncs, g.privateTypes, g.privateVars, g.privateConsts), g.unreferenced)
+}
+
+// assemblyReference matches a Go name that assembly code uses, such as skipped in CALL ·skipped(SB).
+var assemblyReference = regexp.MustCompile(`·(\w+)`)
+
+// countUnscannedReferences adds the names used in the package's files that the scan left out, so a use in generated or assembly code counts.
+//
+// root is the project directory on disk, and scanned holds the paths of the parsed inputs, which are not read again. Unreadable files are passed over.
+// Returns no value.
+func (g *packageReferenceGroup) countUnscannedReferences(root string, scanned map[string]bool) {
+	dir := filepath.FromSlash(g.key.dir)
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(root, dir)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, packageFile := range entries {
+		if scanned[filepath.Join(g.key.dir, packageFile.Name())] {
+			continue
+		}
+		var used []string
+		switch filepath.Ext(packageFile.Name()) {
+		case ".go":
+			used = goIdentifiers(readPackageFile(root, filepath.Join(dir, packageFile.Name())))
+			// The first identifier in a Go file is its package name.
+			if len(used) > 0 && used[0] != g.key.packageName {
+				used = nil
+			}
+		case ".s":
+			used = assemblyIdentifiers(readPackageFile(root, filepath.Join(dir, packageFile.Name())))
+		}
+		for _, name := range used {
+			g.identifierCounts[name]++
+		}
+	}
+}
+
+// readPackageFile returns the contents of the regular file at path, or of the one a link there leads to.
+//
+// The scan does not follow a link it meets, but Go compiles the linked file: etcd links its example tests into the client package that way.
+// The result is empty for a link that leaves root, and for anything that is not a readable file.
+func readPackageFile(root, path string) []byte {
+	target := source.ResolveLinks(path)
+	relative, err := filepath.Rel(source.ResolveLinks(root), target)
+	if err != nil || !filepath.IsLocal(relative) {
+		return nil
+	}
+	if info, err := os.Stat(target); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	contents, _ := os.ReadFile(target)
+	return contents
+}
+
+// assemblyIdentifiers returns the Go names that the assembly code in contents uses, in order.
+// A TEXT line defines the function it names, so it is not a use.
+func assemblyIdentifiers(contents []byte) []string {
+	names := []string{}
+	for line := range strings.Lines(string(contents)) {
+		if strings.HasPrefix(line, "TEXT") {
+			continue
+		}
+		for _, match := range assemblyReference.FindAllStringSubmatch(line, -1) {
+			names = append(names, match[1])
+		}
+	}
+	return names
+}
+
+// goIdentifiers returns every identifier in the Go source contents, in order.
+// It reads tokens instead of parsing, so a syntax error does not hide the uses in the rest of the file.
+func goIdentifiers(contents []byte) []string {
+	names := []string{}
+	var tokens scanner.Scanner
+	tokens.Init(token.NewFileSet().AddFile("", -1, len(contents)), contents, nil, 0)
+	for {
+		_, kind, text := tokens.Scan()
+		if kind == token.EOF {
+			return names
+		}
+		if kind == token.IDENT {
+			names = append(names, text)
+		}
 	}
 }
 

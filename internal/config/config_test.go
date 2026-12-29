@@ -179,6 +179,22 @@ func TestResolvePathIgnoresNonDefaultConfigFiles(t *testing.T) {
 	}
 }
 
+// TestResolvePathSkipsDevices checks that discovery leaves a .gruff-go.yaml that links to a device alone, because reading one may never end.
+// The null device stands in for an endless one, so a failing test still ends. A path the user names stays their choice.
+// Returns no value.
+func TestResolvePathSkipsDevices(t *testing.T) {
+	root := t.TempDir()
+	if err := os.Symlink(os.DevNull, filepath.Join(root, ".gruff-go.yaml")); err != nil {
+		t.Skip("this system does not allow links")
+	}
+	if path, found, err := ResolvePath(root, ""); err != nil || found {
+		t.Fatalf("discovery = %q, %t, %v, want no config", path, found, err)
+	}
+	if _, found, err := ResolvePath(root, ".gruff-go.yaml"); err != nil || !found {
+		t.Fatalf("explicit path: found = %t, error = %v, want it accepted", found, err)
+	}
+}
+
 // TestParseFileRejectsUnsupportedConfigExtension checks rejection of .yml and .txt config paths.
 // t checks that .yml and .txt paths fail with an unsupported config file extension error.
 // Returns no value.

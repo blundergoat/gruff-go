@@ -4,7 +4,7 @@
 
 This page is a copy-paste cheat sheet for common runners and the recommended rollout pattern for existing codebases.
 
-The install commands pin the published `v0.7.0` release. Before moving to `v0.8.0`, review the [GitHub Actions severity changes](../UPGRADING.md) for jobs that use `--fail-on warning`.
+The install commands pin the published `v0.8.0` release. Before upgrading from `v0.7.0`, review the [GitHub Actions severity changes](../UPGRADING.md) for jobs that use `--fail-on warning`.
 
 > **Flag ordering.** Flags may appear before, between, or after path arguments. `--` ends flag parsing; use `gruff-go analyse -- -leading-dash-path` when a path begins with `-`.
 
@@ -12,10 +12,10 @@ The install commands pin the published `v0.7.0` release. Before moving to `v0.8.
 
 Adopting a static analysis tool on a real codebase usually buries the team in existing findings. `gruff-go` handles this with a three-step rollout:
 
-1. **First run** - generate a baseline of the current state. Don't fail the build.
+1. **First run** - review current findings before accepting them.
 
    ```bash
-   gruff-go analyse --generate-baseline gruff-baseline.json .
+   gruff-go analyse . --generate-baseline
    git add gruff-baseline.json
    git commit -m "chore: capture initial gruff-go baseline"
    ```
@@ -30,19 +30,24 @@ Adopting a static analysis tool on a real codebase usually buries the team in ex
    and the text report names it, as `baseline: default gruff-baseline.json;
    suppressed N findings`. Pass `--no-baseline` to see every finding.
 
-   `gruff.baseline.v3` matches findings by a line-insensitive 16-hex SHA-256
+   `gruff.baseline.v4` matches findings by a line-insensitive 16-hex SHA-256
    `identity` (tool language, rule ID, project-relative path, and symbol plus
    declaration ordinal or normalized message) with a count budget. Harmless line
    or measured-value shifts therefore stay reviewed, while duplicate occurrences
-   past the recorded count report as new. Non-v3 baselines fail closed until
-   migrated with `gruff-go baseline --migrate-baseline`.
+   past the recorded count report as new. Baselines from `0.5` fail closed until
+   migrated with `gruff-go baseline --migrate-baseline`. A v3 baseline still
+   loads, but [save its replacement to a separate file](../UPGRADING.md#upgrade-a-go-v3-baseline).
 
 3. **Drift-down** - periodically regenerate the baseline as the team fixes findings.
 
    ```bash
    # In a clean-up branch.
-   gruff-go analyse --generate-baseline gruff-baseline.json .
+   gruff-go analyse . --generate-baseline
    ```
+
+Refresh the baseline with the same paths and settings used to create it. A file filter, a rule selection, a different config or a deep scan limit can leave old reviews unchecked. If a refresh would lose any of them, it exits `2` without changing the file. Use `--force` only after reviewing what will be discarded. Keep changed-line checks separate from baseline generation. The same protection applies to `baseline --out`.
+
+A successful save exits `0` when it accepts every finding. Check the receipt for sensitive findings and symbols containing `#`. They remain subject to the gate. Use `--baseline gruff-go-baseline.json` to load a file saved with `--generate-baseline gruff-go-baseline.json` when several Gruff tools share a folder.
 
 Inside a PR, prefer `--since origin/main` to scope findings to the changed region only:
 
@@ -83,7 +88,7 @@ jobs:
           go-version: '1.27'  # the Go that builds gruff-go decides which syntax it can parse
 
       - name: Install gruff-go
-        run: go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.7.0
+        run: go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0
 
       - name: Scan (diff-mode for PRs, full for push)
         run: |
@@ -137,7 +142,7 @@ gruff-go:
   image: golang:1.27
   stage: test
   script:
-    - go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.7.0
+    - go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0
     - gruff-go analyse --baseline gruff-baseline.json --format sarif --fail-on none . > gruff-report.sarif
   artifacts:
     when: always
@@ -166,7 +171,7 @@ jobs:
       - checkout
       - run:
           name: Install gruff-go
-          command: go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.7.0
+          command: go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0
       - run:
           name: Scan
           command: gruff-go analyse --baseline gruff-baseline.json .
@@ -190,7 +195,7 @@ pipeline {
     stages {
         stage('gruff-go') {
             steps {
-                sh 'go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.7.0'
+                sh 'go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0'
                 sh 'gruff-go analyse --baseline gruff-baseline.json --format sarif . > gruff-report.sarif'
             }
             post {
@@ -223,6 +228,8 @@ repos:
 `--since HEAD` scopes the hook to changed regions. `--fail-on advisory` keeps the gate at gruff-go’s comprehensive default, so every reported finding can block.
 
 ## Threshold knobs
+
+`analyse` and `summary` both load `gruff-baseline.json` at the project root. Use `gruff-go summary --no-baseline .` to include reviewed findings or `gruff-go summary --baseline reviews.json .` to select a file. An old baseline or one from another tool causes exit `2`. Treat a partial scan as incomplete even if the grade is high. The `summary --fail-on` gate counts active findings only.
 
 The one flag most CI configurations end up tuning:
 

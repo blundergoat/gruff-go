@@ -41,6 +41,12 @@ type gitTreeEntry struct {
 	path string
 }
 
+// conflictedIndex stands for the index as the comparison base while a merge conflict remains. Git allows no space in a ref, so no branch has this name.
+const conflictedIndex = "the staged files"
+
+// emptyBlob is the Git object of an empty file.
+const emptyBlob = "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+
 // exportGitTree materializes a git ref in a temporary directory as the B3 diff baseline for a gruff-go hook run with --diff.
 //
 // The export is scoped to the paths the hook invocation needs, reading tree entries via git ls-tree and git cat-file so .gitattributes
@@ -180,6 +186,10 @@ func gitTreeHasPath(ctx context.Context, root, ref, path string) (bool, error) {
 	if strings.HasPrefix(ref, "-") {
 		return false, fmt.Errorf("git base ref %q must not start with '-'", ref)
 	}
+	if ref == conflictedIndex {
+		entries, err := conflictedIndexBlobs(ctx, root, []string{path})
+		return len(entries) > 0, err
+	}
 	args := []string{"ls-tree", "--name-only", ref, "--", path}
 	// #nosec G204 -- arguments are passed directly to git without shell expansion.
 	command := exec.CommandContext(ctx, "git", args...)
@@ -196,6 +206,15 @@ func gitTreeHasPath(ctx context.Context, root, ref, path string) (bool, error) {
 	return strings.TrimSpace(string(out)) != "", nil
 }
 
+// hasMergeConflict reports whether a merge conflict remains anywhere in the repository around root, even in a folder outside root.
+// It is false when Git cannot answer, so that writing the index tree reports the reason. ctx can cancel the lookup.
+func hasMergeConflict(ctx context.Context, root string) bool {
+	command := exec.CommandContext(ctx, "git", "diff", "--no-relative", "--name-only", "--diff-filter=U")
+	command.Dir = root
+	out, err := command.Output()
+	return err == nil && len(out) > 0
+}
+
 // gitWriteTree writes the current index as a tree object and returns its SHA, the base for --diff unstaged new-only matching.
 //
 // Measuring against the index, the working tree's true base, rather than HEAD keeps a finding already in staged content from resurfacing.
@@ -208,7 +227,7 @@ func gitWriteTree(ctx context.Context, root string) (string, error) {
 	command := exec.CommandContext(ctx, "git", "write-tree")
 	command.Dir = root
 	out, err := command.Output()
-	// Running outside a git repository, or with an unmerged index in the middle of a merge conflict, makes git write-tree fail here.
+	// Running outside a git repository makes git write-tree fail here. So would a merge conflict, but hookBaseTreeish checks for one first.
 	// gruff-go hook --diff unstaged then exits 2 with a fatal baseline payload, unless isDegradableHookGitBaseError accepts the error for that mode.
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
@@ -224,6 +243,9 @@ func gitWriteTree(ctx context.Context, root string) (string, error) {
 // Symlinks (120000), submodules (160000), and non-blob entries are skipped so the exported base contains only safe regular files.
 // It returns the matched gitTreeEntry slice (empty when none exist), or an error when git ls-tree fails or cannot be started.
 func gitTreeRegularBlobs(ctx context.Context, root, ref string, exportPaths []string, scoped bool) ([]gitTreeEntry, error) {
+	if ref == conflictedIndex {
+		return conflictedIndexBlobs(ctx, root, exportPaths)
+	}
 	args := []string{"ls-tree", "-r", "-z", ref}
 	// A scoped export lists only the edited paths, so a large repository is not copied for a one-file hook run.
 	if scoped {
@@ -258,6 +280,40 @@ func gitTreeRegularBlobs(ctx context.Context, root, ref string, exportPaths []st
 		entries = append(entries, gitTreeEntry{sha: fields[2], path: pathPart})
 	}
 	return entries, nil
+}
+
+// conflictedIndexBlobs lists the regular files staged in root under paths (or all of them when paths is empty) while a merge conflict remains.
+//
+// The index holds two or three versions of a conflicted file, so that file comes from the last commit instead, or is left out if it is not there.
+// It returns one gitTreeEntry per file, or an error when git ls-files or the lookup in the last commit fails.
+func conflictedIndexBlobs(ctx context.Context, root string, paths []string) ([]gitTreeEntry, error) {
+	// #nosec G204 -- arguments are passed directly to git without shell expansion.
+	command := exec.CommandContext(ctx, "git", append([]string{"--literal-pathspecs", "ls-files", "--stage", "-z", "--"}, paths...)...)
+	command.Dir = root
+	out, err := command.Output()
+	if err != nil {
+		return nil, fmt.Errorf("git ls-files failed: %w", err)
+	}
+	entries, conflicted := []gitTreeEntry{}, []string{}
+	for _, record := range strings.Split(string(out), "\x00") {
+		meta, path, _ := strings.Cut(record, "\t")
+		fields := strings.Fields(meta)
+		switch {
+		case len(fields) != 3:
+		case fields[2] != "0":
+			conflicted = append(conflicted, path)
+		// After git add -N the index lists a file as empty until its text is staged, so there is no earlier version to compare.
+		case fields[1] == emptyBlob:
+		// Only ordinary and executable files are exported, as from a commit.
+		case fields[0] == "100644" || fields[0] == "100755":
+			entries = append(entries, gitTreeEntry{sha: fields[1], path: path})
+		}
+	}
+	if len(conflicted) == 0 {
+		return entries, nil
+	}
+	committed, err := gitTreeRegularBlobs(ctx, root, "HEAD", slices.Compact(conflicted), true)
+	return append(entries, committed...), err
 }
 
 // writeGitTreeBlobs reads every blob listed in entries from root via one git cat-file --batch subprocess and writes them safely under destRoot.

@@ -189,6 +189,7 @@ func defaultTestQualityUnitRules() []UnitRule {
 		FatalInGoroutineRule{},
 		TempDirMisuseRule{},
 		SleepInTestRule{},
+		SelfComparisonRule{},
 	}
 }
 

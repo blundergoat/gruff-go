@@ -209,6 +209,35 @@ func TestAnEarlierCleanDeclarationKeepsItsOrdinalSlot(t *testing.T) {
 	}
 }
 
+// TestAnEditedV3RowLeavesOnlyFirstDeclarationsTrusted removes the description of one v3 row.
+//
+// That row could have named a variable, so no later declaration can be matched. A review on a first declaration still applies.
+// Returns no value.
+func TestAnEditedV3RowLeavesOnlyFirstDeclarationsTrusted(t *testing.T) {
+	run := []finding.Finding{ordinary("Process", 10), ordinary("Process", 20), ordinary("Other", 30)}
+	file, err := FromFindingsAt(run, stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.SchemaVersion = "gruff.baseline.v3"
+	result, err := Apply(run, file)
+	if err != nil || result.UnchangedCount() != 3 {
+		t.Fatalf("described rows: %d unchanged, %v; want all three", result.UnchangedCount(), err)
+	}
+	for index := range file.Occurrences {
+		if file.Occurrences[index].Subject == "Other#1" {
+			file.Occurrences[index].Subject = ""
+		}
+	}
+	result, err = Apply(run, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Findings) != 1 || result.Findings[0].Location.Line != 20 || result.ResolvedCount() != 0 {
+		t.Fatalf("visible = %#v, resolved = %d; want only the second Process", result.Findings, result.ResolvedCount())
+	}
+}
+
 // TestCollisionSuppressesNothingAndIsNamed forces the defect the ordinal prevents by handing two declarations the same ordinal.
 //
 // It expects both findings counted as collisions, so neither is suppressed, and one diagnostic naming the process#1 subject.
@@ -317,7 +346,7 @@ func TestForeignBaselineIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	file.ToolLanguage = "ts"
-	if _, err := Apply([]finding.Finding{ordinary("process", 10)}, file); err == nil || !strings.Contains(err.Error(), "written by ts") {
+	if _, err := Apply([]finding.Finding{ordinary("process", 10)}, file); err == nil || !strings.Contains(err.Error(), "written by gruff-ts") {
 		t.Fatalf("apply = %v, want refusal naming ts", err)
 	}
 }
@@ -385,7 +414,7 @@ func TestMigrationPreservesTheRetreatPath(t *testing.T) {
 	}
 	moved := ordinary("process", 30)
 	run := []finding.Finding{moved, ordinary("unreviewed", 90)}
-	if _, err := Migrate(inputPath, inputPath, run, stamp); err == nil || !strings.Contains(err.Error(), "same file") {
+	if _, err := Migrate(inputPath, inputPath, run, stamp, Write); err == nil || !strings.Contains(err.Error(), "same file") {
 		t.Fatalf("same-path migration = %v, want refusal", err)
 	}
 	linkPath := filepath.Join(root, "link.json")
@@ -393,11 +422,11 @@ func TestMigrationPreservesTheRetreatPath(t *testing.T) {
 	if err := os.Symlink(inputPath, linkPath); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if _, err := Migrate(inputPath, linkPath, run, stamp); err == nil || !strings.Contains(err.Error(), "resolves to the input") {
+	if _, err := Migrate(inputPath, linkPath, run, stamp, Write); err == nil || !strings.Contains(err.Error(), "resolves to the input") {
 		t.Fatalf("symlink migration = %v, want refusal", err)
 	}
 	outputPath := filepath.Join(root, "gruff-baseline.json")
-	result, err := Migrate(inputPath, outputPath, run, stamp)
+	result, err := Migrate(inputPath, outputPath, run, stamp, Write)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,7 +530,7 @@ func TestMigrationRefusesAnAmbiguousInput(t *testing.T) {
 	}
 
 	outputPath := filepath.Join(root, "migrated.json")
-	_, err := Migrate(inputPath, outputPath, []finding.Finding{ordinary("Process", 10)}, time.Now().UTC())
+	_, err := Migrate(inputPath, outputPath, []finding.Finding{ordinary("Process", 10)}, time.Now().UTC(), Write)
 
 	if err == nil || !strings.Contains(err.Error(), "more than one row container") {
 		t.Fatalf("migration error = %v, want a refusal naming the containers", err)
@@ -533,7 +562,7 @@ func TestMigrationRefusesAHardLinkedOutput(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err := Migrate(inputPath, outputPath, []finding.Finding{ordinary("Process", 10)}, time.Now().UTC())
+	_, err := Migrate(inputPath, outputPath, []finding.Finding{ordinary("Process", 10)}, time.Now().UTC(), Write)
 
 	if err == nil || !strings.Contains(err.Error(), "resolves to the input path") {
 		t.Fatalf("migration error = %v, want a refusal naming the resolved path", err)
@@ -632,6 +661,47 @@ func TestDefaultPathProtectionKeepsTheRetreatCopy(t *testing.T) {
 	}
 }
 
+// TestAnotherToolsBaselineIsNamedInEitherFormat saves over and reads a TypeScript file, in the shared format and in its own newer one.
+//
+// Each refusal names the writer and suggests a separate filename, never a 0.5 migration, and leaves the file as it was.
+// Returns no value.
+func TestAnotherToolsBaselineIsNamedInEitherFormat(t *testing.T) {
+	for _, schema := range []string{"gruff.baseline.v3", "gruff.baseline.v4"} {
+		path := filepath.Join(t.TempDir(), DefaultFilename)
+		saved := []byte(`{"schemaVersion":"` + schema + `","toolLanguage":"ts","generatedAt":"2026-12-28T08:10:45Z","occurrences":[],"sensitive":{"eligible":false,"reason":"x","counts":{"total":0,"byRule":{}}}}`)
+		if err := os.WriteFile(path, saved, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		file, readErr := Load(path)
+		if readErr == nil {
+			_, readErr = Apply(nil, file)
+		}
+		_, typedErr := PriorReviews(path, false)
+		for action, err := range map[string]error{"save": RequireOverwritableDefaultPath(path, false), "save to a typed path": typedErr, "read": readErr} {
+			if err == nil || !strings.Contains(err.Error(), "written by gruff-ts") ||
+				!strings.Contains(err.Error(), "separate filename") || strings.Contains(err.Error(), "migrate") {
+				t.Errorf("%s over %s = %v, want the writer and a separate filename", action, schema, err)
+			}
+		}
+		if kept, err := os.ReadFile(path); err != nil || !bytes.Equal(kept, saved) {
+			t.Errorf("a refusal changed the %s file: %v", schema, err)
+		}
+	}
+}
+
+// TestDefaultPathProtectionRefusesDevices checks that generation does not read a default baseline that links to a device.
+// Reading one may never end. The null device stands in for an endless one, so a failing test still ends.
+// Returns no value.
+func TestDefaultPathProtectionRefusesDevices(t *testing.T) {
+	defaultPath := filepath.Join(t.TempDir(), DefaultFilename)
+	if err := os.Symlink(os.DevNull, defaultPath); err != nil {
+		t.Skip("this system does not allow links")
+	}
+	if err := RequireOverwritableDefaultPath(defaultPath, false); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Fatalf("refusal = %v, want one that says the file is not regular", err)
+	}
+}
+
 // TestAWrittenBaselineCarriesNoSentinel checks that a written baseline omits the sentinel forms sentinelForms returns.
 //
 // It also checks that the baseline still counts the sensitive finding under its rule ID.
@@ -727,7 +797,7 @@ func TestMigrationMatchesLegacyMetricFindingsByContractStableIdentity(t *testing
 		t.Fatal(err)
 	}
 
-	result, err := Migrate(oldPath, newPath, []finding.Finding{currentFinding}, stamp)
+	result, err := Migrate(oldPath, newPath, []finding.Finding{currentFinding}, stamp, Write)
 	if err != nil {
 		t.Fatalf("Migrate error = %v", err)
 	}

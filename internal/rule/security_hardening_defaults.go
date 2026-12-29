@@ -1,7 +1,7 @@
 // Package rule defines gruff-go's rule registry and analysers.
 //
 // This file implements additional parser-only security hardening checks: security.http-server-no-timeout and security.permissive-file-mode.
-// A timeout assigned after the http.Server literal still draws a finding, and a mode held in a named constant draws none.
+// A mode held in a named constant draws no finding.
 package rule
 
 import (
@@ -16,7 +16,7 @@ import (
 // HTTPServerNoTimeoutRule flags production HTTP servers without explicit timeout controls.
 //
 // Its findings carry the rule ID security.http-server-no-timeout with advisory severity by default, and the rule is enabled by default.
-// Setting ReadHeaderTimeout, ReadTimeout, or WriteTimeout in an http.Server literal clears that literal's finding.
+// Setting ReadHeaderTimeout, ReadTimeout, or WriteTimeout in an http.Server literal, or on its variable later, clears that literal's finding.
 // ListenAndServe on a server value draws no finding unless the variable shares a net/http import name, such as one named http.
 type HTTPServerNoTimeoutRule struct{}
 
@@ -39,7 +39,8 @@ func (HTTPServerNoTimeoutRule) Definition() Definition {
 // AnalyzeUnit emits findings for production HTTP servers without local timeout evidence.
 //
 // unit supplies the parsed AST, file set, and path; ctx is only passed to shouldSkipGeneratedUnit for the generated-code skip.
-// It returns one finding for each http.Server literal that sets none of ReadHeaderTimeout, ReadTimeout, or WriteTimeout.
+// It returns one finding for each http.Server literal that sets none of ReadHeaderTimeout, ReadTimeout, or WriteTimeout, there or on its variable
+// later in the file.
 // Each ListenAndServe or ListenAndServeTLS call made through a net/http import name adds one finding as well.
 //
 // A literal's finding points at its http.Server type name, and a helper's finding points at the start of the call.
@@ -55,8 +56,8 @@ func (HTTPServerNoTimeoutRule) AnalyzeUnit(unit parser.Unit, ctx Context) []find
 	}
 	findings := []finding.Finding{}
 	ast.Inspect(unit.AST, func(node ast.Node) bool {
-		// A timeout assigned after the literal, such as srv.ReadTimeout = d on a later line, is not seen, so that server is still flagged.
-		if literal, ok := node.(*ast.CompositeLit); ok && isHTTPServerLiteral(literal, httpPackages) && !httpServerLiteralHasTimeout(literal) {
+		if literal, ok := node.(*ast.CompositeLit); ok && isHTTPServerLiteral(literal, httpPackages) && !httpServerLiteralHasTimeout(literal) &&
+			!fieldSetAfterLiteral(unit.AST, literal, "ReadHeaderTimeout", "ReadTimeout", "WriteTimeout") {
 			position := unit.FileSet.Position(literal.Type.Pos())
 			findings = append(findings, finding.Finding{
 				Message:  "http.Server starts without explicit timeout controls",
@@ -247,8 +248,8 @@ func fileModeCallShape(call *ast.CallExpr, osPackages map[string]bool) (fileMode
 // expr is the flags argument: parentheses are unwrapped and | operands are walked, while any other operator leaves both results false.
 // osPackages holds the file's local import names for os; a selector on another name, or one whose name lacks the O_ prefix, is undecoded.
 //
-// It returns hasCreate true when an O_CREATE leaf is present, and decoded true only when every leaf is an os.O_* selector.
-// A variable, number, function call, or foreign package leaf gives decoded false, and the caller then assumes the file may be created.
+// It returns hasCreate true when an O_CREATE leaf is present, and decoded true only when every leaf is an os.O_* selector or 0, os.O_RDONLY's value.
+// A variable, another number, function call, or foreign package leaf gives decoded false, and the caller then assumes the file may be created.
 func openFileFlagsCanCreate(expr ast.Expr, osPackages map[string]bool) (hasCreate, decoded bool) {
 	switch node := expr.(type) {
 	case *ast.ParenExpr:
@@ -269,6 +270,8 @@ func openFileFlagsCanCreate(expr ast.Expr, osPackages map[string]bool) (hasCreat
 			return false, false
 		}
 		return node.Sel.Name == "O_CREATE", true
+	case *ast.BasicLit:
+		return false, node.Value == "0"
 	}
 	return false, false
 }

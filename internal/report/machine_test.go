@@ -296,7 +296,7 @@ func requireSingleSARIFRun(t *testing.T, payload sarifLog) sarifRun {
 // Returns no value.
 func requireSARIFDriver(t *testing.T, driver sarifDriver) {
 	t.Helper()
-	if driver.Name != "gruff-go" || driver.SemanticVersion != "0.8.0" {
+	if driver.Name != "gruff-go" || driver.SemanticVersion != "0.9.0" {
 		t.Fatalf("unexpected driver identity: %#v", driver)
 	}
 }

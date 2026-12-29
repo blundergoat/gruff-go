@@ -57,19 +57,17 @@ func (UnreachableCodeRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Fi
 // unreachableFindingsInBlock checks one statement list for same-block unreachable code.
 //
 // Only the top-level statements of block are scanned, and unit supplies the file path and file set for each finding's position.
-// It returns one finding per non-empty statement that follows a terminal one, until a label resets the scan, or an empty slice when none does.
+// It returns one finding for the first non-empty statement after a terminal one, or an empty slice when nothing follows. The rest of that dead
+// run has the same cause, so the scan starts again only at a label.
 func unreachableFindingsInBlock(unit parser.Unit, block *ast.BlockStmt) []finding.Finding {
 	findings := []finding.Finding{}
-	terminated := false
-	terminator := ""
+	terminator, isReported := "", false
 	for _, stmt := range block.List {
 		// A label may be a goto target, so reporting stops until a later exit, even if code after the label is still unreachable.
 		if _, labeled := stmt.(*ast.LabeledStmt); labeled {
-			terminated = false
-			terminator = ""
+			terminator, isReported = "", false
 		}
-		// After an exit, each non-empty statement gets its own finding until a label resets the scan.
-		if terminated && !isIgnorableUnreachableStmt(stmt) {
+		if terminator != "" && !isReported && !isIgnorableUnreachableStmt(stmt) {
 			position := unit.FileSet.Position(stmt.Pos())
 			findings = append(findings, finding.Finding{
 				Message:  "statement is unreachable after " + terminator,
@@ -77,10 +75,9 @@ func unreachableFindingsInBlock(unit parser.Unit, block *ast.BlockStmt) []findin
 				Location: &finding.Location{Line: position.Line, Column: position.Column},
 				Metadata: map[string]any{"after": terminator},
 			})
-			continue
+			isReported = true
 		}
-		if label, ok := terminalStatement(stmt); ok {
-			terminated = true
+		if label, ok := terminalStatement(stmt); ok && terminator == "" {
 			terminator = label
 		}
 	}

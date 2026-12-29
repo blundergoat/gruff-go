@@ -88,6 +88,7 @@ func Transform[T ~int](x func(int) error, options TransformOptions[T]) error {
 
 // TestNestingDepthRule checks Deep, six blocks deep, reports depth=6 while Shallow stays quiet, and that the rule is on by default.
 // Five nested ifs in a function literal inside Outer also produce no findings with the default rule.
+// A label on a loop changes nothing, so Labelled, also six blocks deep, reports depth=6 as well.
 // Returns no value.
 func TestNestingDepthRule(t *testing.T) {
 	deep := parseOne(t, "deep.go", `package sample
@@ -114,6 +115,29 @@ func Deep(a, b, c bool) {
 	}
 	if findings[0].Metadata["depth"] != 6 {
 		t.Fatalf("metadata = %#v, want depth=6", findings[0].Metadata)
+	}
+
+	labelled := parseOne(t, "labelled.go", `package sample
+
+func Labelled(rows [][]int) {
+rows:
+	for _, row := range rows {
+		for _, cell := range row {
+			if cell > 0 {
+				if cell > 1 {
+					if cell > 2 {
+						if cell > 3 {
+							continue rows
+						}
+					}
+				}
+			}
+		}
+	}
+}
+`)
+	if findings := (NestingDepthRule{}.AnalyzeUnit(labelled, Context{})); len(findings) != 1 || findings[0].Metadata["depth"] != 6 {
+		t.Fatalf("labelled loop findings = %#v, want one with depth=6", findings)
 	}
 
 	shallow := parseOne(t, "shallow.go", `package sample

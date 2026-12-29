@@ -7,7 +7,9 @@ package rule
 import (
 	"go/ast"
 	"go/token"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/parser"
@@ -17,6 +19,7 @@ import (
 //
 // A match in the function name, its doc comment, the enclosing assignment or a call argument makes an MD5 or SHA-1 call reportable.
 // In a bucket-key function's name or doc, key alone is allowed, while any other word here ends the storage-bucket exception.
+// In a function named for a cache key, key alone is allowed anywhere.
 var weakDigestContextWords = []string{
 	"auth",
 	"credential",
@@ -33,6 +36,10 @@ var weakDigestContextWords = []string{
 	"signing",
 	"token",
 }
+
+// webSocketAcceptText is the fixed text that RFC 6455 makes a WebSocket server append to the client's key and hash with SHA-1.
+// The result shows that the server speaks the protocol. It protects nothing, and no other digest is accepted.
+const webSocketAcceptText = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 // weakDigestAPIs are crypto/md5 and crypto/sha1 constructors or digest helpers.
 var weakDigestAPIs = map[string]bool{
@@ -88,6 +95,7 @@ func (WeakCryptoRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding
 		rc4:     packageImportNames(unit.AST, "crypto/rc4", "rc4"),
 		rsa:     packageImportNames(unit.AST, "crypto/rsa", "rsa"),
 		strconv: packageImportNames(unit.AST, "strconv", "strconv"),
+		io:      packageImportNames(unit.AST, "io", "io"),
 	}
 	// A file without supported weak-crypto imports contributes no warning from this rule.
 	if !packages.any() {
@@ -144,6 +152,7 @@ type weakCryptoPackages struct {
 	rc4     map[string]bool
 	rsa     map[string]bool
 	strconv map[string]bool
+	io      map[string]bool
 }
 
 // any reports whether a weak-crypto package has a usable selector import name; blank and dot imports and strconv alone do not count.
@@ -174,6 +183,9 @@ func weakCryptoCall(call *ast.CallExpr, function *ast.FuncDecl, parents map[ast.
 	}
 	// An imported SHA-1 call follows the same contextual warning policy.
 	if primitive, ok := weakDigestCall(call, packages.sha1, "sha1"); ok {
+		if webSocketAcceptDigest(call, function.Body, parents, packages.io) {
+			return weakCryptoCallContext{}, false
+		}
 		// The same numbered-bucket proof applies to SHA-1; a full digest or a secret input fails it and falls through to the context check.
 		if digestChoosesStorageBucket(call, function, parents, packages.strconv) {
 			return weakCryptoCallContext{}, false
@@ -565,25 +577,101 @@ func weakDigestCall(call *ast.CallExpr, packages map[string]bool, primitive stri
 
 // weakDigestSecurityContext finds the security context for MD5/SHA1 findings.
 //
-// It checks the name of function, then its doc comment, then the assignment around call found through parents, and last the arguments of call.
-// It returns the first security word found with true, or false when none of those places holds one.
+// It returns the first word of weakDigestContextWords in the name of function, its doc, the target that call is assigned to, found through parents,
+// or the call's arguments.
+// In a function named for a cache key the word key does not count, since that digest only names an entry.
 func weakDigestSecurityContext(call *ast.CallExpr, function *ast.FuncDecl, parents map[ast.Node]ast.Node) (string, bool) {
+	words := weakDigestContextWords
+	if strings.Contains(strings.ToLower(strings.ReplaceAll(function.Name.Name, "_", "")), "cachekey") {
+		words = slices.DeleteFunc(slices.Clone(words), func(word string) bool { return word == "key" })
+	}
+	classify := func(text string) (string, bool) { return firstContextWord(text, words) }
 	// A security word in the function name explains the digest warning to the developer.
-	if word, ok := weakDigestContextWord(function.Name.Name); ok {
+	if word, ok := classify(function.Name.Name); ok {
 		return word, true
 	}
 	// An attached description may explain a security purpose that the function name omits.
 	if function.Doc != nil {
 		// A documented security purpose keeps the digest reportable.
-		if word, ok := weakDigestContextWord(function.Doc.Text()); ok {
+		if word, ok := classify(function.Doc.Text()); ok {
 			return word, true
 		}
 	}
 	// A security-shaped assignment also makes the digest's purpose visible.
-	if word, ok := enclosingAssignmentContext(call, parents, weakDigestContextWord); ok {
+	if word, ok := enclosingAssignmentContext(call, parents, classify); ok {
 		return word, true
 	}
-	return callArgumentContext(call, weakDigestContextWord)
+	return callArgumentContext(call, classify)
+}
+
+// webSocketAcceptDigest reports whether this SHA-1 call hashes the fixed handshake suffix.
+// For a streaming digest, body must write the suffix to the binding created by call.
+// parents identifies that binding and ioNames identifies the imported standard-library writer.
+func webSocketAcceptDigest(call *ast.CallExpr, body *ast.BlockStmt, parents map[ast.Node]ast.Node, ioNames map[string]bool) bool {
+	if len(call.Args) == 1 {
+		return usesLiteralText(call.Args[0], webSocketAcceptText)
+	}
+	assignment, ok := parents[call].(*ast.AssignStmt)
+	if !ok || assignment.Tok != token.DEFINE || len(assignment.Lhs) != 1 || len(assignment.Rhs) != 1 {
+		return false
+	}
+	hasher, ok := assignment.Lhs[0].(*ast.Ident)
+	if !ok || hasher.Obj == nil {
+		return false
+	}
+	wroteSuffix, reused := false, false
+	ast.Inspect(body, func(node ast.Node) bool {
+		use, ok := node.(*ast.Ident)
+		if !ok || use == hasher || use.Obj != hasher.Obj {
+			return true
+		}
+		if write, ok := parents[use].(*ast.CallExpr); ok && len(write.Args) == 2 && write.Args[0] == use {
+			if selector, ok := write.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == "WriteString" {
+				pkg, _ := selector.X.(*ast.Ident)
+				if isImportedPackageIdentifier(pkg, ioNames) {
+					wroteSuffix = wroteSuffix || usesLiteralText(write.Args[1], webSocketAcceptText)
+					return true
+				}
+			}
+		}
+		method, ok := parents[use].(*ast.SelectorExpr)
+		if !ok || method.X != use || method.Sel.Name != "Write" && method.Sel.Name != "Sum" {
+			reused = true
+			return false
+		}
+		write, ok := parents[method].(*ast.CallExpr)
+		if ok && method.Sel.Name == "Write" && len(write.Args) == 1 && usesLiteralText(write.Args[0], webSocketAcceptText) {
+			wroteSuffix = true
+		}
+		// A digest taken before the suffix is written covers only the caller's text.
+		reused = reused || method.Sel.Name == "Sum" && !wroteSuffix
+		return true
+	})
+	return wroteSuffix && !reused
+}
+
+// usesLiteralText reports whether body supplies the exact text directly or via a declared constant or variable.
+func usesLiteralText(body ast.Node, text string) bool {
+	isUsed := false
+	holdsText := func(node ast.Node) bool {
+		literal, ok := node.(ast.Expr)
+		if ok {
+			content, written := stringLiteral(literal)
+			isUsed = isUsed || written && content == text
+		}
+		return !isUsed
+	}
+	ast.Inspect(body, func(node ast.Node) bool {
+		if name, ok := node.(*ast.Ident); ok && name.Obj != nil {
+			if _, ok := name.Obj.Decl.(*ast.ValueSpec); ok {
+				if value := declaredValue(name.Obj); value != nil {
+					ast.Inspect(value, holdsText)
+				}
+			}
+		}
+		return holdsText(node)
+	})
+	return isUsed
 }
 
 // selectorCallMatches reports whether call invokes selectorName on one of packages.

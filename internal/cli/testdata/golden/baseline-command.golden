@@ -1,1 +1,2 @@
-baseline: wrote 1 findings to baseline.json
+Baseline saved to baseline.json (1 accepted, 0 sensitive, 0 with #).
+Load this file with --baseline baseline.json.

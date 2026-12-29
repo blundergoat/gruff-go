@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/blundergoat/gruff-go/internal/baseline"
 	"github.com/blundergoat/gruff-go/internal/diff"
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/rule"
@@ -18,23 +19,24 @@ import (
 // hookFindings returns the findings an agent sees after applying hookBaseline and changed-region filtering to currentFindings.
 // ruleDefinitions supply remediation. changedLines limits locations only when changedScopeEnabled is true.
 //
-// The count records findings hidden by changed scope. A comparison error returns no findings rather than claiming they were checked.
-func hookFindings(currentFindings []finding.Finding, ruleDefinitions []rule.Definition, changedLines diff.ChangedLines, changedScopeEnabled bool, hookBaseline hookFindingBaseline) ([]hookFinding, int, error) {
+// The count records findings hidden by changed scope. The occurrences are the uncertain v3 reviews that the findings shown could need, since a notice about
+// any other review would block an unrelated edit. A comparison error returns no findings rather than claiming they were checked.
+func hookFindings(currentFindings []finding.Finding, ruleDefinitions []rule.Definition, changedLines diff.ChangedLines, changedScopeEnabled bool, hookBaseline hookFindingBaseline) ([]hookFinding, int, []baseline.Occurrence, error) {
 	definitionsByID := hookDefinitionsByID(ruleDefinitions)
-	visibleFindings := []hookFinding{}
+	visibleFindings, shown := []hookFinding{}, []finding.Finding{}
 	changedScopeSuppressed := 0
 	// Match occurrences before narrowing the scope so an edit cannot claim the baseline match of an unchanged duplicate.
-	candidates, err := hookBaseline.newFindings(currentFindings)
+	candidates, uncertain, err := hookBaseline.newFindings(currentFindings)
 	// An incompatible baseline stops the hook report before any finding is labeled reviewed or new.
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	for _, currentFinding := range candidates {
 		findingScope := hookScope(currentFinding)
-		// File/project findings need a prior base because no edited line anchors them.
+		// File/project findings need a prior base because no edited line anchors them. A file that a piped patch introduces is the exception.
 		if changedScopeEnabled && (findingScope == "file" || findingScope == "project") {
 			// Without a base, the hook cannot attribute the whole-file issue to this edit, so it is hidden and counted as suppressed.
-			if !hookBaseline.enabled {
+			if !hookBaseline.enabled && (findingScope != "file" || !diff.FileIntroduced(changedLines, currentFinding.File)) {
 				changedScopeSuppressed++
 				continue
 			}
@@ -45,21 +47,26 @@ func hookFindings(currentFindings []finding.Finding, ruleDefinitions []rule.Defi
 			continue
 		}
 		visibleFindings = append(visibleFindings, toHookFinding(currentFinding, findingScope, definitionsByID[currentFinding.RuleID]))
+		shown = append(shown, currentFinding)
 	}
 	slices.SortFunc(visibleFindings, compareHookFindings)
-	return visibleFindings, changedScopeSuppressed, nil
+	return visibleFindings, changedScopeSuppressed, baseline.ReviewsOf(uncertain, shown), nil
 }
 
 // functionSize holds a function-length rule's adjusted line measurement and native band.
+// namesakes counts the functions of that name in the file, short ones included.
 type functionSize struct {
-	lines int
-	limit int
-	band  string
+	lines     int
+	limit     int
+	band      string
+	namesakes int
 }
 
 // crossedBy reports whether current grew from the lower band into the upper band under the same line limit.
+// Functions that share a name pair up in file order, so the pair counts only when both versions hold as many of them.
 func (prior functionSize) crossedBy(current functionSize) bool {
-	return prior.band == "lower" && current.band == "upper" && prior.limit == current.limit && current.lines > prior.lines
+	return prior.band == "lower" && current.band == "upper" && prior.limit == current.limit && current.lines > prior.lines &&
+		prior.namesakes > 0 && prior.namesakes == current.namesakes
 }
 
 // uniqueFunctionSizes returns a map from each declaration identity in findings to its function length, limit and band.
@@ -82,7 +89,7 @@ func uniqueFunctionSizes(findings []finding.Finding) map[string]functionSize {
 			sizes[key] = functionSize{}
 			continue
 		}
-		sizes[key] = functionSize{lines: lines, limit: limit, band: band}
+		sizes[key] = functionSize{lines: lines, limit: limit, band: band, namesakes: candidate.SymbolNamesakes}
 	}
 	return sizes
 }

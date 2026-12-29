@@ -1,16 +1,14 @@
-// Package config emits a default .gruff-go.yaml from the registry catalogue for gruff-go init and the interactive bootstrap.
+// Package config writes a compact starter for gruff-go init and the first-run prompt.
 //
-// Render writes the canonical YAML shape Load reads; with RenderOptions.Existing set it writes these values from the loaded config back out.
-//   - paths.ignore, allowlists.acceptedAbbreviations and sensitiveExclusions.
-//   - failOn, minimumSeverity and deepScanBudget.
-//   - Per-rule enabled, severity, threshold, thresholds, and options (including lists and string maps).
-//
-// Rules missing from the registry are dropped and new ones land at defaults; init --force merges only when the existing config loads.
+// Regeneration carries local settings forward and reports overrides that match inherited values.
+// Only a fresh start seeds the agent directory ignores.
 package config
 
 import (
 	"bytes"
 	"fmt"
+	"maps"
+	"reflect"
 	"slices"
 	"sort"
 	"strconv"
@@ -21,103 +19,73 @@ import (
 	"github.com/blundergoat/gruff-go/internal/rule"
 )
 
-// RenderOptions controls how Render layers project-specific overrides onto the default template.
-//
-// A zero-value RenderOptions reproduces the original fresh-from-defaults output.
-// Setting Existing writes the loaded tuning and selection back out.
+// RenderOptions supplies an optional existing config and a way to report redundant overrides.
 type RenderOptions struct {
-	// Existing carries previously-tuned config to splice into the new file.
-	// When nil, scaffolds use their defaults, including the agent-harness ignore globs and accepted-abbreviation seed list, and rule blocks use registry defaults.
+	// Existing is nil for a fresh project or an explicit reset.
 	Existing *Config
+	// Removed receives each omitted setting path, without its value. Nil silences notices.
+	Removed func(string)
 }
 
-// Render returns a default .gruff-go.yaml body that mirrors the registry's per-rule enablement, severity, and threshold defaults.
-//
-// The output lists definitions in rule ID order. opts carries any existing overrides, which are layered onto the defaults.
+// Render returns starter YAML that inherits the current definitions and keeps project overrides in opts.
 func Render(definitions []rule.Definition, opts RenderOptions) []byte {
 	sorted := append([]rule.Definition(nil), definitions...)
 	slices.SortFunc(sorted, func(a, b rule.Definition) int { return strings.Compare(a.ID, b.ID) })
 
 	var buf bytes.Buffer
 	writeRenderHeader(&buf)
-	writeRenderDeepScanBudget(&buf, opts)
-	writeRenderMinimumSeverity(&buf, opts)
 	writeRenderScaffolds(&buf, opts)
+	if opts.Existing != nil {
+		writeProjectSettings(&buf, opts)
+	}
 	writeRenderRules(&buf, sorted, opts)
 	return buf.Bytes()
 }
 
-// writeRenderDeepScanBudget publishes the paired degradation bounds and preserves prior tuning.
-//
-// It writes the deepScanBudget block to buf, keeping each enabled, maxLines or maxBytes value set in the Existing config of opts.
-// Unset values fall back to enabled true and the DefaultDeepScanMaxLines and DefaultDeepScanMaxBytes bounds.
-// Returns no value.
-func writeRenderDeepScanBudget(buf *bytes.Buffer, opts RenderOptions) {
-	enabled := true
-	maxLines := DefaultDeepScanMaxLines
-	maxBytes := DefaultDeepScanMaxBytes
-	// Regenerating over an existing config, as gruff-go init --force does, keeps each bound the user tuned.
-	if opts.Existing != nil {
-		if opts.Existing.DeepScanBudget.Enabled != nil {
-			enabled = *opts.Existing.DeepScanBudget.Enabled
-		}
-		if opts.Existing.DeepScanBudget.MaxLines != nil {
-			maxLines = *opts.Existing.DeepScanBudget.MaxLines
-		}
-		if opts.Existing.DeepScanBudget.MaxBytes != nil {
-			maxBytes = *opts.Existing.DeepScanBudget.MaxBytes
-		}
+// keep reports whether a supplied setting differs and records each discarded path once.
+func (opts RenderOptions) keep(path string, differs bool) bool {
+	if !differs && opts.Removed != nil {
+		opts.Removed(path)
 	}
-	fmt.Fprintln(buf, "# Above either bound, retain text-level rules and omit AST-backed deep analysis.")
-	fmt.Fprintln(buf, "deepScanBudget:")
-	fmt.Fprintf(buf, "  enabled: %t\n", enabled)
-	fmt.Fprintf(buf, "  maxLines: %d\n", maxLines)
-	fmt.Fprintf(buf, "  maxBytes: %d\n\n", maxBytes)
+	return differs
 }
 
-// writeRenderMinimumSeverity emits the failOn exit gate and the minimumSeverity display floor, two keys the family contract separates.
-//
-// Gate values come from finding.DefaultFailThresholdFor unless the existing config already tuned a key, which is preserved verbatim.
-// It writes both keys to buf, with failOn entries for analyse, summary, report and dashboard, reading any preserved values from opts.
-// Returns no value.
-func writeRenderMinimumSeverity(buf *bytes.Buffer, opts RenderOptions) {
-	fmt.Fprintln(buf, "# Per-command exit-code thresholds (ADR-010). Each key overrides the binary")
-	fmt.Fprintln(buf, "# default for the matching gruff-go subcommand. Values: advisory | warning |")
-	fmt.Fprintln(buf, "# error | none (where 'none' disables the gate, exit 0 regardless of findings).")
-	fmt.Fprintln(buf, "# Precedence: CLI flag > failOn.<cmd> > binary default.")
-	fmt.Fprintln(buf, "failOn:")
-	for _, cmd := range []string{"analyse", "summary", "report", "dashboard"} {
-		fmt.Fprintf(buf, "  %s: %s\n", cmd, preservedFailOnFor(opts, cmd))
+// writeProjectSettings emits the project's non-default scan limits, gates, and display choices.
+// It reads opts.Existing, appends the corresponding sections to buf and returns no value.
+func writeProjectSettings(buf *bytes.Buffer, opts RenderOptions) {
+	cfg := opts.Existing
+	budget := cfg.DeepScanBudget
+	var block bytes.Buffer
+	if budget.Enabled != nil && opts.keep("deepScanBudget.enabled", !*budget.Enabled) {
+		fmt.Fprintln(&block, "  enabled: false")
 	}
-	fmt.Fprintln(buf)
-
-	fmt.Fprintln(buf, "# The display floor: the lowest severity a report shows. It never changes an")
-	fmt.Fprintln(buf, "# exit code, a score, or a baseline; failOn above is what gates a build.")
-	fmt.Fprintf(buf, "minimumSeverity: %s\n\n", preservedMinimumSeverity(opts))
-}
-
-// preservedFailOnFor returns the existing config's failOn entry for cmd when it carries one, otherwise the binary default.
-//
-// A present but blank entry also falls back to the default, since a blank value would fail ParseFailThreshold at load time.
-// opts supplies that existing config; a nil Existing always gives the default for cmd.
-func preservedFailOnFor(opts RenderOptions, cmd string) string {
-	if opts.Existing != nil {
-		if value, ok := opts.Existing.FailOn[cmd]; ok && value != "" {
-			return value
+	if budget.MaxLines != nil && opts.keep("deepScanBudget.maxLines", *budget.MaxLines != DefaultDeepScanMaxLines) {
+		fmt.Fprintf(&block, "  maxLines: %d\n", *budget.MaxLines)
+	}
+	if budget.MaxBytes != nil && opts.keep("deepScanBudget.maxBytes", *budget.MaxBytes != DefaultDeepScanMaxBytes) {
+		fmt.Fprintf(&block, "  maxBytes: %d\n", *budget.MaxBytes)
+	}
+	if block.Len() > 0 {
+		fmt.Fprintln(buf, "deepScanBudget:")
+		buf.Write(block.Bytes())
+	}
+	block.Reset()
+	for _, cmd := range slices.Sorted(maps.Keys(cfg.FailOn)) {
+		value := cfg.FailOn[cmd]
+		if opts.keep("failOn."+cmd, value != string(finding.DefaultFailThresholdFor(cmd))) {
+			fmt.Fprintf(&block, "  %s: %s\n", cmd, value)
 		}
 	}
-	return string(finding.DefaultFailThresholdFor(cmd))
-}
-
-// preservedMinimumSeverity returns the existing display floor, defaulting to the lowest severity.
-//
-// The default means a regenerated configuration hides nothing the user had not already asked to hide.
-// It reads the value from the Existing config in opts; a nil Existing or an empty value gives the advisory severity.
-func preservedMinimumSeverity(opts RenderOptions) string {
-	if opts.Existing != nil && opts.Existing.MinimumSeverity.Value != "" {
-		return opts.Existing.MinimumSeverity.Value
+	if block.Len() > 0 {
+		fmt.Fprintln(buf, "failOn:")
+		buf.Write(block.Bytes())
 	}
-	return string(finding.SeverityAdvisory)
+	if floor := cfg.MinimumSeverity.Value; floor != "" && opts.keep("minimumSeverity", floor != string(finding.SeverityAdvisory)) {
+		fmt.Fprintf(buf, "minimumSeverity: %s\n", floor)
+	}
+	if cfg.MinimumGoVersion != "" {
+		fmt.Fprintf(buf, "minimumGoVersion: %q\n", cfg.MinimumGoVersion)
+	}
 }
 
 // writeRenderHeader writes the file-level banner and schemaVersion pin.
@@ -133,66 +101,47 @@ func writeRenderHeader(buf *bytes.Buffer) {
 	fmt.Fprintln(buf)
 }
 
-// writeRenderScaffolds writes to buf the paths, allowlists, sensitiveExclusions and selection sections, in that order.
-//
-// When opts.Existing is set, its paths.ignore and acceptedAbbreviations replace the defaults of the agent-harness ignore globs and the seed abbreviations.
-//
-// That keeps project-wide allowlists and ignore rules through a regenerate-with-merge; selection lists come from opts.Existing or start empty.
-// A non-nil Existing in opts is used even when its lists are empty, so a config that cleared paths.ignore or acceptedAbbreviations stays cleared.
+// writeRenderScaffolds appends the visible seeds and any local selection or suppression policy from opts to buf.
 // Returns no value.
 func writeRenderScaffolds(buf *bytes.Buffer, opts RenderOptions) {
-	fmt.Fprintln(buf, "# Discovery reads .gitignore first. paths.ignore is only for committed")
-	fmt.Fprintln(buf, "# metadata, fixtures, or generated artifacts that should stay out of scans")
-	fmt.Fprintln(buf, "# even when they are not ignored by Git.")
 	fmt.Fprintln(buf, "paths:")
 	writeRenderStringList(buf, "  ignore", preservedIgnorePaths(opts))
-	fmt.Fprintln(buf)
-
-	fmt.Fprintln(buf, "# Project-wide allowlists.")
-	fmt.Fprintln(buf, "# acceptedAbbreviations relax naming.acronym-case. Sensitive-data markers are")
-	fmt.Fprintln(buf, "# unconditional and carry no payload, so nothing configures them.")
 	fmt.Fprintln(buf, "allowlists:")
+	fmt.Fprintln(buf, "  # Naming checks accept these short forms. Your list replaces the default abbreviations.")
 	writeRenderStringList(buf, "  acceptedAbbreviations", preservedAcceptedAbbreviations(opts))
-	fmt.Fprintln(buf)
-
-	writeRenderSensitiveExclusionsSection(buf, opts)
-
-	fmt.Fprintln(buf, "# Selection narrows the active rule set. Empty lists keep the default")
-	fmt.Fprintln(buf, "# selection (every rule below whose `enabled` is true).")
-	fmt.Fprintln(buf, "selection:")
-	var cfg Config
-	// A regeneration keeps the developer's selectors in the template alongside any per-rule overrides.
-	if opts.Existing != nil {
-		cfg = *opts.Existing
+	fmt.Fprintln(buf, "# Sensitive-data markers are unconditional. Each sensitiveExclusions entry is written by hand,")
+	fmt.Fprintln(buf, "# requires a written reason and appears in the suppressions array.")
+	cfg := opts.Existing
+	if cfg == nil {
+		return
 	}
-	writeRenderStringList(buf, "  rules", cfg.Select)
-	writeRenderStringList(buf, "  excludeRules", cfg.ExcludeRules)
-	writeRenderStringList(buf, "  pillars", cfg.Selection.Pillars)
-	writeRenderStringList(buf, "  excludePillars", cfg.Selection.ExcludePillars)
-	fmt.Fprintln(buf)
-}
-
-// writeRenderSensitiveExclusionsSection emits the sensitiveExclusions block with a commented worked example so a user can discover it.
-//
-// Entries are authored by hand on purpose, as FAMILY-CONTRACT.md section 13a requires.
-//
-// No reported marker, preview, or matched value is ever converted into one.
-// It writes the commented guidance and example, then the entries preserved in opts, to buf, followed by a blank line.
-// Returns no value.
-func writeRenderSensitiveExclusionsSection(buf *bytes.Buffer, opts RenderOptions) {
-	fmt.Fprintln(buf, "# Sensitive-data exclusions. Each entry suppresses one sensitive-data rule in")
-	fmt.Fprintln(buf, "# one project-relative file and requires a written reason. A symbol narrows the")
-	fmt.Fprintln(buf, "# scope further. Message- and value-matching keys are rejected, and entries are")
-	fmt.Fprintln(buf, "# written by hand: no reported marker or preview is ever turned into one for you.")
-	fmt.Fprintln(buf, "# Every entry is counted in the report's suppressions array, zero matches included.")
-	fmt.Fprintln(buf, "#")
-	fmt.Fprintln(buf, "# sensitiveExclusions:")
-	fmt.Fprintln(buf, "#   - rule: sensitive-data.aws-access-key")
-	fmt.Fprintln(buf, "#     path: internal/rule/testdata/aws_sample.env")
-	fmt.Fprintln(buf, "#     symbol: Fixtures.AWSSample")
-	fmt.Fprintln(buf, "#     reason: Synthetic key used by the loader fixture; not a live credential.")
-	writeRenderSensitiveExclusions(buf, preservedSensitiveExclusions(opts))
-	fmt.Fprintln(buf)
+	if cfg.SensitiveExclusions != nil && opts.keep("sensitiveExclusions", len(cfg.SensitiveExclusions) > 0) {
+		writeRenderSensitiveExclusions(buf, cfg.SensitiveExclusions)
+	}
+	selection := cfg.Selection
+	// Normalized merges non-empty aliases into the top-level lists. The nested
+	// fields still distinguish an explicit empty list from an absent setting.
+	if cfg.Select != nil {
+		selection.Rules = cfg.Select
+	}
+	if cfg.ExcludeRules != nil {
+		selection.ExcludeRules = cfg.ExcludeRules
+	}
+	var block bytes.Buffer
+	for _, field := range []struct {
+		name   string
+		values []string
+	}{
+		{"rules", selection.Rules}, {"excludeRules", selection.ExcludeRules}, {"pillars", selection.Pillars}, {"excludePillars", selection.ExcludePillars},
+	} {
+		if field.values != nil && opts.keep("selection."+field.name, len(field.values) > 0) {
+			writeRenderStringList(&block, "  "+field.name, field.values)
+		}
+	}
+	if block.Len() > 0 {
+		fmt.Fprintln(buf, "selection:")
+		buf.Write(block.Bytes())
+	}
 }
 
 // writeRenderSensitiveExclusions emits the section body, keeping each exclusion the user wrote in the order they wrote it.
@@ -216,18 +165,7 @@ func writeRenderSensitiveExclusions(buf *bytes.Buffer, entries []SensitiveExclus
 	}
 }
 
-// preservedSensitiveExclusions returns the existing config's sensitiveExclusions, so gruff-go init --force keeps accepted suppressions.
-// It reads them from the Existing config in opts and gives nil when opts carries no Existing config.
-func preservedSensitiveExclusions(opts RenderOptions) []SensitiveExclusion {
-	if opts.Existing == nil {
-		return nil
-	}
-	return opts.Existing.SensitiveExclusions
-}
-
-// defaultIgnoredPaths seeds fresh configs with the cross-port agent-harness directories.
-//
-// .github/** is omitted so GitHub Actions workflow security rules run on newly initialized projects.
+// defaultIgnoredPaths applies only to fresh projects, never to an explicit empty list.
 var defaultIgnoredPaths = []string{
 	".agents/**",
 	".antigravitycli/**",
@@ -296,20 +234,32 @@ func indentWidth(s string) int {
 	return count
 }
 
-// writeRenderRules writes every rule block under the top-level rules map, so each registered rule appears in the user's file.
-//
-// Sort order is preserved, per-rule overrides from opts.Existing (including legacy alias keys) are layered in, and other rules get defaults.
-// It writes to buf in the order of definitions, resolving each override against canonical IDs, and puts a blank line between blocks.
-// Returns no value.
+// writeRenderRules keeps enablement relative to the project's selection, which runs before rule overrides.
+// It appends changed rules from opts to buf in definitions order and returns no value.
 func writeRenderRules(buf *bytes.Buffer, definitions []rule.Definition, opts RenderOptions) {
 	overrides := canonicalRuleOverrides(definitions, opts.Existing)
-	fmt.Fprintln(buf, "rules:")
-	for index, definition := range definitions {
-		if index > 0 {
-			fmt.Fprintln(buf)
-		}
-		writeRenderRuleBlock(buf, definition, overrides[definition.ID])
+	selected := rule.Config{Enabled: map[string]bool{}}
+	if opts.Existing != nil {
+		applySelectedRules(&selected, *opts.Existing, definitions, definitionsByID(definitions))
 	}
+	var blocks bytes.Buffer
+	for _, def := range definitions {
+		override, ok := overrides[def.ID]
+		if !ok {
+			continue
+		}
+		if enabled, selectedHere := selected.Enabled[def.ID]; selectedHere {
+			def.DefaultEnabled = enabled
+		}
+		writeRenderRuleBlock(&blocks, def, override, opts)
+	}
+	if blocks.Len() == 0 {
+		fmt.Fprintln(buf, "# Uncomment to override the file length limit.")
+		fmt.Fprintln(buf, "# rules:\n#   size.file-length:\n#     threshold: 800\n#     severity: warning")
+		return
+	}
+	fmt.Fprintln(buf, "rules:")
+	buf.Write(blocks.Bytes())
 }
 
 // canonicalRuleOverrides indexes existing per-rule overrides by canonical rule ID so alias-keyed entries survive init --force.
@@ -338,73 +288,56 @@ func canonicalRuleOverrides(definitions []rule.Definition, existing *Config) map
 	return resolved
 }
 
-// writeRenderRuleBlock writes one rule entry with enabled and severity, plus any description, thresholds and options that are present.
-//
-// Each knob prefers the override value when set and otherwise falls back to the rule's registry default.
-//
-// It writes to buf under the ID of definition, leaving out the description comment when its Description is empty.
-// An override severity that tryParseSeverity rejects is ignored, so the severity of definition is written instead.
-// Returns no value.
-func writeRenderRuleBlock(buf *bytes.Buffer, definition rule.Definition, override RuleConfig) {
-	if definition.Description != "" {
-		fmt.Fprintf(buf, "  # %s\n", definition.Description)
+// writeRenderRuleBlock omits the entire rule if every supplied setting matches the registry.
+// It compares override with def, reports dropped keys via opts and writes to buf. It returns no value.
+func writeRenderRuleBlock(buf *bytes.Buffer, def rule.Definition, override RuleConfig, opts RenderOptions) {
+	prefix := "rules." + def.ID + "."
+	var body bytes.Buffer
+	if override.Enabled != nil && opts.keep(prefix+"enabled", *override.Enabled != def.DefaultEnabled) {
+		fmt.Fprintf(&body, "    enabled: %t\n", *override.Enabled)
 	}
-	fmt.Fprintf(buf, "  %s:\n", definition.ID)
-
-	enabled := definition.DefaultEnabled
-	if override.Enabled != nil {
-		enabled = *override.Enabled
-	}
-	fmt.Fprintf(buf, "    enabled: %t\n", enabled)
-
-	severity := definition.Severity
 	if override.Severity != "" {
-		if parsed, ok := tryParseSeverity(override.Severity); ok {
-			severity = parsed
+		sev, err := parseConfigSeverity(override.Severity)
+		if err == nil && opts.keep(prefix+"severity", sev != def.Severity) {
+			fmt.Fprintf(&body, "    severity: %s\n", sev)
 		}
 	}
-	fmt.Fprintf(buf, "    severity: %s\n", renderSeverityAlias(severity))
-
-	writeRenderThresholdsWithOverride(buf, definition.Thresholds, override)
-	writeRenderOptionsBlock(buf, override.Options)
-}
-
-// writeRenderThresholdsWithOverride renders defaults with named thresholds from override merged in, using a singular override where applicable.
-// It writes to buf with writeRenderOverrideThresholds when override sets any threshold, and with writeRenderThresholds otherwise.
-// Returns no value.
-func writeRenderThresholdsWithOverride(buf *bytes.Buffer, defaults map[string]float64, override RuleConfig) {
-	if override.Threshold != nil || len(override.Thresholds) > 0 {
-		writeRenderOverrideThresholds(buf, defaults, override)
-		return
-	}
-	writeRenderThresholds(buf, defaults)
-}
-
-// writeRenderOverrideThresholds emits threshold values from an override kept from the existing config.
-//
-// A rule with at most one default knob whose override sets only the singular Threshold keeps the singular threshold key.
-//
-// Otherwise override.Thresholds is merged over defaults and written to buf through writeRenderThresholds.
-// A set Threshold replaces the sole value of a one-knob merge and is not written when the merge holds two or more knobs.
-// Returns no value.
-func writeRenderOverrideThresholds(buf *bytes.Buffer, defaults map[string]float64, override RuleConfig) {
-	if len(defaults) <= 1 && len(override.Thresholds) == 0 && override.Threshold != nil {
-		fmt.Fprintf(buf, "    threshold: %s\n", renderThresholdValue(*override.Threshold))
-		return
-	}
-	merged := map[string]float64{}
-	for name, value := range defaults {
-		merged[name] = value
-	}
-	for name, value := range override.Thresholds {
-		merged[name] = value
-	}
-	if override.Threshold != nil && len(merged) == 1 {
-		for name := range merged {
-			merged[name] = *override.Threshold
+	if override.Threshold != nil {
+		for _, value := range def.Thresholds {
+			if opts.keep(prefix+"threshold", *override.Threshold != value) {
+				fmt.Fprintf(&body, "    threshold: %s\n", renderThresholdValue(*override.Threshold))
+			}
 		}
 	}
-	writeRenderThresholds(buf, merged)
+	writeRenderThresholds(&body, def, override, opts)
+	options := maps.Clone(override.Options)
+	for _, key := range slices.Sorted(maps.Keys(options)) {
+		if !opts.keep(prefix+"options."+key, !reflect.DeepEqual(options[key], def.Options[key])) {
+			delete(options, key)
+		}
+	}
+	writeRenderOptionsBlock(&body, options)
+	if body.Len() > 0 {
+		fmt.Fprintf(buf, "  %s:\n", def.ID)
+		buf.Write(body.Bytes())
+	}
+}
+
+// writeRenderThresholds keeps named limits named even when only one differs from a multi-limit rule.
+// It compares override with def and appends the retained limits to buf. opts records omitted keys. It returns no value.
+func writeRenderThresholds(buf *bytes.Buffer, def rule.Definition, override RuleConfig, opts RenderOptions) {
+	wroteHeader := false
+	for _, name := range slices.Sorted(maps.Keys(override.Thresholds)) {
+		value := override.Thresholds[name]
+		if !opts.keep("rules."+def.ID+".thresholds."+name, value != def.Thresholds[name]) {
+			continue
+		}
+		if !wroteHeader {
+			fmt.Fprintln(buf, "    thresholds:")
+			wroteHeader = true
+		}
+		fmt.Fprintf(buf, "      %s: %s\n", name, renderThresholdValue(value))
+	}
 }
 
 // writeRenderOptionsBlock writes a YAML options block for the override map, covering scalars, string lists, and string-keyed maps.
@@ -484,59 +417,9 @@ func writeRenderStringMap(buf *bytes.Buffer, key string, entries map[string]any)
 	}
 }
 
-// writeRenderThresholds picks the singular threshold key when a rule has exactly one knob and the plural thresholds map otherwise.
-//
-// Rules with no thresholds emit nothing in this section.
-// It writes to buf in sorted key order, formatting each value with renderThresholdValue.
-// Returns no value.
-func writeRenderThresholds(buf *bytes.Buffer, thresholds map[string]float64) {
-	if len(thresholds) == 0 {
-		return
-	}
-	keys := make([]string, 0, len(thresholds))
-	for name := range thresholds {
-		keys = append(keys, name)
-	}
-	slices.Sort(keys)
-	if len(keys) == 1 {
-		fmt.Fprintf(buf, "    threshold: %s\n", renderThresholdValue(thresholds[keys[0]]))
-		return
-	}
-	fmt.Fprintln(buf, "    thresholds:")
-	for _, key := range keys {
-		fmt.Fprintf(buf, "      %s: %s\n", key, renderThresholdValue(thresholds[key]))
-	}
-}
-
-// renderSeverityAlias emits the canonical three-bucket severity name for the rendered config file.
-//
-// After ADR-009 the rendered name equals the Severity value verbatim; the helper stays so a future output alias changes one place.
-//
-// It pairs with parseConfigSeverity, which also uses finding.ParseSeverity, so emitted severity names keep their meaning when read back.
-// It returns the string form of severity unchanged, so an empty severity gives an empty string.
-func renderSeverityAlias(severity finding.Severity) string {
-	return string(severity)
-}
-
-// tryParseSeverity converts a config-level severity string back into a finding.Severity when honouring a preserved override in init --force.
-//
-// It returns false as its second result when the input does not name a known level, so the caller writes the registry severity instead.
-// value is trimmed of surrounding space and lowercased before finding.ParseSeverity reads it; a rejected value yields an empty Severity.
-func tryParseSeverity(value string) (finding.Severity, bool) {
-	severity, err := finding.ParseSeverity(strings.ToLower(strings.TrimSpace(value)))
-	if err != nil {
-		return "", false
-	}
-	return severity, true
-}
-
-// renderThresholdValue prints whole numbers as integers, so the file reads threshold: 80 rather than 80.0, matching the dogfood config.
-// It returns value as integer text when it is whole, and otherwise as six-decimal text with trailing zeros trimmed, rounding finer digits away.
+// renderThresholdValue returns a decimal that reloads as value without rounding the limit.
 func renderThresholdValue(value float64) string {
-	if value == float64(int64(value)) {
-		return fmt.Sprintf("%d", int64(value))
-	}
-	return strings.TrimRight(strings.TrimRight(fmt.Sprintf("%f", value), "0"), ".")
+	return strconv.FormatFloat(value, 'f', -1, 64)
 }
 
 // yamlQuoteIfNeeded returns a scalar that the config loader reads as value.

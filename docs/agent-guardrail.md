@@ -49,6 +49,14 @@ stable `gruff.hook.v2` payload. In a new git repository with no commits yet,
 diagnostic and falls back to scanning the requested paths without diff/new-only
 filtering rather than dropping the JSON contract.
 
+While merge conflicts remain, `--diff unstaged` checks each conflicted file in
+full. `--diff staged` exits with code 2 and names the files, because Git has no
+single staged version of them. Both apply to `analyse` and `hook`.
+
+With `hook --diff -`, whole-file findings such as `size.file-length` appear for
+files that the patch adds, renames or copies. They stay hidden for files that it
+only edits, because a patch cannot show whether such a finding is new.
+
 ### Report size crossings
 
 Check `hook --capabilities` for `supports.sizeBandCrossings` and use the
@@ -62,7 +70,9 @@ This compares the working tree with `HEAD`. Use `--diff <ref>` to select a
 single commit. The hook reports an already oversized function once when
 its length moves from below 1.5 times the `size.function-length` limit
 to that boundary or above. Both measurements must use the same limit
-and uniquely match the same declaration in the changed scope.
+and match the same declaration in the changed scope. Functions that share a
+name in one file are matched in order, but only if both versions have the same
+number of them. Otherwise the hook reports no crossing for that name.
 Growth within a band adds no finding. First violations follow the usual rules.
 
 Use this option without `--baseline` or `--fail-on-new`. Staged, unstaged,
@@ -127,7 +137,7 @@ gruff-go analyse --generate-baseline gruff-baseline.json .
 gruff-go analyse --baseline gruff-baseline.json --fail-on advisory .
 ```
 
-Baseline and hook new-only filtering share one `gruff.baseline.v3` matcher: each entry stores a line-insensitive 16-hex SHA-256 `identity` and an occurrence `count`. A reviewed finding can move lines without resurfacing, and extra duplicates past the recorded count report as new. Non-v3 baselines fail closed until migrated with `gruff-go baseline --migrate-baseline`.
+Baseline and hook new-only filtering share one `gruff.baseline.v4` matcher: each entry stores a line-insensitive 16-hex SHA-256 `identity` and an occurrence `count`. A reviewed finding can move lines without resurfacing, and extra duplicates past the recorded count report as new. Baselines from `0.5` fail closed until migrated with `gruff-go baseline --migrate-baseline`. The hook also reads a v3 baseline and names the format it read in `run.baseline.schemaVersion`. It reports `baseline-review-required` when a v3 review of a shown finding [has to be checked again](../UPGRADING.md#upgrade-a-go-v3-baseline).
 
 ## How the rules serve the mission
 

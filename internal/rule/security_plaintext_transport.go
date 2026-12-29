@@ -414,17 +414,18 @@ func httpLiteralHost(text string) (string, bool) {
 	return strings.ToLower(host), true
 }
 
-// isLocalOnlyHost reports whether a request to host stays on the machine or its local link.
+// isLocalOnlyHost reports whether a request to host stays on the machine, its local link or a private network.
 //
 // Such a host is localhost, a .localhost name, the cloud metadata names metadata and metadata.google.internal, or an IP address
 // that is loopback (127.0.0.0/8, ::1), unspecified (0.0.0.0, ::) or link-local (169.254.0.0/16, fe80::/10), IPv4-mapped forms included.
+// A name without a dot or ending in .sock counts too: it is not a public name, and mostly fills the URL of a client that dials a Unix socket.
 // A DNS name that only starts like an address, such as 127.api.example, is remote.
 func isLocalOnlyHost(host string) bool {
 	switch host {
 	case "localhost", "metadata", "metadata.google.internal":
 		return true
 	}
-	if strings.HasSuffix(host, ".localhost") {
+	if strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".sock") || !strings.ContainsAny(host, ".:") {
 		return true
 	}
 	address, err := netip.ParseAddr(host)

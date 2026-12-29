@@ -16,7 +16,7 @@ The complete result of one scan: schema version, tool metadata, run metadata, pa
 
 ### Baseline
 
-A reviewed-finding suppression file. `gruff-go` writes and reads `gruff.baseline.v3`; entries match by stable finding identity so known findings can be suppressed without disabling rules. A 0.5 baseline (`gruff-go.baseline.v0.1`) is read only by `gruff-go baseline --migrate-baseline <old> --out <new>`, which carries its reviews into a separate v3 file and leaves the original untouched.
+A reviewed-finding suppression file. `gruff-go` writes `gruff.baseline.v4` and accepts read-only `gruff.baseline.v3` input. Uncertain v3 reviews stay visible. Entries match by stable finding identity so known findings can be suppressed without disabling rules. A 0.5 baseline (`gruff-go.baseline.v0.1`) is read only by `gruff-go baseline --migrate-baseline <old> --out <new>`, which carries its reviews into a separate v4 file and leaves the original untouched.
 
 ### Changed-Code Scan
 

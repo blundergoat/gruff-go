@@ -7,6 +7,7 @@ package rule
 
 import (
 	"go/ast"
+	"slices"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/parser"
@@ -16,6 +17,7 @@ import (
 //
 // With no Timeout, net/http sets no overall deadline, so a slow server can hold a request open indefinitely.
 // Only composite literals are checked; a client made with new(http.Client) or declared as a zero var is not flagged.
+// A literal counts as having a timeout when the file sets one on its variable afterwards.
 type HTTPClientNoTimeoutRule struct{}
 
 // Definition declares the security.http-client-no-timeout rule for static client literals.
@@ -35,11 +37,11 @@ func (HTTPClientNoTimeoutRule) Definition() Definition {
 	}
 }
 
-// AnalyzeUnit emits findings for http.Client{} literals without a Timeout key.
+// AnalyzeUnit emits findings for http.Client{} literals without a Timeout, in the literal or set on its variable later.
 //
 // It returns nil when unit has no parsed AST or FileSet, is not a production-code path, or has no usable net/http import name.
 // A dot or blank import of net/http gives no such name, so that file reports nothing.
-// Otherwise the result holds one finding per client literal without a Timeout key, and is empty when every literal sets one.
+// Otherwise the result holds one finding per client literal without a Timeout, and is empty when every client has one.
 func (HTTPClientNoTimeoutRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
 	if unit.AST == nil || unit.FileSet == nil || !isProductionCodePath(unit.File.Path) {
 		return nil
@@ -51,7 +53,8 @@ func (HTTPClientNoTimeoutRule) AnalyzeUnit(unit parser.Unit, _ Context) []findin
 	findings := []finding.Finding{}
 	ast.Inspect(unit.AST, func(node ast.Node) bool {
 		literal, ok := node.(*ast.CompositeLit)
-		if !ok || !isHTTPClientLiteral(literal, httpPackages) || httpClientLiteralHasTimeout(literal) {
+		if !ok || !isHTTPClientLiteral(literal, httpPackages) || httpClientLiteralHasTimeout(literal) ||
+			fieldSetAfterLiteral(unit.AST, literal, "Timeout") {
 			return true
 		}
 		position := unit.FileSet.Position(literal.Type.Pos())
@@ -116,8 +119,8 @@ func (RequestBodyWithoutLimitRule) AnalyzeUnit(unit parser.Unit, _ Context) []fi
 			continue
 		}
 		requests := httpRequestParamNames(fn, packages.http)
-		// Functions with no named *http.Request parameter are skipped, as are those with a named testing handle parameter or the RoundTrip signature.
-		// Those two shapes are taken as a sign this program built the request; its real origin and callers are not traced.
+		// Functions with no named *http.Request parameter are skipped, as are those with a named testing handle parameter, the RoundTrip signature or
+		// a call that sends the request. Those shapes are taken as a sign this program built the request; its real origin is not traced.
 		if len(requests) == 0 || readsOwnRequest(fn, packages) {
 			continue
 		}
@@ -167,13 +170,15 @@ type httpBodyPackages struct {
 	testing map[string]bool
 }
 
-// readsOwnRequest reports whether fn has a named testing handle parameter, as testingHelperReceiverNames finds, or the RoundTrip signature.
+// readsOwnRequest reports whether fn has a named testing handle parameter, as testingHelperReceiverNames finds, has the RoundTrip signature, or
+// sends the request itself.
 //
 // These signature shapes stand in for a request built by this program; neither request origin nor the callers are traced.
 // packages holds the file's import names for testing and net/http used by both checks.
 // A true result makes AnalyzeUnit skip fn, so none of its request body reads are reported.
 func readsOwnRequest(fn *ast.FuncDecl, packages httpBodyPackages) bool {
-	return len(testingHelperReceiverNames(fn, packages.testing)) > 0 || isRoundTripperMethod(fn, packages.http)
+	return len(testingHelperReceiverNames(fn, packages.testing)) > 0 || isRoundTripperMethod(fn, packages.http) ||
+		sendsOwnRequest(fn.Type, fn.Body, packages.http)
 }
 
 // isRoundTripperMethod matches http.RoundTripper's RoundTrip signature by syntax, so a handler that only shares the name keeps its findings.
@@ -218,6 +223,42 @@ func httpClientLiteralHasTimeout(literal *ast.CompositeLit) bool {
 		}
 	}
 	return false
+}
+
+// fieldSetAfterLiteral reports whether file sets one of fields on the variable that holds literal, after literal itself.
+// In client := &http.Client{} followed by client.Timeout = timeout it reports true, also when the second statement sits behind an if.
+func fieldSetAfterLiteral(file *ast.File, literal *ast.CompositeLit, fields ...string) bool {
+	holdsLiteral := func(values []ast.Expr, index int) bool {
+		if index >= len(values) {
+			return false
+		}
+		if address, ok := values[index].(*ast.UnaryExpr); ok {
+			return address.X == literal
+		}
+		return values[index] == literal
+	}
+	var holder *ast.Object
+	isSet := false
+	ast.Inspect(file, func(node ast.Node) bool {
+		switch statement := node.(type) {
+		case *ast.ValueSpec:
+			for index, name := range statement.Names {
+				if holdsLiteral(statement.Values, index) {
+					holder = name.Obj
+				}
+			}
+		case *ast.AssignStmt:
+			for index, target := range statement.Lhs {
+				if name, ok := target.(*ast.Ident); ok && holdsLiteral(statement.Rhs, index) {
+					holder = name.Obj
+				}
+				selector, ok := target.(*ast.SelectorExpr)
+				isSet = isSet || ok && holder != nil && slices.Contains(fields, selector.Sel.Name) && identifierBinds(selector.X, holder)
+			}
+		}
+		return !isSet
+	})
+	return isSet
 }
 
 // httpRequestParamNames returns parameter names declared as *http.Request.

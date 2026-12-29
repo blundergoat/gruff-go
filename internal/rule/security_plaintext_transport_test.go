@@ -130,6 +130,21 @@ func probe() {
 			want: 0,
 		},
 		{
+			name: "names that no public name server knows stay quiet",
+			code: `package sample
+
+import "net/http"
+
+func dialUnixSocket(client *http.Client) {
+	restart, _ := http.NewRequest(http.MethodPost, "http://unused/restart", nil)
+	status, _ := http.NewRequest(http.MethodGet, "http://local-tailscaled.sock/localapi/v0/status", nil)
+	_, _ = client.Do(restart)
+	_, _ = client.Do(status)
+}
+`,
+			want: 0,
+		},
+		{
 			name: "DNS names that only start like local addresses report",
 			code: `package sample
 

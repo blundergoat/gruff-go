@@ -19,7 +19,8 @@ const DefaultTier = "v0.1"
 // Finding is a single rule result emitted by the analyser pipeline.
 //
 // The analyse text report prints each Finding it shows as one line: severity, file, line when known, rule ID and message.
-// MarshalJSON omits PackageFiles, SymbolOrdinal, BaselineStatus and DeclarationPosition from the v3 finding.
+// MarshalJSON omits PackageFiles, SymbolOrdinal, SymbolNamesakes, BaselineStatus, DeclarationPosition, FunctionSlots and OrdinalMoved from the v3
+// finding.
 type Finding struct {
 	// RuleID is the identifier of the rule that produced the finding.
 	RuleID string `json:"ruleId"`
@@ -57,12 +58,20 @@ type Finding struct {
 	// It separates two functions of one name for the baseline identity, which carries the ordinal.
 	// MarshalJSON leaves it out of the frozen v3 finding shape.
 	SymbolOrdinal int `json:"-"`
+	// SymbolNamesakes counts the functions in File named exactly Symbol, including those without a finding.
+	// Only a function-length finding has it. Zero means that the count is not known.
+	SymbolNamesakes int `json:"-"`
 	// BaselineStatus records "new", "collision" or "notEligible" for a finding that survives comparison. It stays empty without a baseline.
 	// The hook can also restore an "unchanged" size finding after a threshold crossing. MarshalJSON omits this field.
 	BaselineStatus string `json:"-"`
 	// DeclarationPosition is the line the ordinal was derived from. Two findings sharing an identity but not a position are a collision the baseline
 	// reports.
 	DeclarationPosition int `json:"-"`
+	// FunctionSlots counts the ordinals functions take among the declarations named Symbol in File, before any variable of that name.
+	// It is zero when no function has exactly that name.
+	FunctionSlots int `json:"-"`
+	// OrdinalMoved reports that a v3 baseline would have numbered this declaration differently.
+	OrdinalMoved bool `json:"-"`
 }
 
 // WithFingerprint returns a copy of the finding with identity fields populated, leaving the receiver unchanged.

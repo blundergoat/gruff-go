@@ -460,8 +460,8 @@ package sample
 
 import "os/exec"
 
-func shell() {
-	exec.Command("bash", "-c", "echo hi")
+func shell(script string) {
+	exec.Command("bash", "-c", script)
 	exec.Command("git", "status")
 }
 `)

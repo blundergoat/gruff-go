@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"go/ast"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -166,6 +167,7 @@ func (EmptyBlockRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding
 // ShellCommandRule flags exec.Command calls that invoke a shell interpreter, as rule security.shell-command.
 //
 // It matches exec.Command and exec.CommandContext only with a literal shell name and command flag, such as exec.Command("sh", "-c", script).
+// A script written out in full at the call is skipped, because no input can change what it runs.
 type ShellCommandRule struct{}
 
 // Definition declares the security.shell-command rule that flags exec.Command sh/-c style invocations with warning severity and medium confidence.
@@ -183,7 +185,7 @@ func (ShellCommandRule) Definition() Definition {
 		Tags:             []string{"security"},
 		Remediation:      "Call the target executable directly and pass arguments without shell interpretation.",
 		FalsePositiveShapes: []FalsePositiveShape{{
-			Shape:      "Intentional shell orchestration whose interpreter and command text are fixed and reviewed can still look like injection-prone execution.",
+			Shape:      "Intentional shell orchestration whose command text is fixed in a constant or variable, not written at the call, can still look like injection-prone execution.",
 			Mitigation: "Call the target executable directly where possible, or disable the rule for the reviewed path when shell syntax is required.",
 		}},
 	}
@@ -291,6 +293,7 @@ func execCommandShellArgOffset(call *ast.CallExpr, execPackages map[string]bool)
 //
 // shellArgOffset is the argument index of the executable in call, 0 for Command and 1 for CommandContext.
 // It is true only when that argument is a literal shell name and the next is a literal command flag; fewer arguments give false.
+// A command text made only of literals also gives false, while a missing one does not, since the caller may append it to cmd.Args.
 func usesShellCommand(call *ast.CallExpr, shellArgOffset int) bool {
 	if len(call.Args) <= shellArgOffset+1 {
 		return false
@@ -304,7 +307,12 @@ func usesShellCommand(call *ast.CallExpr, shellArgOffset int) bool {
 	if !ok {
 		return false
 	}
-	return isShellCommandFlag(flag)
+	commandText := call.Args[shellArgOffset+2:]
+	isFixed := len(commandText) > 0 && !slices.ContainsFunc(commandText, func(argument ast.Expr) bool {
+		_, isLiteral := stringLiteral(argument)
+		return !isLiteral
+	})
+	return isShellCommandFlag(flag) && !isFixed
 }
 
 // isShellInterpreter reports whether value names a known shell interpreter binary.

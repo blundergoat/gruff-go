@@ -74,6 +74,7 @@ test-quality.empty-test	test-quality	advisory	parser	Empty test
 test-quality.fatal-in-goroutine	test-quality	advisory	parser	Fatal call in goroutine
 test-quality.helper-missing-t-helper	test-quality	advisory	parser	Test helper missing t.Helper
 test-quality.parallel-range-capture	test-quality	advisory	parser	Parallel subtest captures range variable
+test-quality.self-comparison	test-quality	warning	parser	Testify equality compares a value with itself
 test-quality.sleep-in-test	test-quality	advisory	parser	Sleep in test
 test-quality.static-analysis-redundant-test	test-quality	advisory	parser	Static-analysis-redundant test candidate
 test-quality.tempdir-misuse	test-quality	advisory	parser	Test temp dir misuse

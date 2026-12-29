@@ -308,6 +308,15 @@ func TestHookSizeCrossings(t *testing.T) {
 			t.Fatalf("%d lines: %d %#v", lines, code, report)
 		}
 	}
+	// A method has its receiver in its name, so adding one called Grow does not hide the growth of the function Grow.
+	grown, err := os.ReadFile("growth.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, "growth.go", string(grown)+"\ntype plant struct{}\n\nfunc (plant) Grow() {}\n")
+	if report, _ := runHookReport(t, "hook", "--no-config", request, "--diff", "working-tree", "growth.go"); findHookFinding(report, "size.function-length") == nil {
+		t.Fatalf("growth beside a new method: %#v", report)
+	}
 	// Exceeding the scan budget prevents a size comparison, but the user first needs to hear that a file is unreadable.
 	writeFile(t, root, "nul.go", "package main\n\x00\n")
 	broken, code := runHookReport(t, "hook", "--no-config", request, "--diff", "working-tree", "--deep-scan-budget", "1:1", ".")
@@ -445,7 +454,7 @@ func hookLongFixture(lines int) string {
 	builder.WriteString("package sample\n")
 	builder.WriteString("import \"os/exec\"\n")
 	builder.WriteString("func Risky() {\n")
-	builder.WriteString("    exec.Command(\"sh\", \"-c\", \"echo hi\").Run()\n")
+	builder.WriteString("    exec.Command(\"sh\", \"-c\", os.Getenv(\"SCRIPT\")).Run()\n")
 	builder.WriteString("}\n")
 	for line := 6; line <= lines; line++ {
 		fmt.Fprintf(&builder, "var _ = \"filler %03d\"\n", line)

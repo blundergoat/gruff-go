@@ -24,18 +24,18 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 
 | Field | Value |
 | --- | --- |
-| Release line | `0.8.0` source tree |
+| Release line | `0.9.0` source tree |
 | Runtime | Go `1.25+` |
 | Module | `github.com/blundergoat/gruff-go` |
 | Binary | `gruff-go` |
-| Rule catalogue | 79 rules across 10 pillars; 61 enabled by default |
+| Rule catalogue | 80 rules across 10 pillars; 61 enabled by default |
 | Primary config | `.gruff-go.yaml` |
 | Analysis schema | `gruff.analysis.v3` |
-| Baseline schema | `gruff.baseline.v3` |
+| Baseline schema | `gruff.baseline.v4` for new saves, `gruff.baseline.v3` for older input |
 | Severity gate | `--fail-on` with `advisory`, `warning`, `error`, `none` |
 | Dashboard | `127.0.0.1:8765` by default |
 
-See the [0.8.0 changes](CHANGELOG.md) and [upgrade guide](UPGRADING.md) before updating CI. Three GitHub Actions rules now default to `warning` and can fail a build that uses `--fail-on warning`.
+See the [0.9.0 changes](CHANGELOG.md) and [upgrade guide](UPGRADING.md) before updating CI. `summary` now uses your project baseline, so its totals and grade can change.
 
 ## Requirements
 
@@ -47,10 +47,10 @@ gruff-go parses code with the Go it was built with. To scan code that declares g
 
 ## Install
 
-Pin the [published version](https://github.com/blundergoat/gruff-go/tags) as a project tool. To try 0.8.0 before it is tagged, build this checkout.
+Pin the [published version](https://github.com/blundergoat/gruff-go/tags) as a project tool.
 
 ```bash
-go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.7.0
+go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0
 go tool gruff-go summary .
 ```
 
@@ -76,14 +76,20 @@ go tool gruff-go summary .
 # Inspect the current module.
 go tool gruff-go analyse .
 
-# Raise the failure floor while exploring an existing codebase.
-go tool gruff-go analyse --fail-on error .
+# Gate on warning and error findings.
+go tool gruff-go analyse --fail-on warning .
+
+# Check your unstaged edits. If git fails, the command fails too, instead of passing on an empty patch.
+(set -o pipefail; git diff | go tool gruff-go analyse --diff - --fail-on warning)
+
+# Check a coding agent's edits. Low-confidence findings are reported but do not fail the check.
+go tool gruff-go hook --diff working-tree --fail-on warning --min-confidence medium .
 
 # Emit SARIF for code scanning.
 go tool gruff-go analyse --format sarif --fail-on error . > gruff.sarif
 
 # Generate a fresh-start baseline.
-go tool gruff-go analyse --generate-baseline gruff-baseline.json .
+go tool gruff-go analyse . --generate-baseline
 
 # Start the local dashboard.
 go tool gruff-go dashboard --project .
@@ -100,7 +106,7 @@ Subcommands parse flags before, between, or after positional path arguments. Put
 | `summary` | Print a compact score, per-pillar counts, top rules, and top files. |
 | `report` | Render static HTML or JSON to stdout or `--output <file>`. |
 | `baseline` | Run a scan and write the current findings to a baseline file. |
-| `init` | Generate a default `.gruff-go.yaml`. |
+| `init` | Write a compact [`.gruff-go.yaml`](https://github.com/blundergoat/gruff-go/blob/main/docs/configuration.md) that inherits rule defaults. |
 | `migrate-config` | Rewrite a 0.5 config for the current schema, writing the result to a different file. |
 | `check-ignore` | Report whether `paths.ignore` / gitignore would exclude given paths, and why. |
 | `list-rules [rule-id]` | Print rule metadata as text or JSON, or show details for one rule. |
@@ -116,7 +122,7 @@ Run `go tool gruff-go help <command>` for command-specific flags.
 
 On `analyse` and `report`, omitting `--profile` is the same as using `--profile default`. Both keep the project's rule selection and scoring. Use `--profile security` to run only security and sensitive-data rules, even if project settings disable them. Only pillars with active rules count toward the profile grade.
 
-On `analyse`, `--include-rule`, `--exclude-rule`, `--include-pillar` and `--exclude-pillar` choose which rules run. With `--profile security`, the command exits with code `2` if you include a rule or pillar outside the profile or exclude every rule. Don't save your usual baseline with `--profile security` or `--include-rule`. The save replaces the whole file with only what that run found, so every other review is lost. Use a separate file name instead.
+On `analyse`, `--include-rule`, `--exclude-rule`, `--include-pillar` and `--exclude-pillar` choose which rules run. With `--profile security`, the command exits with code `2` if you include a rule or pillar outside the profile or exclude every rule. If a filtered save would discard unchecked reviews, it exits `2` and preserves the baseline. Use a separate filename for the filtered scan, or pass `--force` to discard those reviews.
 
 ### Choosing which findings to show
 
@@ -139,6 +145,8 @@ For example, `--include-rules docs.package-comment` means `--show-rule docs.pack
 | `markdown` | CI-ready Markdown summary for PR comments or job summaries. |
 
 `go tool gruff-go report --format <fmt>` accepts `html` and `json`. See [`docs/output-formats.md`](https://github.com/blundergoat/gruff-go/blob/main/docs/output-formats.md) for schema details and HTML flags.
+
+Both `analyse` and `summary` use the project’s `gruff-baseline.json`. To see reviewed findings, run `gruff-go summary --no-baseline .`. To use another file, run `gruff-go summary --baseline reviews.json .`.
 
 ## Exit Codes
 
@@ -208,9 +216,10 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 
 ## Rules And Pillars
 
-`gruff-go` ships 79 rules across 10 pillars. The 61 rules enabled by default include all 23 security rules. You can enable the other 18 rules in `.gruff-go.yaml`. The opt-in set covers the following checks.
+`gruff-go` ships 80 rules across 10 pillars. The 61 rules enabled by default include all 23 security rules. You can enable the other 19 rules in `.gruff-go.yaml`. The opt-in set covers the following checks.
 
 - Convention-only naming and modernisation checks, parser-only dead-code candidates, PII/PHI sensitive-data detectors, and the static-analysis-redundant test candidate.
+- `test-quality.self-comparison` checks Testify equality calls where both operands refer to the same name declared with an inferred string, integer or rune literal.
 - Five sensitive-data rules turned off in 0.6.0 after scoring below 50% accuracy on small samples (fewer than ten findings each).
 - `complexity.cyclomatic`, turned off in 0.6.0 after its upper-band findings measured below the accuracy floor.
 
@@ -225,7 +234,7 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 | `security` | 23 |
 | `sensitive-data` | 15 |
 | `size` | 3 |
-| `test-quality` | 8 |
+| `test-quality` | 9 |
 
 See [`docs/rules.md`](https://github.com/blundergoat/gruff-go/blob/main/docs/rules.md) for rule IDs, severities, thresholds, and remediation guidance.
 
@@ -240,7 +249,13 @@ go tool gruff-go analyse --generate-baseline gruff-baseline.json .
 go tool gruff-go analyse --baseline gruff-baseline.json .
 ```
 
-`analyse` also applies a root `gruff-baseline.json` without `--baseline`; pass `--no-baseline` to see every finding. Matching is count-aware and line-insensitive. `gruff.baseline.v3` records each reviewed finding under a 16-hex SHA-256 `identity` (tool language, rule ID, project-relative path, and symbol plus declaration ordinal or normalized message) and an occurrence `count`. Reviewed findings stay quiet after line or metric shifts, while extra duplicates past the recorded count report as new. Older `0.5` baselines fail closed until migrated with `gruff-go baseline --migrate-baseline`. The agent hook uses the same matcher for baseline and git-base new-only filtering.
+`analyse` also applies a root `gruff-baseline.json` without `--baseline`; pass `--no-baseline` to see every finding. Matching is count-aware and line-insensitive. `gruff.baseline.v4` records each reviewed finding under a 16-hex SHA-256 `identity` (tool language, rule ID, project-relative path, and symbol plus declaration ordinal or normalized message) and an occurrence `count`. Reviewed findings stay quiet after line or metric shifts, while extra duplicates past the recorded count report as new. Older `0.5` baselines fail closed until migrated with `gruff-go baseline --migrate-baseline`. A v3 baseline from `0.8.0` still loads, but [save its replacement to a separate file](UPGRADING.md#upgrade-a-go-v3-baseline). The agent hook uses the same matcher for baseline and git-base new-only filtering.
+
+Run `analyse . --generate-baseline` to save `gruff-baseline.json` at the project root. The next scan loads it automatically. In a folder shared with another Gruff tool, use a separate filename for each tool. For example, save with `--generate-baseline gruff-go-baseline.json` and load with `--baseline gruff-go-baseline.json`. Both paths start in the directory where you run the command.
+
+The receipt counts accepted occurrences. Sensitive findings and findings whose symbol contains `#` stay visible and count towards the exit status. Only these unsaved findings can trip `--fail-on` during a successful save.
+
+A narrower scan that would drop unchecked reviews exits `2` and leaves the file unchanged. Rerun the original scan or use `--force` if you intend to discard those reviews. Changed-line scans cannot save a baseline, even with `--force`.
 
 Scans limited by `--profile security` or by rule or pillar selectors still suppress reviewed findings. They leave unseen entries unresolved because the scan may have skipped the rule that found them.
 

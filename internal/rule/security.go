@@ -21,7 +21,7 @@ import (
 type TLSInsecureConfigRule struct{}
 
 // Definition declares the security.tls-insecure-config rule for direct TLS misconfiguration evidence.
-// It returns the same populated Definition on every call: security pillar, warning severity, high confidence, enabled by default.
+// It returns the same populated Definition on every call: security pillar, warning severity, medium confidence, enabled by default.
 func (TLSInsecureConfigRule) Definition() Definition {
 	return Definition{
 		ID:                  "security.tls-insecure-config",
@@ -30,7 +30,7 @@ func (TLSInsecureConfigRule) Definition() Definition {
 		Pillar:              finding.PillarSecurity,
 		Severity:            finding.SeverityWarning,
 		Confidence:          finding.ConfidenceMedium,
-		FalsePositiveShapes: []FalsePositiveShape{{Shape: "The rule reports `InsecureSkipVerify: true` in a `tls.Config` literal even when the same literal supplies a `VerifyConnection` callback for ACME TLS-ALPN verification.", Mitigation: "Document beside the flag that `VerifyConnection` handles hostname verification, and confirm that the callback checks the self-signed certificate's signature, negotiated protocol, certificate count, and critical extensions."}},
+		FalsePositiveShapes: []FalsePositiveShape{{Shape: "The rule reads one `tls.Config` literal, so it still reports `InsecureSkipVerify: true` when `VerifyConnection` is assigned in a later statement.", Mitigation: "Set `VerifyConnection` in the same literal, and confirm that the callback checks the certificate's signature, negotiated protocol, certificate count, and critical extensions."}},
 		DefaultEnabled:      true,
 		Tags:                []string{"security", "tls"},
 		Remediation:         "Keep certificate verification enabled and require TLS 1.2 or newer for minimum protocol versions.",
@@ -64,7 +64,8 @@ func (TLSInsecureConfigRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.
 			}
 			switch field.Name {
 			case "InsecureSkipVerify":
-				if isTrueLiteral(keyValue.Value) {
+				// Go documents InsecureSkipVerify with VerifyConnection as the way to replace the default check, not to drop it.
+				if isTrueLiteral(keyValue.Value) && !suppliesVerifyConnection(literal) {
 					findings = append(findings, tlsConfigFinding(unit, keyValue, "TLS config disables certificate verification", field.Name, "true"))
 				}
 			// A numeric MinVersion such as 0x0301 or one held in a variable is not flagged; only the named SSL 3.0, TLS 1.0 and TLS 1.1 constants are.
@@ -116,6 +117,36 @@ func unsafeTLSMinVersion(expr ast.Expr, tlsPackages map[string]bool) (string, bo
 	default:
 		return "", false
 	}
+}
+
+// suppliesVerifyConnection reports whether literal sets VerifyConnection to a callback that can refuse a connection.
+// A function literal that only ever returns nil accepts every certificate, so it counts for no more than nil does.
+func suppliesVerifyConnection(literal *ast.CompositeLit) bool {
+	for _, element := range literal.Elts {
+		keyValue, ok := element.(*ast.KeyValueExpr)
+		if !ok || !exprIsIdent(keyValue.Key, "VerifyConnection") {
+			continue
+		}
+		callback := ast.Unparen(keyValue.Value)
+		function, isLiteral := callback.(*ast.FuncLit)
+		return !exprIsIdent(callback, "nil") && (!isLiteral || canReturnError(function))
+	}
+	return false
+}
+
+// canReturnError reports whether function returns anything but a plain nil. A bare return counts, since the body may have set a named result.
+func canReturnError(function *ast.FuncLit) bool {
+	found := false
+	ast.Inspect(function.Body, func(node ast.Node) bool {
+		switch current := node.(type) {
+		case *ast.FuncLit:
+			return false
+		case *ast.ReturnStmt:
+			found = found || len(current.Results) != 1 || !exprIsIdent(ast.Unparen(current.Results[0]), "nil")
+		}
+		return !found
+	})
+	return found
 }
 
 // tlsConfigFinding builds a finding located at the unsafe tls.Config field key, so the report points at that key's line and column.

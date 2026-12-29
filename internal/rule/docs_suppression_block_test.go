@@ -50,7 +50,7 @@ func find(matches []string) string {
 `, 0)
 }
 
-// TestSuppressionStillReportsABareDirective expects one finding for the fixture's unexplained nolint directive.
+// TestSuppressionStillReportsABareDirective expects a finding for each unexplained nolint directive, also beside a staticcheck line without a reason.
 // Returns no value.
 func TestSuppressionStillReportsABareDirective(t *testing.T) {
 	requireSuppressionCount(t, `package pkg
@@ -59,7 +59,11 @@ func widget() int {
 	//nolint:gocyclo
 	return 1
 }
-`, 1)
+
+//nolint:unused
+//lint:ignore U1000
+func gadget() {}
+`, 2)
 }
 
 // Ordinary prose in a declaration's doc group describes the declaration, not the suppression below it.

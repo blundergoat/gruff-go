@@ -211,7 +211,8 @@ func LoadAuto(root string, explicitPath string, noConfig bool, definitions []rul
 //
 // An empty root means the current directory; a relative explicitPath is joined to the absolute root, and an empty one triggers discovery.
 //
-// It returns an absolute path and true for a file, or an empty path, false and nil if discovery finds none, skipping directories and stat errors.
+// It returns an absolute path and true for a file, or an empty path, false and nil if discovery finds none.
+// Discovery skips stat errors and anything but a regular file, because Git can store a link to a device and reading one may never end.
 // It returns an error when the explicit file is missing, is a directory, or cannot be checked, or when root cannot be made absolute.
 func ResolvePath(root string, explicitPath string) (string, bool, error) {
 	if root == "" {
@@ -242,7 +243,7 @@ func ResolvePath(root string, explicitPath string) (string, bool, error) {
 	// Discovery checks only root itself for .gruff-go.yaml; parent directories are never searched.
 	for _, name := range defaultConfigFiles {
 		path := filepath.Join(rootAbs, name)
-		if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			return path, true, nil
 		}
 	}

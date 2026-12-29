@@ -9,6 +9,7 @@ package baseline
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -20,12 +21,16 @@ import (
 	"github.com/blundergoat/gruff-go/internal/finding"
 )
 
-// SchemaVersion identifies the on-disk baseline schema accepted by this package.
-const SchemaVersion = "gruff.baseline.v3"
+// SchemaVersion identifies the on-disk baseline schema this package writes.
+const SchemaVersion = "gruff.baseline.v4"
+
+// PreviousSchemaVersion is the schema 0.8 wrote. Its fields and digest are the same, but it numbered a warned variable among the functions of
+// its name, so a few of its reviews cannot be matched to one declaration.
+const PreviousSchemaVersion = "gruff.baseline.v3"
 
 // LegacySchemaVersion is the 0.5 schema an explicit migration reads and nothing else does.
 //
-// Version 0.5 never reads v3 and v3 never writes 0.5; a dual writer would keep two identity rules alive and defer the break forever.
+// Version 0.5 never reads later files and later versions never write 0.5; a dual writer would keep two identity rules alive and defer the break forever.
 const LegacySchemaVersion = "gruff-go.baseline.v0.1"
 
 // sensitiveReason is stored beside the sensitive counts so a reader of the file learns why no sensitive occurrence has an entry.
@@ -57,7 +62,7 @@ const (
 
 // File is the JSON document containing findings a user has reviewed, in the shape contracts/core/baseline.v3.json ratifies.
 type File struct {
-	// SchemaVersion identifies the on-disk baseline schema; must match SchemaVersion.
+	// SchemaVersion identifies the on-disk baseline schema; must match SchemaVersion or PreviousSchemaVersion.
 	SchemaVersion string `json:"schemaVersion"`
 	// ToolLanguage names the one port whose findings this file records. A run by another port refuses the file rather than reporting every entry
 	// resolved.
@@ -147,6 +152,8 @@ type ApplyResult struct {
 	Resolved []ResolvedEntry
 	// Collisions holds every identity that could not separate two declarations.
 	Collisions []Collision
+	// Uncertain holds the v3 reviews whose declaration cannot be confirmed. They hide nothing and are never resolved.
+	Uncertain []Occurrence
 	// Statuses holds one Status per input finding, in input order.
 	Statuses []Status
 	// NewFindings counts findings absent from the baseline or beyond its count.
@@ -256,12 +263,13 @@ func Load(baselinePath string) (File, error) {
 	return Parse(baselineJSON)
 }
 
-// Parse decodes strict baseline JSON and rejects anything that is not a valid v3 file.
+// Parse decodes strict baseline JSON and rejects anything that is not a valid v4 or v3 file.
 //
+// A file in another tool's own format is refused by its writer's name, because no migration can read it.
 // A 0.5 file is named as such and pointed at the migration command rather than misread.
 // The five 0.5 shapes carried four different identity rules, and guessing at one would suppress the wrong findings.
 //
-// The baselineJSON bytes must decode with schemaVersion gruff.baseline.v3, no unknown fields, and a passing Validate.
+// The baselineJSON bytes must decode with either schemaVersion, no unknown fields, and a passing Validate.
 // It returns the decoded File, or a zero File and an error for malformed JSON, any other schemaVersion, an unknown field, or a Validate failure.
 func Parse(baselineJSON []byte) (File, error) {
 	var probe struct {
@@ -270,8 +278,14 @@ func Parse(baselineJSON []byte) (File, error) {
 	if err := json.Unmarshal(baselineJSON, &probe); err != nil {
 		return File{}, err
 	}
-	// Any schemaVersion other than v3 is refused with the migration hint, whether it is a 0.5 token, missing, mistyped or unrecognised.
-	if probe.SchemaVersion != SchemaVersion {
+	if !readable(probe.SchemaVersion) {
+		if writer := foreignWriter(baselineJSON); writer != "" {
+			return File{}, foreignBaselineError(writer)
+		}
+		// A later family format is not a 0.5 file, so migration advice would send the developer the wrong way.
+		if strings.HasPrefix(probe.SchemaVersion, "gruff.baseline.") {
+			return File{}, fmt.Errorf("baseline schemaVersion %q is not %q", probe.SchemaVersion, SchemaVersion)
+		}
 		return File{}, fmt.Errorf("baseline schemaVersion %q is not %q; migrate it to a separate file with `gruff-go baseline --migrate-baseline <old path> --out <new path>` (the original is preserved)", probe.SchemaVersion, SchemaVersion)
 	}
 	var baselineFile File
@@ -286,14 +300,40 @@ func Parse(baselineJSON []byte) (File, error) {
 	return baselineFile, nil
 }
 
+// readable reports whether schemaVersion names a format this package can match against current findings.
+func readable(schemaVersion string) bool {
+	return schemaVersion == SchemaVersion || schemaVersion == PreviousSchemaVersion
+}
+
+// foreignWriter returns the other gruff tool that wrote baselineJSON, or an empty string when it is this tool's file or names no known writer.
+func foreignWriter(baselineJSON []byte) string {
+	var probe struct {
+		ToolLanguage string `json:"toolLanguage"`
+	}
+	if json.Unmarshal(baselineJSON, &probe) != nil || probe.ToolLanguage == finding.BaselineToolLanguage || !slices.Contains(toolLanguages, probe.ToolLanguage) {
+		return ""
+	}
+	return probe.ToolLanguage
+}
+
+// foreignBaselineError returns the error for reading the baseline of writer, another gruff tool.
+func foreignBaselineError(writer string) error {
+	return fmt.Errorf("baseline was written by gruff-%s and this run is gruff-%s; baselines are not shared across languages, so use a separate filename for each tool", writer, finding.BaselineToolLanguage)
+}
+
+// foreignOverwriteError returns the error for saving over the baseline of writer, another gruff tool, at path.
+func foreignOverwriteError(path, writer string) error {
+	return fmt.Errorf("refusing to overwrite %s written by gruff-%s; choose a separate filename or pass --force", path, writer)
+}
+
 // Validate checks one parsed file against the contract; every rule here is a way a stored baseline could expire, leak, or reorder.
 //
-// The baselineFile needs the v3 SchemaVersion, one of the five port toolLanguage values, a non-empty generatedAt, and sensitive.eligible false.
+// The baselineFile needs the v4 or v3 SchemaVersion, one of the five port toolLanguage values, a non-empty generatedAt, and sensitive.eligible false.
 //
 // Occurrences must have lowercase 16-hex identities in strictly ascending order with positive counts, and byRule must sum to the sensitive total.
 // It returns an error describing the first violation found, and nil when the file meets the contract.
 func Validate(baselineFile File) error {
-	if baselineFile.SchemaVersion != SchemaVersion {
+	if !readable(baselineFile.SchemaVersion) {
 		return fmt.Errorf("schemaVersion must be %q, found %q", SchemaVersion, baselineFile.SchemaVersion)
 	}
 	if !slices.Contains(toolLanguages, baselineFile.ToolLanguage) {
@@ -343,14 +383,59 @@ func Validate(baselineFile File) error {
 
 // Write saves a baseline, creating a missing file with owner-only permissions.
 //
-// The baselineFile is rendered by Marshal and written to baselinePath; an existing file is truncated and keeps its current mode.
+// A refresh atomically replaces the writable target of baselinePath and preserves its permission bits.
 // It returns an error when marshalling or writing fails, and nil once the file is written.
 func Write(baselinePath string, baselineFile File) error {
 	baselineJSON, err := Marshal(baselineFile)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(baselinePath, baselineJSON, 0o600)
+	target, mode, err := writableTarget(baselinePath)
+	if err != nil {
+		return err
+	}
+	// Keep the old bytes until a complete file can replace them in the same directory.
+	temp, err := os.CreateTemp(filepath.Dir(target), ".gruff-baseline-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp.Name())
+	_, writeErr := temp.Write(baselineJSON)
+	if writeErr == nil {
+		writeErr = temp.Chmod(mode)
+	}
+	closeErr := temp.Close()
+	if writeErr != nil {
+		return writeErr
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(temp.Name(), target)
+}
+
+// writableTarget returns the resolved path and permission bits for a baseline, or an error if path cannot be written.
+// A new baseline uses the owner-only mode of a freshly created temporary file.
+func writableTarget(path string) (string, os.FileMode, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		if _, statErr := os.Lstat(path); os.IsNotExist(statErr) {
+			return path, 0o600, nil
+		}
+		return "", 0, err
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return "", 0, err
+	}
+	if !info.Mode().IsRegular() {
+		return "", 0, fmt.Errorf("cannot write baseline %s: not a regular file", path)
+	}
+	file, err := os.OpenFile(target, os.O_WRONLY, 0) // #nosec G304 -- verify the selected baseline is writable without changing its bytes.
+	if err != nil {
+		return "", 0, err
+	}
+	return target, info.Mode().Perm(), file.Close()
 }
 
 // Marshal renders readable baseline JSON with a trailing newline.
@@ -411,10 +496,12 @@ func ApplyToPartialScan(currentFindings []finding.Finding, baselineFile File) (A
 func apply(currentFindings []finding.Finding, baselineFile File, countResolved bool) (ApplyResult, error) {
 	// A foreign baseline is refused before matching: reporting every entry resolved and every finding new would invite a destructive regenerate.
 	if baselineFile.ToolLanguage != finding.BaselineToolLanguage {
-		return ApplyResult{}, fmt.Errorf("baseline was written by %s and this run is %s; baselines are not shared across languages", baselineFile.ToolLanguage, finding.BaselineToolLanguage)
+		return ApplyResult{}, foreignBaselineError(baselineFile.ToolLanguage)
 	}
 	currentFindings = finding.EnsureSymbolOrdinals(currentFindings)
 	statuses := make([]Status, len(currentFindings))
+	result := ApplyResult{Statuses: statuses, Entries: len(baselineFile.Occurrences)}
+	baselineFile.Occurrences, result.Uncertain = separateUncertain(currentFindings, baselineFile, countResolved)
 	reviewed := make(map[string]int, len(baselineFile.Occurrences))
 	for _, occurrence := range baselineFile.Occurrences {
 		reviewed[occurrence.Identity] += occurrence.Count
@@ -423,7 +510,6 @@ func apply(currentFindings []finding.Finding, baselineFile File, countResolved b
 	if err != nil {
 		return ApplyResult{}, err
 	}
-	result := ApplyResult{Statuses: statuses, Entries: len(baselineFile.Occurrences)}
 	collided := classifyGroups(currentFindings, groups, reviewed, statuses, &result)
 	// Only a whole-project scan can tell that a reviewed finding is gone rather than unread.
 	if countResolved {
@@ -616,12 +702,17 @@ const DefaultFilename = "gruff-baseline.json"
 
 // RequireOverwritableDefaultPath protects outputPath before a developer regenerates the shared default baseline.
 //
-// Returns an error if the existing file is unreadable, legacy, or from another port. A missing file or a valid Go v3 file can be written.
+// Returns an error if the existing file is unreadable, legacy, from another port, or not a regular file.
+// A missing file or a valid Go file can be written.
 // force lets the developer explicitly replace the file they selected.
 func RequireOverwritableDefaultPath(outputPath string, force bool) error {
 	// An explicit overwrite or an unrelated custom filename uses the writer's normal replacement behavior.
 	if force || !targetsDefaultBaselineFile(outputPath) {
 		return nil
+	}
+	// A link to a device or a pipe holds no reviews, and reading one may never end.
+	if info, err := os.Stat(outputPath); err == nil && !info.Mode().IsRegular() {
+		return fmt.Errorf("refusing to overwrite %s because it is not a regular file; remove it first", outputPath)
 	}
 	// #nosec G304 -- the caller's own explicit output path, read only to classify what is already there.
 	existing, err := os.ReadFile(outputPath)
@@ -633,19 +724,51 @@ func RequireOverwritableDefaultPath(outputPath string, force bool) error {
 	if err != nil {
 		return fmt.Errorf("cannot inspect existing baseline %s: %w", outputPath, err)
 	}
-	file, err := Parse(existing)
-	// A valid Go v3 file can be refreshed by the same tool that will read it.
-	if err == nil && file.ToolLanguage == finding.BaselineToolLanguage {
+	if writer := foreignWriter(existing); writer != "" {
+		return foreignOverwriteError(outputPath, writer)
+	}
+	// A valid Go file can be refreshed by the same tool that will read it.
+	if _, err := Parse(existing); err == nil {
 		return nil
 	}
 	return fmt.Errorf("refusing to overwrite %s because it is not a valid Go %s baseline; migrate a 0.5 baseline with `gruff-go baseline --migrate-baseline %s --out <new path>`, or pass --force to overwrite it",
 		outputPath, SchemaVersion, outputPath)
 }
 
+// errKeepPrevious is the sentence every tool prints when a save would replace its own v3 file.
+var errKeepPrevious = errors.New("Keep the Go v3 baseline for rollback. Choose a separate output path for v4, even with --force.") //nolint:staticcheck // Printed as is.
+
+// RequireSeparateDestination refuses to replace a Go v3 baseline at outputPath, through a link or not and even when the caller forces a save.
+//
+// Go 0.8 reads only v3, so replacing the file would leave a developer who goes back without any reviews.
+// It returns an error for that file and for one it cannot read.
+// It returns nil for a missing, damaged or irregular file and for any other format, which the later checks handle.
+func RequireSeparateDestination(outputPath string) error {
+	if info, err := os.Stat(outputPath); err != nil || !info.Mode().IsRegular() {
+		return nil
+	}
+	// #nosec G304 -- the caller's own explicit output path, read only to classify what is already there.
+	existing, err := os.ReadFile(outputPath)
+	if err != nil {
+		return fmt.Errorf("cannot inspect existing baseline %s: %w", outputPath, err)
+	}
+	var saved struct {
+		SchemaVersion string `json:"schemaVersion"`
+		ToolLanguage  string `json:"toolLanguage"`
+	}
+	if json.Unmarshal(existing, &saved) == nil && saved.SchemaVersion == PreviousSchemaVersion && saved.ToolLanguage == finding.BaselineToolLanguage {
+		return errKeepPrevious
+	}
+	return nil
+}
+
 // targetsDefaultBaselineFile reports whether outputPath names DefaultFilename, in any letter case, or is the same file on disk (os.SameFile).
 func targetsDefaultBaselineFile(outputPath string) bool {
 	// A name such as GRUFF-BASELINE.JSON still means the default file on a case-insensitive disk, so it gets the same overwrite guard.
 	if strings.EqualFold(filepath.Base(outputPath), DefaultFilename) {
+		return true
+	}
+	if target, err := filepath.EvalSymlinks(outputPath); err == nil && strings.EqualFold(filepath.Base(target), DefaultFilename) {
 		return true
 	}
 	outputInfo, err := os.Stat(outputPath)
@@ -673,7 +796,7 @@ type LegacyFile struct {
 // LegacyEntry holds one acceptance from a 0.5 baseline.
 //
 // Its rule, path, and digests identify the reviewed occurrence during migration.
-// A matched finding gets its v3 identity from the current scan.
+// A matched finding gets its new identity from the current scan.
 type LegacyEntry struct {
 	// RuleID is the rule whose finding was reviewed.
 	RuleID string `json:"ruleId"`
@@ -707,7 +830,7 @@ func ParseLegacy(baselineJSON []byte) (LegacyFile, error) {
 	if err := decoder.Decode(&legacyFile); err != nil {
 		return LegacyFile{}, err
 	}
-	// A current v3 file already uses the active format and cannot serve as a 0.5 migration source.
+	// A current file already uses the active format and cannot serve as a 0.5 migration source.
 	if legacyFile.SchemaVersion != LegacySchemaVersion {
 		return LegacyFile{}, fmt.Errorf("baseline schemaVersion %q is not readable as a 0.5 baseline; expected %q", legacyFile.SchemaVersion, LegacySchemaVersion)
 	}
@@ -802,20 +925,20 @@ func matchLegacyFindings(rows []LegacyEntry, current []finding.Finding) []findin
 type MigrationResult struct {
 	// Accepted is how many current findings the 0.5 rows covered.
 	Accepted int
-	// Occurrences is how many v3 entries were written.
+	// Occurrences is how many entries were written.
 	Occurrences int
 	// Sensitive is how many accepted findings became counts rather than entries.
 	Sensitive int
-	// File is the v3 document that was written.
+	// File is the document that was written.
 	File File
 }
 
-// Migrate carries identifiable 0.5 reviews from inputPath into a separate v3 file at outputPath for gruff-go baseline --migrate-baseline.
-// It matches currentFindings to legacy rows, rebuilds v3 identities, and stamps the output with generatedAt.
+// Migrate carries identifiable 0.5 reviews from inputPath into a separate v4 file at outputPath for gruff-go baseline --migrate-baseline.
+// It matches currentFindings to legacy rows, rebuilds their identities, stamps the output with generatedAt, and passes the proposed file to write.
 //
-// Returns the new file and accepted, occurrence, and sensitive counts. Unidentified findings never become v3 entries.
+// Returns the new file and accepted, occurrence, and sensitive counts. Unidentified findings never become entries.
 // An empty path, a destination alias, an invalid input, or a failed write returns an error. A concurrent input change is detected after writing.
-func Migrate(inputPath, outputPath string, currentFindings []finding.Finding, generatedAt time.Time) (MigrationResult, error) {
+func Migrate(inputPath, outputPath string, currentFindings []finding.Finding, generatedAt time.Time, write func(string, File) error) (MigrationResult, error) {
 	if inputPath == "" || outputPath == "" {
 		return MigrationResult{}, fmt.Errorf("migration needs both a 0.5 input path and a separate output path")
 	}
@@ -836,7 +959,7 @@ func Migrate(inputPath, outputPath string, currentFindings []finding.Finding, ge
 	if err != nil {
 		return MigrationResult{}, err
 	}
-	if err := Write(outputPath, migrated); err != nil {
+	if err := write(outputPath, migrated); err != nil {
 		return MigrationResult{}, err
 	}
 	// The input is the retreat path; prove it survived rather than assume it.

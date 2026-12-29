@@ -5,6 +5,7 @@
 package cli
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/blundergoat/gruff-go/internal/diff"
@@ -86,7 +87,7 @@ func TestHookBaselineConsumesIdentityPairsOneToOne(t *testing.T) {
 			if err != nil {
 				t.Fatalf("prior base: %v", err)
 			}
-			visibleFindings, _, err := hookFindings(testCase.currentFindings, nil, diff.ChangedLines{}, false, hookBaseline)
+			visibleFindings, _, _, err := hookFindings(testCase.currentFindings, nil, diff.ChangedLines{}, false, hookBaseline)
 			// The hook must complete classification before the user can inspect duplicate findings.
 			if err != nil {
 				t.Fatal(err)
@@ -113,7 +114,7 @@ func TestHookNeverHidesASensitiveFinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	visibleFindings, _, err := hookFindings([]finding.Finding{secret}, nil, diff.ChangedLines{}, false, hookBaseline)
+	visibleFindings, _, _, err := hookFindings([]finding.Finding{secret}, nil, diff.ChangedLines{}, false, hookBaseline)
 	// An ineligible finding stays visible in a successful hook response.
 	if err != nil {
 		t.Fatal(err)
@@ -136,4 +137,47 @@ func hookBaselineTestFinding(message string, lineNumber int) finding.Finding {
 		Message:  message,
 		Location: &finding.Location{Line: lineNumber},
 	}.WithFingerprint()
+}
+
+// growingInits returns a Go file holding one init function for each entry in lines, with that many lines of code in it.
+func growingInits(lines ...int) string {
+	source := "package main\n\nvar total int\n"
+	for _, count := range lines {
+		source += "\n// init counts at start-up.\nfunc init() {\n" + strings.Repeat("\ttotal++\n", count-2) + "}\n"
+	}
+	return source
+}
+
+// TestHookPairsSameNamedFunctions grows the second of two init functions past the 120-line gate, then adds or deletes a short one before it.
+// Position identifies a function only while the file holds as many init functions as before. Returns no value.
+func TestHookPairsSameNamedFunctions(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	hookRunGit(t, root, "init", "-q")
+	hookRunGit(t, root, "config", "user.email", "test@example.test")
+	hookRunGit(t, root, "config", "user.name", "test")
+	writeFile(t, root, "growth.go", growingInits(5, 90, 130))
+	hookRunGit(t, root, "add", "growth.go")
+	hookRunGit(t, root, "commit", "-q", "-m", "three init functions")
+	for name, example := range map[string]struct {
+		lines []int
+		want  int
+	}{
+		"same number, one grown":         {lines: []int{5, 125, 130}, want: 1},
+		"same number, short one edited":  {lines: []int{6, 90, 130}, want: 0},
+		"short one deleted, long edited": {lines: []int{90, 131}, want: 0},
+		"short one added":                {lines: []int{5, 5, 90, 130}, want: 0},
+	} {
+		writeFile(t, root, "growth.go", growingInits(example.lines...))
+		report, _ := runHookReport(t, "hook", "--no-config", "--report-size-crossings", "--diff", "working-tree", "growth.go")
+		crossed := 0
+		for _, row := range report.Findings {
+			if row.RuleID == "size.function-length" {
+				crossed++
+			}
+		}
+		if crossed != example.want {
+			t.Errorf("%s: %d size findings, want %d: %+v", name, crossed, example.want, report.Findings)
+		}
+	}
 }

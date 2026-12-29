@@ -95,3 +95,23 @@ Record compatibility-sensitive changes in `CHANGELOG.md`, especially:
 - baseline behaviour
 - dashboard defaults
 - output format additions or removals
+
+## After Tagging
+
+The last job in the release workflow runs `scripts/verify-published-go-module.sh`.
+It requests the new version from `proxy.golang.org`, which is what makes pkg.go.dev
+list it, then installs that version and checks `gruff-go --version`.
+
+If only that job fails, GoReleaser has already finished. Use GitHub's "Re-run failed
+jobs", or run the script by hand:
+
+```sh
+scripts/verify-published-go-module.sh vX.Y.Z
+```
+
+Once it passes, run the `--check-references` command from [Preflight](#preflight) and
+update these rows:
+
+- `published-install`: change each install command to the new version.
+- `security-support`: for a new minor version, move `(current public line)` to it in
+  the `SECURITY.md` table and mark the previous one unsupported.

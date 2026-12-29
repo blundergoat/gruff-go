@@ -1,7 +1,6 @@
 // Package config tests cover the default-config renderer behind gruff-go init.
 //
-// Render must emit a YAML body that Parse reads back into the same enablement, severity and threshold values that rule.Defaults() exposes.
-// That keeps the file gruff-go init and the interactive bootstrap write from silently drifting from the live registry.
+// A starter must load without overriding the registry, including when a new release changes defaults.
 package config
 
 import (
@@ -10,10 +9,7 @@ import (
 	"testing"
 )
 
-// TestRenderRoundTripsThroughParse verifies that every rule's enablement, severity and thresholds survive a Render -> Parse cycle.
-//
-// Rule-value mismatches mean a fresh gruff-go init file would load with different enablement, severity or thresholds.
-// It also requires the schemaVersion line and the analyse --generate-baseline fresh-start hint.
+// TestRenderRoundTripsThroughParse checks both the clean starter and its example with the actual loader.
 // Returns no value.
 func TestRenderRoundTripsThroughParse(t *testing.T) {
 	definitions := defaultDefinitions()
@@ -28,55 +24,16 @@ func TestRenderRoundTripsThroughParse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("rendered config did not parse: %v\nbody:\n%s", err, rendered)
 	}
-	options := cfg.RuleOptions()
-	for _, definition := range definitions {
-		if got, want := options.Enabled[definition.ID], definition.DefaultEnabled; got != want {
-			t.Fatalf("rule %s enabled = %v, want %v", definition.ID, got, want)
-		}
-		if got, want := options.Severities[definition.ID], definition.Severity; got != want {
-			t.Fatalf("rule %s severity = %q, want %q", definition.ID, got, want)
-		}
-		for name, want := range definition.Thresholds {
-			got, ok := options.Thresholds[definition.ID][name]
-			if !ok {
-				t.Fatalf("rule %s threshold %q missing from rendered config", definition.ID, name)
-			}
-			if got != want {
-				t.Fatalf("rule %s threshold %q = %v, want %v", definition.ID, name, got, want)
-			}
-		}
+	if len(cfg.Rules) != 0 {
+		t.Fatalf("starter pinned %d rules", len(cfg.Rules))
 	}
-}
-
-// TestRenderEmitsCanonicalSeverityNames asserts the rendered file uses the ADR-009 severity names advisory, warning and error verbatim.
-//
-// There is no notice/warn alias layer, so the internal severity name equals the rendered name.
-// A legacy name such as low, critical, info or notice on a severity line fails the test.
-// Returns no value.
-func TestRenderEmitsCanonicalSeverityNames(t *testing.T) {
-	body := string(Render(defaultDefinitions(), RenderOptions{}))
-	for _, name := range []string{"advisory", "warning", "error"} {
-		if !strings.Contains(body, "severity: "+name) {
-			t.Fatalf("rendered body missing canonical severity name %q:\n%s", name, body)
-		}
+	example := strings.NewReplacer("# rules:", "rules:", "\n#   ", "\n  ").Replace(string(rendered))
+	loaded, err := Parse([]byte(example), definitions)
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, legacy := range []string{"low", "medium", "high", "critical", "info", "notice"} {
-		if strings.Contains(body, "severity: "+legacy+"\n") {
-			t.Fatalf("rendered body should not emit legacy severity name %q:\n%s", legacy, body)
-		}
-	}
-}
-
-// TestRenderPreservesEveryDefaultEnabledRule asserts the rendered file holds a rule block for every definition defaultDefinitions returns.
-// Looking for each rule's block header is the cheap check; TestRenderRoundTripsThroughParse proves field-level fidelity.
-// Returns no value.
-func TestRenderPreservesEveryDefaultEnabledRule(t *testing.T) {
-	definitions := defaultDefinitions()
-	body := string(Render(definitions, RenderOptions{}))
-	for _, definition := range definitions {
-		if !strings.Contains(body, "\n  "+definition.ID+":\n") {
-			t.Fatalf("rendered config missing rule block %q", definition.ID)
-		}
+	if got := loaded.RuleOptions().Thresholds["size.file-length"]["maxLines"]; got != 800 {
+		t.Fatalf("uncommented file length = %v", got)
 	}
 }
 
@@ -162,14 +119,13 @@ func TestRenderOmitsTheRemovedSecretPreviewsKey(t *testing.T) {
 	}
 }
 
-// TestRenderWritesBothSeverityKeys pins the split the family contract ratified: failOn gates, minimumSeverity displays.
+// TestRenderWritesBothSeverityKeys checks that non-default gates and display floors remain independent.
 // Returns no value.
 func TestRenderWritesBothSeverityKeys(t *testing.T) {
-	body := string(Render(defaultDefinitions(), RenderOptions{}))
-	for _, want := range []string{"failOn:", "  analyse: advisory", "minimumSeverity: advisory", "failOn above is what gates a build"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("rendered config missing %q:\n%s", want, body)
-		}
+	cfg := Config{FailOn: CommandThresholds{"analyse": "error"}, MinimumSeverity: SeverityFloor{Value: "warning"}}
+	body := string(Render(defaultDefinitions(), RenderOptions{Existing: &cfg}))
+	if !strings.Contains(body, "  analyse: error") || !strings.Contains(body, "minimumSeverity: warning") {
+		t.Fatalf("gate or floor lost:\n%s", body)
 	}
 }
 
@@ -219,18 +175,22 @@ func TestRenderPreservesPerRuleOverrides(t *testing.T) {
 	}
 }
 
-// TestRenderEmitsSingleThresholdAsScalar checks the singular threshold: form for a rule with exactly one knob, such as size.file-length.
-//
-// A rule with several knobs, such as naming.contextual-generic, keeps the plural thresholds: map.
-// The singular form matches the convention used in the dogfood .gruff-go.yaml and in adopters' configs.
+// TestRenderOmitsRedundantLimits keeps the one changed limit on a multi-threshold rule.
 // Returns no value.
-func TestRenderEmitsSingleThresholdAsScalar(t *testing.T) {
-	body := string(Render(defaultDefinitions(), RenderOptions{}))
-	if !strings.Contains(body, "size.file-length:\n    enabled: true\n    severity: error\n    threshold: 1000\n") {
-		t.Fatalf("expected singular threshold form for size.file-length; got:\n%s", body)
+func TestRenderOmitsRedundantLimits(t *testing.T) {
+	definitions := defaultDefinitions()
+	cfg, err := Parse([]byte("schemaVersion: "+SchemaVersion+"\nrules:\n  naming.contextual-generic:\n    thresholds:\n      minBodyLines: 21\n      minFunctionLines: 50\n"), definitions)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(body, "naming.contextual-generic:\n    enabled: true\n    severity: advisory\n    thresholds:\n      minBodyLines: 15\n      minFunctionLines: 50\n") {
-		t.Fatalf("expected plural thresholds form for naming.contextual-generic; got:\n%s", body)
+	var removed []string
+	body := Render(definitions, RenderOptions{Existing: &cfg, Removed: func(key string) { removed = append(removed, key) }})
+	reloaded, err := Parse(body, definitions)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(reloaded.Rules["naming.contextual-generic"].Thresholds, map[string]float64{"minBodyLines": 21}) || !reflect.DeepEqual(removed, []string{"rules.naming.contextual-generic.thresholds.minFunctionLines"}) {
+		t.Fatalf("unexpected settings or removals: %s %v", body, removed)
 	}
 }
 

@@ -8,7 +8,7 @@ import "testing"
 // TestHTTPClientNoTimeoutRule checks the finding a user sees when an http.Client literal has no Timeout, even if it sets a Transport.
 //
 // A client with Timeout set and any _test.go file stay quiet.
-// Only the literal's fields are inspected; request-context deadlines and Transport timeouts are outside these fixtures.
+// The literal's fields and later writes to its variable count; request-context deadlines and Transport timeouts are outside these fixtures.
 // Returns no value.
 func TestHTTPClientNoTimeoutRule(t *testing.T) {
 	tests := []struct {
@@ -61,6 +61,43 @@ func sample() http.Client {
 }
 `,
 			want: 0,
+		},
+		{
+			name: "timeout set on the client afterwards",
+			file: "client.go",
+			code: `// Package sample is a test package.
+package sample
+
+import (
+	"net/http"
+	"time"
+)
+
+func sample(timeout time.Duration) *http.Client {
+	client := &http.Client{}
+	if timeout > 0 {
+		client.Timeout = timeout
+	}
+	return client
+}
+`,
+			want: 0,
+		},
+		{
+			name: "timeout set on something else",
+			file: "client.go",
+			code: `// Package sample is a test package.
+package sample
+
+import "net/http"
+
+func sample(options *Options) *http.Client {
+	client := &http.Client{}
+	options.Timeout = 0
+	return client
+}
+`,
+			want: 1,
 		},
 		{
 			name: "test file skipped",
@@ -149,6 +186,24 @@ import (
 func handle(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.ReadAll(io.LimitReader(r.Body, 1024))
 	_ = w
+}
+`,
+			want: 0,
+		},
+		{
+			name: "body of a request this function sends",
+			file: "client.go",
+			code: `// Package sample is a test package.
+package sample
+
+import (
+	"io"
+	"net/http"
+)
+
+func send(client *http.Client, req *http.Request) {
+	_, _ = io.ReadAll(req.Body)
+	_, _ = client.Do(req)
 }
 `,
 			want: 0,

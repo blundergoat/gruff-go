@@ -19,7 +19,7 @@ import (
 // toolVersion is the released gruff-go semantic version printed by --version.
 //
 // gruff-go -V or gruff-go --version, given in place of a command, prints gruff-go followed by this value and exits 0.
-const toolVersion = "0.8.0"
+const toolVersion = "0.9.0"
 
 // Main is the CLI entrypoint that parses args and dispatches subcommands.
 //
@@ -60,6 +60,10 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
+	// Left to the flag parser, a help request would print to stderr and exit 2 as if the user had made a mistake.
+	if commandUsages[args[0]] != "" && commandHelpRequested(args[0], args[1:]) {
+		return helpForCommand(args[0], stdout, stderr, stdoutStyle, stderrStyle)
+	}
 	if exitCode, handled := runScanCommand(args, stdout, stderr, interactive); handled {
 		return exitCode
 	}
@@ -117,7 +121,7 @@ func runSupportCommand(args []string, stdout, stderr io.Writer, stdoutStyle, std
 		return 0
 	case "help", "-h", "--help":
 		// gruff-go help analyse shows that command's help; plain gruff-go help, -h, or --help prints the full usage to stdout and exits 0.
-		if len(args) > 1 {
+		if len(args) > 1 && args[1] != "-h" && args[1] != "--help" {
 			return helpForCommand(args[1], stdout, stderr, stdoutStyle, stderrStyle)
 		}
 		usage(stdout, stdoutStyle)
@@ -223,15 +227,11 @@ func (values analyseFlagValues) baselineScan(paths []string, registry rule.Regis
 
 // runAnalyse executes the analyse subcommand and renders the scan report.
 //
-// args follow the command name; stdout receives help and the report, stderr receives errors, and interactive reaches config loading.
+// args follow the command name; stdout receives the report, stderr receives errors, and interactive reaches config loading.
 //
-// It returns 0 after help and 2 when flags, selectors, config, targets, analysis, or the report write fail.
+// It returns 2 when flags, selectors, config, targets, analysis, or the report write fail.
 // A baseline run returns the writer's exit code, and a completed scan the report summary's exit code.
 func runAnalyse(args []string, stdout, stderr io.Writer, interactive bool) int {
-	if analyseHelpRequested(args) {
-		writeCommandHelp("analyse", commandUsages["analyse"], stdout, ansiStyler{})
-		return 0
-	}
 	flags, values, ok := parseAnalyseFlags(args, stderr)
 	// An unknown or malformed flag, such as --formt json, has already been explained on stderr, so the run exits 2.
 	if !ok {
@@ -270,8 +270,12 @@ func runAnalyse(args []string, stdout, stderr io.Writer, interactive bool) int {
 		return 2
 	}
 	// Reached by gruff-go analyse --generate-baseline FILE: the scan writes a baseline instead of a report, and its exit code is the writer's.
-	if values.generateBaselinePath != "" {
-		return writeBaselineFromScan(values.baselineScan(flags.Args(), registry, ignorePaths, cfg, deepScanBudget), stdout, stderr)
+	if flagProvided(flags, "generate-baseline") {
+		scan := values.baselineScan(flags.Args(), registry, ignorePaths, cfg, deepScanBudget)
+		scan.format = values.format
+		scan.gate = analysis.ExitGate{FailOn: failOn, MinConfidence: finding.Confidence(values.gates.minConfidence), FailOnNew: values.gates.failOnNew}
+		scan.restricted = values.profile == "security" || values.executionSelectors().requested()
+		return writeBaselineFromScan(scan, stdout, stderr)
 	}
 	projectRoot, err := projectRootForScan(flags.Args(), values.configPath, values.noConfig)
 	// If the launch directory cannot be read, the run exits 2 with a project root error on stderr and no report.

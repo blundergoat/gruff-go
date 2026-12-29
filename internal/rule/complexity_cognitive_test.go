@@ -37,3 +37,33 @@ func Complex(a, b, c bool, values []int) {
 		t.Fatalf("metadata = %#v, want threshold=5", findings[0].Metadata)
 	}
 }
+
+// TestCognitiveComplexityRuleCountsLabelledLoops verifies that a label on a loop changes nothing about its score.
+//
+// The same nested search is written with and without a label, and both must report the same complexity.
+// Returns no value.
+func TestCognitiveComplexityRuleCountsLabelledLoops(t *testing.T) {
+	const head = `package sample
+
+func search(rows [][]int, want int) (found int) {
+	`
+	const body = `for _, row := range rows {
+		for _, cell := range row {
+			if cell == want {
+				found++
+			}
+		}
+	}
+	return found
+}
+`
+	rule := CognitiveComplexityRule{MaxComplexity: 1}
+	plain := rule.AnalyzeUnit(parseOne(t, "plain.go", head+body), Context{})
+	labelled := rule.AnalyzeUnit(parseOne(t, "labelled.go", head+"rows:\n\t"+body), Context{})
+	if len(plain) != 1 || len(labelled) != 1 {
+		t.Fatalf("findings = %#v without a label and %#v with one, want one each", plain, labelled)
+	}
+	if got, want := labelled[0].Metadata["complexity"], plain[0].Metadata["complexity"]; got == nil || got != want {
+		t.Fatalf("complexity = %v with a label, want %v as without one", got, want)
+	}
+}

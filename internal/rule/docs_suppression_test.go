@@ -32,7 +32,7 @@ func sample() {
 
 // TestSuppressionWithoutRationaleRuleAcceptsReasons covers the rationale shapes the rule accepts.
 //
-// The fixture mixes inline -- and // explanations with adjacent reason: and rationale: comments, and expects no findings.
+// The fixture mixes inline -- and // explanations with adjacent reason:, rationale: and staticcheck comments, and expects no findings.
 // A failure means users would see suppression findings on directives that already explain themselves.
 // Returns no value.
 func TestSuppressionWithoutRationaleRuleAcceptsReasons(t *testing.T) {
@@ -48,6 +48,10 @@ func sample() {
 	_ = "token" // #nosec G101
 	// rationale: fixture secret is not live
 }
+
+//nolint:unused
+//lint:ignore U1000 kept for the configuration schema
+func schemaOnly() {}
 `)
 	findings := SuppressionWithoutRationaleRule{}.AnalyzeUnit(unit, Context{})
 	if len(findings) != 0 {

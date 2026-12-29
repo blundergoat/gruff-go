@@ -124,15 +124,15 @@ func unquoteGoModField(field string) string {
 // isLocalReplacePath reports whether a replace target takes one of the local filesystem path forms it recognises, rather than a module path.
 //
 // It reports true only for these forms.
-//   - the single-dot target on its own.
+//   - the . or .. target on its own.
 //   - a ./ or ../ prefix.
 //   - a leading slash, as in an absolute Unix path.
 //   - one byte, then a colon and a slash or backslash, as in the Windows path C:\lib.
 //
-// Anything else reports false and goes to the remote-replace rule, including a bare dot-dot target and backslash forms such as ..\lib.
+// Anything else reports false and goes to the remote-replace rule, including backslash forms such as ..\lib.
 func isLocalReplacePath(target string) bool {
 	switch {
-	case target == ".",
+	case target == ".", target == "..",
 		strings.HasPrefix(target, "./"),
 		strings.HasPrefix(target, "../"),
 		strings.HasPrefix(target, "/"):

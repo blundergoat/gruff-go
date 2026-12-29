@@ -145,7 +145,7 @@ func Analyze(opts Options) (Report, error) {
 	diagnostics := []Diagnostic{}
 	// When every explicit input path is skipped, this reports it as fatal; advisory hook mode leaves it off and stays quiet.
 	if opts.ReportAllSkippedInputs {
-		diagnostics = append(diagnostics, diagnosticsFromAllSkippedInputs(opts.Paths, discovery)...)
+		diagnostics = append(diagnostics, diagnosticsFromAllSkippedInputs(root, opts.Paths, discovery)...)
 	}
 	changed, diffSummary, diagnostics := resolveChangedScope(ctx, root, discovery.Files, diagnostics, opts)
 	parsedScope, err := parseScopedDiscovery(ctx, scopedParseInput{
@@ -185,6 +185,7 @@ func Analyze(opts Options) (Report, error) {
 	// The baseline identity separates same-named declarations by ordinal, which only the parsed units can rank; assigning here reaches analyse and hook
 	// alike.
 	findings = finding.AssignSymbolOrdinalsFromInventory(findings, declarationPositionFor(units), sameNamedDeclarationLinesFor(units))
+	countFunctionNamesakes(findings, units)
 	// Excluded before baseline and diff so a suppressed finding is absent from scoring, exit codes, and baseline classification alike.
 	findings, suppressions := ApplySensitiveExclusions(findings, opts.SensitiveExclusions)
 	// A configured entry claims its findings first, so its count stays what the user wrote it for.
@@ -408,6 +409,7 @@ func applyBaseline(root string, findings []finding.Finding, diagnostics []Diagno
 	baselineSummary.NewFindings = result.GatedCount()
 	baselineSummary.UnchangedFindings = result.UnchangedCount()
 	baselineSummary.ResolvedFindings = result.ResolvedCount()
+	diagnostics = append(diagnostics, ReviewNotice(baseline.UncertainNotice(result.Uncertain, len(result.Findings) > 0))...)
 	// Every collision is reported by name, so the user can see which identity could not separate two declarations.
 	for _, collision := range result.Collisions {
 		diagnostics = append(diagnostics, Diagnostic{
@@ -426,6 +428,16 @@ func applyBaseline(root string, findings []finding.Finding, diagnostics []Diagno
 		baselineSummary.Resolved = reportBaselineEntries(result.Resolved)
 	}
 	return stampBaselineStatuses(findings, result), baselineSummary, diagnostics
+}
+
+// ReviewNotice returns message as the one nonfatal warning about old reviews that need checking again, or nothing when message is empty.
+func ReviewNotice(message string) []Diagnostic {
+	if message == "" {
+		return nil
+	}
+	return []Diagnostic{{
+		Stage: "baseline", DiagnosticType: "baseline-review-required", Message: message, Severity: finding.SeverityWarning, InvalidatesRun: new(bool),
+	}}
 }
 
 // stampBaselineStatuses labels each surviving finding with what the baseline made of it.
@@ -494,11 +506,14 @@ func declarationPositionFor(units []parser.Unit) func(finding.Finding) int {
 
 // sameNamedDeclarationLinesFor lists, for a finding, the start line of every declaration in its file that its symbol names.
 //
+// When a function has exactly that name, only functions are listed, so a warned variable of the same name ranks after them.
+// Otherwise the finding's own line is listed too, which keeps a type and the methods that share its name in source order.
+//
 // Function and method symbols rank against all parsed functions so clean same-named methods (A.Process, B.Process) keep their ordinal slots.
 // When no function matches, it lazily indexes non-function declarations (types, vars, consts, fields, short-var and range bindings) from the AST
 // so an earlier clean declaration keeps its ordinal slot without shifting a baselined sibling.
 //
-// It returns a closure over units that gives those lines in ascending source order, or an empty non-nil slice when none matches.
+// It returns a closure over units that gives those lines, or an empty non-nil slice when the finding has no symbol.
 func sameNamedDeclarationLinesFor(units []parser.Unit) func(finding.Finding) []int {
 	functionsByFile := map[string][]parser.Function{}
 	unitsByFile := map[string]parser.Unit{}
@@ -507,25 +522,62 @@ func sameNamedDeclarationLinesFor(units []parser.Unit) func(finding.Finding) []i
 		unitsByFile[unit.File.Path] = unit
 	}
 	nonFuncCache := map[string]map[string][]int{}
+	positionOf := declarationPositionFor(units)
 	return func(item finding.Finding) []int {
 		lines := []int{}
+		namesFunction := false
 		for _, function := range functionsByFile[item.File] {
 			if symbolNamesFunction(item.Symbol, function.Name) {
 				lines = append(lines, function.Line)
+				namesFunction = namesFunction || function.Name == item.Symbol
 			}
 		}
-		if len(lines) > 0 || item.Symbol == "" {
+		if namesFunction || item.Symbol == "" {
 			return lines
+		}
+		if len(lines) > 0 {
+			return append(lines, positionOf(item))
 		}
 		indexed, loaded := nonFuncCache[item.File]
 		if !loaded {
 			indexed = indexNonFunctionDeclarationLines(unitsByFile[item.File])
 			nonFuncCache[item.File] = indexed
 		}
-		if declLines := indexed[item.Symbol]; len(declLines) > 0 {
-			return declLines
+		return append(slices.Clone(indexed[item.Symbol]), positionOf(item))
+	}
+}
+
+// countFunctionNamesakes sets FunctionSlots on each finding whose Symbol is exactly the name of a function in its file.
+// On a function-length finding it also sets SymbolNamesakes, how many functions have that name.
+//
+// A method's name includes its receiver, so a method is not a namesake of a plain function, although it takes one of the slots.
+// Functions of one name on the same line cannot be told apart, so their count stays zero.
+// It updates findings in place from the functions in units and returns no value.
+func countFunctionNamesakes(findings []finding.Finding, units []parser.Unit) {
+	type declaration struct{ file, name string }
+	linesByName, methodLines := map[declaration][]int{}, map[declaration][]int{}
+	for _, unit := range units {
+		for _, function := range unit.Functions {
+			key := declaration{unit.File.Path, function.Name}
+			linesByName[key] = append(linesByName[key], function.Line)
+			if _, method, found := strings.Cut(function.Name, "."); found {
+				key.name = method
+				methodLines[key] = append(methodLines[key], function.Line)
+			}
 		}
-		return lines
+	}
+	for index, item := range findings {
+		key := declaration{item.File, item.Symbol}
+		lines := slices.Sorted(slices.Values(linesByName[key]))
+		if len(lines) > 0 {
+			findings[index].FunctionSlots = len(slices.Compact(slices.Sorted(slices.Values(slices.Concat(lines, methodLines[key])))))
+		}
+		if item.RuleID != "size.function-length" {
+			continue
+		}
+		if total := len(lines); len(slices.Compact(lines)) == total {
+			findings[index].SymbolNamesakes = total
+		}
 	}
 }
 

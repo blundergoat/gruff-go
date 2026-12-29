@@ -37,6 +37,11 @@ func TestGoModReplaceRules(t *testing.T) {
 			wantRemote: 0,
 		},
 		{
+			name:       "parent folder",
+			src:        "module example.com/app/tools\n\nreplace example.com/app => ..\n",
+			wantRemote: 0,
+		},
+		{
 			name:       "single remote replace",
 			src:        "module example.com/app\n\nreplace example.com/lib v1.0.0 => example.com/fork v1.0.1\n",
 			wantRemote: 1,

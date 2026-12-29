@@ -313,7 +313,7 @@ func TestListRulesListsBuiltInCatalogueUnderAProjectConfig(t *testing.T) {
 }
 
 // TestListRulesAndDiagnostics checks the list-rules JSON catalogue and the exit 2 a user gets for a missing path or an unparsable file.
-// Every medium- or low-confidence rule must ship false-positive guidance, and the catalogue is pinned at 79 rules with 45 medium or low.
+// Every medium- or low-confidence rule must ship false-positive guidance, and the catalogue is pinned at 80 rules with 45 medium or low.
 // Returns no value.
 func TestListRulesAndDiagnostics(t *testing.T) {
 	t.Chdir(t.TempDir())
@@ -354,8 +354,8 @@ func TestListRulesAndDiagnostics(t *testing.T) {
 		}
 	}
 	// Update these pinned counts when the catalogue total changes or a rule moves into or out of medium or low confidence.
-	if len(catalogue.Rules) != 79 || precisionRuleCount != 45 {
-		t.Fatalf("list-rules counts = %d total, %d medium/low; want 79 and 45", len(catalogue.Rules), precisionRuleCount)
+	if len(catalogue.Rules) != 80 || precisionRuleCount != 45 {
+		t.Fatalf("list-rules counts = %d total, %d medium/low; want 80 and 45", len(catalogue.Rules), precisionRuleCount)
 	}
 
 	// A path that does not exist, such as a typo on the command line, makes analyse exit 2.
@@ -464,7 +464,7 @@ func TestAnalyseGenerateBaselineWritesUsableBaseline(t *testing.T) {
 	if code := Main([]string{"analyse", "--generate-baseline", "baseline.json", "complex.go"}, &generateOut, &generateErr); code != 0 {
 		t.Fatalf("generate-baseline exit = %d, stderr = %s, stdout = %s", code, generateErr.String(), generateOut.String())
 	}
-	if !strings.Contains(generateOut.String(), "baseline: wrote 1 findings to baseline.json") {
+	if !strings.Contains(generateOut.String(), "Baseline saved to baseline.json (1 accepted") {
 		t.Fatalf("generate-baseline stdout = %s, want write confirmation", generateOut.String())
 	}
 	if _, err := os.Stat(filepath.Join(root, "baseline.json")); err != nil {

@@ -89,7 +89,7 @@ func TestAnalyzeExplicitFileSurfacesSiblingParseFailure(t *testing.T) {
 func TestAnalyzeExplicitFileHidesContextOnlyFindings(t *testing.T) {
 	root := t.TempDir()
 	writeFile(t, root, "impl.go", "// Package svc explains the package.\npackage svc\n\nfunc Run() {}\n")
-	writeFile(t, root, "sibling.go", "package svc\n\nimport \"os/exec\"\n\nfunc Dangerous() {\n\t_ = exec.Command(\"sh\", \"-c\", \"echo hi\")\n}\n")
+	writeFile(t, root, "sibling.go", "package svc\n\nimport \"os/exec\"\n\nfunc Dangerous() {\n\t_ = exec.Command(\"sh\", \"-c\", os.Getenv(\"SCRIPT\"))\n}\n")
 	t.Chdir(root)
 
 	report, err := Analyze(Options{

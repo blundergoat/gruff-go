@@ -125,6 +125,84 @@ func Single(users []string) []string {
 	}
 }
 
+// TestContextualGenericIgnoresSingleAnswers checks that a result or out which only holds one call's answer is not called an accumulator.
+//
+// Gin's route tree and Vault's MFA login have these shapes. A variable of the same name that is built up in the same function still reports.
+// Returns no value.
+func TestContextualGenericIgnoresSingleAnswers(t *testing.T) {
+	allowSingle := false
+	rule := ContextualGenericRule{MinFunctionLines: 3, RequireMultiple: &allowSingle}
+	quiet := parseOne(t, "pkg/file.go", `package pkg
+
+func find(node *Node) string {
+	if out := node.child(); out != nil {
+		return out.path
+	}
+	result, err := node.lookup()
+	if err != nil {
+		return ""
+	}
+	return result.path
+}
+`)
+	if findings := rule.AnalyzeUnit(quiet, Context{}); len(findings) != 0 {
+		t.Fatalf("findings = %#v, want none for one-shot answers", findings)
+	}
+	built := parseOne(t, "pkg/file.go", `package pkg
+
+func collect(node *Node) *Result {
+	if out := node.child(); out != nil {
+		return nil
+	}
+	result := newResult()
+	result.Path = node.path
+	out := make([]string, 0)
+	return result.with(out)
+}
+
+func clone(value reflect.Value) (any, any) {
+	out := reflect.MakeSlice(value.Type(), value.Len(), value.Len())
+	result := reflect.New(value.Type()).Elem()
+	result.Field(0).Set(value.Field(0))
+	return out, result
+}
+
+func render(names []string) string {
+	out := new(strings.Builder)
+	result := &strings.Builder{}
+	write(out, result, names)
+	return out.String() + result.String()
+}
+`)
+	findings := rule.AnalyzeUnit(built, Context{})
+	if got := findingSymbols(findings); len(findings) != 6 || !got["result"] || !got["out"] {
+		t.Fatalf("findings = %#v, want result and out from all three functions", findings)
+	}
+}
+
+// TestContextualGenericNamesOnlyRealRangeSources checks that ranging over a literal does not quote an invented source name.
+// Returns no value.
+func TestContextualGenericNamesOnlyRealRangeSources(t *testing.T) {
+	unit := parseOne(t, "pkg/file.go", `package pkg
+
+func Run() {
+	for _, item := range []string{"a", "b"} {
+		one(item)
+		two(item)
+		three(item)
+		four(item)
+		five(item)
+		six(item)
+	}
+}
+`)
+	findings := ContextualGenericRule{MinBodyLines: 5}.AnalyzeUnit(unit, Context{})
+	want := `range variable "item" is generic in a 6-line loop; rename it to describe what it holds`
+	if len(findings) != 1 || findings[0].Message != want {
+		t.Fatalf("findings = %#v, want message %q", findings, want)
+	}
+}
+
 // TestContextualGenericCountsCodeLinesInLoopBody checks that the loop-body gate counts code lines only.
 //
 // Comments and blank lines in the body are free, and a body one code line over the gate still reports with bodyLines 6 in its metadata.

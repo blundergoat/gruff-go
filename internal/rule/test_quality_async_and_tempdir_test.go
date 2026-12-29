@@ -91,6 +91,37 @@ func noTestingHandle() {
 	}
 }
 
+// TestTempDirMisuseRuleSkipsUnixSocketDirectories covers short directories made because t.TempDir paths can exceed the socket path limit.
+//
+// The quiet shapes come from the crypto, Prometheus and Vault tests. A directory holding a config file, or one whose socket lives elsewhere, still reports.
+// Returns no value.
+func TestTempDirMisuseRuleSkipsUnixSocketDirectories(t *testing.T) {
+	cases := map[string]struct {
+		body string
+		want int
+	}{
+		"name prefix":     {body: "\tdir, _ := os.MkdirTemp(\"\", \"socket\")\n\tuse(dir)", want: 0},
+		"kept in a field": {body: "\ts.dir, _ = os.MkdirTemp(\"\", \"plugin-socket\")", want: 0},
+		"comment above":   {body: "\t// Unix socket paths are limited to 104 bytes on macOS.\n\tdir, _ := os.MkdirTemp(\"\", \"prom\")\n\tuse(dir)", want: 0},
+		"TempDir comment": {body: "\t// t.TempDir() is too long here.\n\tdir, _ := os.MkdirTemp(\"\", \"prom\")\n\tuse(dir)", want: 0},
+		"socket file":     {body: "\tdir, _ := os.MkdirTemp(\"\", \"moby\")\n\tlisten(\"unix\", filepath.Join(dir, \"moby.sock\"))", want: 0},
+		"unix listener":   {body: "\tdir, _ := os.MkdirTemp(\"\", \"x\")\n\tlisten(\"unix\", filepath.Join(dir, \"s\"))", want: 0},
+		"config file":     {body: "\tdir, _ := os.MkdirTemp(\"\", \"sshtest\")\n\twrite(filepath.Join(dir, \"ssh_config\"))", want: 1},
+		"websocket":       {body: "\tdir, _ := os.MkdirTemp(\"\", \"websockets\")\n\tuse(dir)", want: 1},
+		"SOCKS proxy":     {body: "\tdir, _ := os.MkdirTemp(\"\", \"socks5-proxy\")\n\tuse(dir)", want: 1},
+		"TODO comment":    {body: "\t// TODO: switch this to t.TempDir().\n\tdir, _ := os.MkdirTemp(\"\", \"data\")\n\tuse(dir)", want: 1},
+		"other socket":    {body: "\tdir, _ := os.MkdirTemp(\"\", \"data\")\n\tuse(dir)\n\tlisten(\"unix\", socketPath)", want: 1},
+	}
+	for name, testCase := range cases {
+		t.Run(name, func(t *testing.T) {
+			unit := parseOne(t, "tempdir_test.go", "package sample\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestDir(t *testing.T) {\n"+testCase.body+"\n}\n")
+			if got := (TempDirMisuseRule{}).AnalyzeUnit(unit, Context{}); len(got) != testCase.want {
+				t.Fatalf("findings = %#v, want %d", got, testCase.want)
+			}
+		})
+	}
+}
+
 // TestTempDirMisuseRuleHandlesNestedSubtests verifies nested testing receivers stay in scope.
 // Returns no value.
 func TestTempDirMisuseRuleHandlesNestedSubtests(t *testing.T) {

@@ -15,9 +15,12 @@ import (
 
 // serviceAccountTypePattern matches the literal "type": "service_account" field present in every GCP service-account JSON key file.
 //
-// It pairs with privateKeyPattern, declared in sensitive.go, as a co-occurrence signature.
+// It pairs with serviceAccountKeyPattern as a co-occurrence signature.
 // Whitespace around the colon is optional, so compact and pretty-printed key files both match.
 var serviceAccountTypePattern = regexp.MustCompile(`"type"\s*:\s*"service_account"`)
+
+// serviceAccountKeyPattern matches the header of the PEM key in such a file. Google never writes an OpenPGP key there.
+var serviceAccountKeyPattern = regexp.MustCompile(`-----BEGIN[ A-Z]*PRIVATE KEY-----`)
 
 // GCPServiceAccountRule flags GCP service-account JSON key files committed to source.
 //
@@ -50,7 +53,7 @@ func (GCPServiceAccountRule) Definition() Definition {
 // It returns that scan's findings, which are empty when either marker is missing from the code-bearing lines.
 func (r GCPServiceAccountRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Finding {
 	spec := coOccurrenceSecretSpec{
-		primary: serviceAccountTypePattern, secondary: privateKeyPattern,
+		primary: serviceAccountTypePattern, secondary: serviceAccountKeyPattern,
 		message:         "GCP service-account JSON key detected",
 		primaryCategory: previewGCPServiceAccount, secondaryCategory: previewPrivateKey,
 	}
