@@ -37,6 +37,8 @@ func TestSensitiveRedactionPolicyAcrossRealArtifacts(t *testing.T) {
 			assertSensitiveArtifactMarkers(t, reportData.Findings)
 			artifacts := renderSensitiveArtifacts(t, reportData)
 			for name, artifact := range artifacts {
+				// The random digits in the temporary folder's name can equal the last four of a planted secret.
+				artifact = strings.ReplaceAll(artifact, reportData.Run.WorkingDirectory, "")
 				t.Run(name, func(t *testing.T) {
 					for index, forbidden := range fixture.forbidden {
 						// A hit means this surface leaked part of a planted secret; the message gives only the index so the test log does not repeat it.

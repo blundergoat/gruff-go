@@ -643,6 +643,8 @@ func webSocketAcceptDigest(call *ast.CallExpr, body *ast.BlockStmt, parents map[
 		if ok && method.Sel.Name == "Write" && len(write.Args) == 1 && usesLiteralText(write.Args[0], webSocketAcceptText) {
 			wroteSuffix = true
 		}
+		// A digest taken before the suffix is written covers only the caller's text.
+		reused = reused || method.Sel.Name == "Sum" && !wroteSuffix
 		return true
 	})
 	return wroteSuffix && !reused
@@ -661,8 +663,10 @@ func usesLiteralText(body ast.Node, text string) bool {
 	}
 	ast.Inspect(body, func(node ast.Node) bool {
 		if name, ok := node.(*ast.Ident); ok && name.Obj != nil {
-			if declaration, ok := name.Obj.Decl.(*ast.ValueSpec); ok {
-				ast.Inspect(declaration, holdsText)
+			if _, ok := name.Obj.Decl.(*ast.ValueSpec); ok {
+				if value := declaredValue(name.Obj); value != nil {
+					ast.Inspect(value, holdsText)
+				}
 			}
 		}
 		return holdsText(node)

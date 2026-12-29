@@ -120,6 +120,10 @@ func TestRequestControlledURLErrorGuards(t *testing.T) {
 	if err = prepare(); err == nil { log(err) }
 	if err != nil { return }
 	http.Get(target)`, 1},
+		{"error replaced by a range loop", `err := validateURL(target)
+	for _, err = range warnings { log(err) }
+	if err != nil { return }
+	http.Get(target)`, 1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -198,6 +202,10 @@ func (checker) validateURL(raw string) *url.URL { return allowed[raw] }`, `var r
 	err := rules.validateURL(target)
 	if err != nil { return }
 	http.Get(target)`, 1},
+		{"field whose type is declared elsewhere", `type checker struct{ urls other.Checker }
+func (checker) validateURL(raw string) error { return check(raw) }`, `var rules checker
+	checked := rules.urls.validateURL(target)
+	if checked == nil { http.Get(target) }`, 1},
 		{"package function named like a method", `type checker struct{}
 func (checker) Validate(raw string) error { return check(raw) }`, `answer := urls.Validate(target)
 	if answer != nil { return }

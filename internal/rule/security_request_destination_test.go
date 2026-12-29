@@ -97,6 +97,41 @@ func TestDestinationSiteSettledBeforeVisitorText(t *testing.T) {
 		{"request to a fixed host after the first slash was cut off", `r.URL.Path = strings.TrimPrefix(r.URL.Path, "/api")
 	http.Get("https://api.example.com" + r.URL.String())`, 1},
 		{"request to the host the visitor named", `http.Get("https://" + r.Host + "/status")`, 1},
+		// Without its domain, evil.example.proxy.example leads to evil.example.
+		{"own host without its domain", `http.Redirect(w, r, "https://" + strings.TrimSuffix(r.Host, ".proxy.example") + r.URL.Path, 301)`, 1},
+		{"own host with its domain replaced by nothing", `http.Redirect(w, r, "https://" + strings.Replace(r.Host, ".proxy.example", "", 1), 301)`, 1},
+		{"own host without its domain in a variable", `host := strings.TrimSuffix(r.Host, ".proxy.example")
+	http.Redirect(w, r, "https://" + strings.ToLower(host) + r.URL.Path, 301)`, 1},
+		{"own host moved to another domain", `http.Redirect(w, r, "https://" + strings.TrimSuffix(r.Host, ".old.example") + ".new.example" + r.URL.Path, 301)
+	http.Redirect(w, r, "https://" + strings.Replace(r.Host, "old.example", "new.example", 1) + r.URL.Path, 301)`, 0},
+		{"own host without its port or www", `http.Redirect(w, r, "https://" + strings.TrimSuffix(r.Host, ":80") + r.URL.Path, 301)
+	http.Redirect(w, r, "https://" + strings.Split(r.Host, ":")[0] + r.URL.Path, 301)
+	http.Redirect(w, r, "https://" + strings.TrimPrefix(r.Host, "www.") + r.URL.Path, 301)`, 0},
+		{"address that a range loop replaces", `target := "https://api.example.com/"
+	for _, target = range r.URL.Query()["url"] {
+		http.Get(target + "?q=" + r.URL.RawQuery)
+	}`, 1},
+		{"address that a loop replaces for its next round", `target := "https://api.example.com/"
+	for page := 0; page < 2; page++ {
+		http.Get(target + "?q=" + r.URL.RawQuery)
+		target = r.FormValue("url")
+	}`, 1},
+		{"address that a loop replaces together with another value", `target, page := "https://api.example.com/", 0
+	for page < 2 {
+		http.Get(target + "?q=" + r.URL.RawQuery)
+		page, target = 2, r.FormValue("url")
+	}`, 1},
+		{"address that a loop sets again in every round", `target := ""
+	for page := 0; page < 2; page++ {
+		target = "https://api.example.com/"
+		http.Get(target + "?q=" + r.URL.RawQuery)
+		target = r.FormValue("url")
+	}`, 0},
+		{"fixed address with the visitor's text in its query, built for the next round", `target := "https://api.example.com/"
+	for page := 0; page < 2; page++ {
+		http.Get(target + "?q=" + r.URL.RawQuery)
+		target = "https://api.example.com/?page=" + r.FormValue("page")
+	}`, 0},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {

@@ -462,6 +462,8 @@ func validatorResultReaches(functionBody *ast.BlockStmt, validatorCall *ast.Call
 			return statement.Init != nil || statement.Else != nil || !conditionOutcomeImpliesValidator(statement.Cond, validatorCall, result, true)
 		case *ast.AssignStmt:
 			reaches = !assignmentWritesBinding(statement, result.variable)
+		case *ast.RangeStmt:
+			reaches = !rangeWritesBinding(statement, result.variable)
 		}
 		return reaches
 	})
@@ -566,7 +568,8 @@ func declaredValidatorType(file *ast.File, validatorCall *ast.CallExpr) *ast.Fun
 		}
 	case *ast.SelectorExpr:
 		// A name without a declaration in this file is an imported package, whose functions are not the methods below.
-		if owner, ok := callee.X.(*ast.Ident); ok && owner.Obj == nil {
+		// A field such as h.checker has a type that this file need not show, so a method of the same name can belong to something else.
+		if owner, ok := callee.X.(*ast.Ident); !ok || owner.Obj == nil {
 			return nil
 		}
 		return onlyMethodSignature(file, callee.Sel.Name)

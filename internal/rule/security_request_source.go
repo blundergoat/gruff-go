@@ -82,6 +82,7 @@ func forEachRequestFunc(file *ast.File, httpPkgs map[string]bool, visit func(sco
 //
 // The proof is a call such as client.Do(req) in body, when funcType has no http.ResponseWriter to answer through. Do refuses a request that a
 // server received until its RequestURI is cleared, so a function that writes RequestURI is no client. RoundTrip accepts one, so it proves nothing.
+// The call has to hand on a response and an error, which tells a client from another type with a Do method, such as audit.Do(r).
 // httpPkgs holds the file's import names for net/http.
 func sendsOwnRequest(funcType *ast.FuncType, body *ast.BlockStmt, httpPkgs map[string]bool) bool {
 	for _, field := range funcType.Params.List {
@@ -91,15 +92,24 @@ func sendsOwnRequest(funcType *ast.FuncType, body *ast.BlockStmt, httpPkgs map[s
 	}
 	_, requests := requestParameters(funcType, httpPkgs)
 	sends, forwards := false, false
+	isSend := func(results []ast.Expr) bool {
+		if len(results) != 1 {
+			return false
+		}
+		call, ok := results[0].(*ast.CallExpr)
+		if !ok || len(call.Args) != 1 {
+			return false
+		}
+		selector, isMethod := call.Fun.(*ast.SelectorExpr)
+		request, isName := call.Args[0].(*ast.Ident)
+		return isMethod && isName && selector.Sel.Name == "Do" && requests[request.Obj]
+	}
 	ast.Inspect(body, func(node ast.Node) bool {
 		switch current := node.(type) {
-		case *ast.CallExpr:
-			selector, ok := current.Fun.(*ast.SelectorExpr)
-			if ok && len(current.Args) == 1 && selector.Sel.Name == "Do" {
-				request, ok := current.Args[0].(*ast.Ident)
-				sends = sends || ok && requests[request.Obj]
-			}
+		case *ast.ReturnStmt:
+			sends = sends || isSend(current.Results)
 		case *ast.AssignStmt:
+			sends = sends || len(current.Lhs) == 2 && isSend(current.Rhs)
 			for _, target := range current.Lhs {
 				selector, ok := target.(*ast.SelectorExpr)
 				forwards = forwards || ok && selector.Sel.Name == "RequestURI"

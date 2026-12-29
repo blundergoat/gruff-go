@@ -18,7 +18,12 @@ const (
 	textHost    = "\x02" // the host the visitor asked for, which is this site's own address
 	textPath    = "\x03" // the request's own path or URL, which starts with a slash
 	textVisitor = "\x04" // any other request data
+	textCutHost = "\x05" // what is left of the visitor's host without its domain, such as evil.example from evil.example.proxy.example
 )
+
+// cutHostEndsSite matches an address whose host ends with textCutHost, so the visitor picks the site. In "https://" + tenant + ".example.com"
+// the fixed domain behind it settles the site.
+var cutHostEndsSite = regexp.MustCompile(`\x05(?:$|[:/?#\x03\x04])`)
 
 // redirectSiteSettled matches a target that a visitor cannot send to another site.
 //
@@ -51,10 +56,49 @@ var requestAddressMembers = map[string]string{
 
 // destinationReader spells out destinations for one handler. steps counts down the work left before it gives up.
 // isOutbound says that the handler sends a request to the destination, instead of redirecting the visitor there.
+// rangeTargets and loopWrites are what readLoops finds. isNextRound is set while the reader follows loopWrites, which it does one level deep.
 type destinationReader struct {
-	scope      *requestTaintScope
-	steps      int
-	isOutbound bool
+	scope        *requestTaintScope
+	steps        int
+	isOutbound   bool
+	rangeTargets map[*ast.Object]bool
+	loopWrites   []*ast.AssignStmt
+	isNextRound  bool
+}
+
+// readLoops lists the variables that a range loop such as for _, target = range links assigns, and the writes of request data inside any loop.
+// It runs once for each destination, so that a long function is not walked again for every value in it.
+// Returns no value.
+func (d *destinationReader) readLoops() {
+	d.rangeTargets = map[*ast.Object]bool{}
+	var visit func(node ast.Node) bool
+	inLoop := false
+	visit = func(node ast.Node) bool {
+		var body *ast.BlockStmt
+		switch statement := node.(type) {
+		case *ast.AssignStmt:
+			if inLoop && slices.ContainsFunc(statement.Rhs, func(value ast.Expr) bool { return !d.scope.exprCarriesNoRequestData(value) }) {
+				d.loopWrites = append(d.loopWrites, statement)
+			}
+		case *ast.RangeStmt:
+			for _, target := range []ast.Expr{statement.Key, statement.Value} {
+				if name, ok := target.(*ast.Ident); ok && statement.Tok == token.ASSIGN && name.Obj != nil {
+					d.rangeTargets[name.Obj] = true
+				}
+			}
+			body = statement.Body
+		case *ast.ForStmt:
+			body = statement.Body
+		}
+		if body == nil || inLoop {
+			return true
+		}
+		inLoop = true
+		ast.Inspect(body, visit)
+		inLoop = false
+		return false
+	}
+	ast.Inspect(d.scope.body, visit)
 }
 
 // destinationSite says where a value is read. binding is a variable whose shapes are known there, as target's are inside target = target + "?".
@@ -75,12 +119,13 @@ type destinationValue struct {
 // It reports false when no request data turns up in any of them, since the caller found some and the reader missed how it gets there.
 func (s *requestTaintScope) siteIsSettled(destination ast.Expr, position token.Pos, settled *regexp.Regexp) bool {
 	reader := &destinationReader{scope: s, steps: destinationStepLimit, isOutbound: settled == requestSiteSettled}
+	reader.readLoops()
 	hasRequestData := false
 	for _, shape := range reader.shapesOf(destination, destinationSite{position: position}) {
-		if !settled.MatchString(shape) {
+		if cutHostEndsSite.MatchString(shape) || !settled.MatchString(strings.ReplaceAll(shape, textCutHost, textHost)) {
 			return false
 		}
-		hasRequestData = hasRequestData || strings.ContainsAny(shape, textHost+textPath+textVisitor)
+		hasRequestData = hasRequestData || strings.ContainsAny(shape, textHost+textPath+textVisitor+textCutHost)
 	}
 	return hasRequestData
 }
@@ -184,8 +229,8 @@ func (d *destinationReader) shapesOfName(name *ast.Ident, site destinationSite) 
 	if !isLocal && name.Obj.Kind != ast.Con {
 		return d.shapesAfterWrites(destinationValue{binding: name.Obj}, []string{textFixed}, token.NoPos, site.position)
 	}
-	// A goto, an address taken or a write inside a closure hides when the variable changes.
-	if isLocal && d.scope.clearingDefeatedByControlFlow(name.Obj) {
+	// A goto, an address taken, a write inside a closure or a range loop that assigns it hides when the variable changes.
+	if isLocal && (d.scope.clearingDefeatedByControlFlow(name.Obj) || d.rangeTargets[name.Obj]) {
 		return []string{textVisitor}
 	}
 	shapes := []string{""}
@@ -216,9 +261,37 @@ func declaredValue(binding *ast.Object) ast.Expr {
 	return values[min(index, len(values)-1)]
 }
 
+// cutsDomain reports whether expression removes a written-out domain from a host, as strings.TrimSuffix(r.Host, ".proxy.example") does.
+// Removing a port such as ":80" or a first label such as "www." keeps the domain.
+func cutsDomain(expression ast.Expr) bool {
+	cuts := false
+	ast.Inspect(expression, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok || len(call.Args) < 2 {
+			return !cuts
+		}
+		selector, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return !cuts
+		}
+		removed, _ := stringLiteral(call.Args[1])
+		switch selector.Sel.Name {
+		case "Replace", "ReplaceAll":
+			// Another domain in its place still settles the site.
+			replacement, isLiteral := stringLiteral(call.Args[min(2, len(call.Args)-1)])
+			cuts = isLiteral && replacement == "" && strings.Contains(removed, ".") && !strings.HasSuffix(removed, ".")
+		case "TrimSuffix", "CutSuffix":
+			cuts = strings.Contains(removed, ".") && !strings.HasSuffix(removed, ".")
+		}
+		return !cuts
+	})
+	return cuts
+}
+
 // strongestMark returns the mark for an expression the reader cannot spell out, going by the most visitor-controlled text it mentions at site.
 //
-// A call on the host alone still gives a host the visitor asked for. A call on the path counts as visitor text, since it can drop the first slash.
+// A call on the host alone still gives a host the visitor asked for, unless it cuts off the domain. A call on the path counts as visitor text, since it
+// can drop the first slash.
 func (d *destinationReader) strongestMark(expression ast.Expr, site destinationSite) string {
 	strongest := textFixed
 	ast.Inspect(expression, func(node ast.Node) bool {
@@ -237,7 +310,7 @@ func (d *destinationReader) strongestMark(expression ast.Expr, site destinationS
 			return true
 		}
 		for _, shape := range shapes {
-			if strings.ContainsAny(shape, textPath+textVisitor) {
+			if strings.ContainsAny(shape, textPath+textVisitor+textCutHost) {
 				strongest = textVisitor
 			} else if strings.Contains(shape, textHost) {
 				strongest = max(strongest, textHost)
@@ -245,15 +318,39 @@ func (d *destinationReader) strongestMark(expression ast.Expr, site destinationS
 		}
 		return false
 	})
+	if strongest == textHost && cutsDomain(expression) {
+		return textCutHost
+	}
 	return strongest
 }
 
 // shapesAfterWrites returns the shapes of value at position, given its shapes at start, by following the writes between the two in order.
 // A write inside an if, a loop or a switch may run or not, so the shapes without it count as well.
+// When position is inside a loop, a write further down the loop has happened by the next round.
 func (d *destinationReader) shapesAfterWrites(value destinationValue, shapes []string, start, position token.Pos) []string {
+	var loop ast.Node
+	if len(d.loopWrites) > 0 && !d.isNextRound {
+		loop = d.loopKeeping(value.binding, position)
+	}
+	enterLoop := func() {
+		if loop == nil {
+			return
+		}
+		d.isNextRound = true
+		for _, assignment := range d.loopWrites {
+			if assignment.Pos() > position && nodeContainsPosition(loop, assignment.Pos()) {
+				shapes = mergeShapes(shapes, d.shapesAssigned(assignment, value, shapes))
+			}
+		}
+		d.isNextRound = false
+		loop = nil
+	}
 	for _, statement := range statementsDominatingSink(d.scope.body, position) {
 		if statement.Pos() <= start {
 			continue
+		}
+		if loop != nil && statement.Pos() > loop.Pos() {
+			enterLoop()
 		}
 		if assignment, ok := statement.(*ast.AssignStmt); ok {
 			shapes = d.shapesAssigned(assignment, value, shapes)
@@ -266,7 +363,27 @@ func (d *destinationReader) shapesAfterWrites(value destinationValue, shapes []s
 			return true
 		})
 	}
+	enterLoop()
 	return shapes
+}
+
+// loopKeeping returns the outermost loop around position that keeps binding from one round to the next, or nil when there is none.
+// A variable declared inside the loop starts again in every round. A nil binding stands for the request, which every loop keeps.
+func (d *destinationReader) loopKeeping(binding *ast.Object, position token.Pos) ast.Node {
+	var loop ast.Node
+	ast.Inspect(d.scope.body, func(node ast.Node) bool {
+		if loop != nil || node == nil || !nodeContainsPosition(node, position) {
+			return false
+		}
+		switch node.(type) {
+		case *ast.ForStmt, *ast.RangeStmt:
+			if binding == nil || !nodeContainsPosition(node, binding.Pos()) {
+				loop = node
+			}
+		}
+		return true
+	})
+	return loop
 }
 
 // shapesAssigned returns the shapes of value after assignment, which are the shapes before it when the assignment writes something else.

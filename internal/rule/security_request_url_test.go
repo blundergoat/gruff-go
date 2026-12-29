@@ -156,8 +156,13 @@ func relay(transport http.RoundTripper, req *http.Request) {
 	_, _ = transport.RoundTrip(req)
 	_, _ = http.NewRequest("GET", req.URL.String(), nil)
 }
+
+func audited(audit *auditor, req *http.Request) {
+	audit.Do(req)
+	_, _ = http.NewRequest("GET", req.URL.String(), nil)
+}
 `,
-			want: 2,
+			want: 3,
 		},
 		{
 			name: "fixed literal url",

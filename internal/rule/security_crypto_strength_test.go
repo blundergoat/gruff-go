@@ -117,6 +117,28 @@ func acceptKey(challengeKey string) []byte {
 }`, want: 0,
 		},
 		{
+			name: "digest taken before the websocket suffix",
+			code: `package sample
+import "crypto/sha1"
+func acceptKey(challengeKey string, early bool) []byte {
+	hash := sha1.New()
+	hash.Write([]byte(challengeKey))
+	if early { return hash.Sum(nil) }
+	hash.Write([]byte("258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))
+	return hash.Sum(nil)
+}`, want: 1,
+		},
+		{
+			name: "websocket suffix declared beside the value that is hashed",
+			code: `package sample
+import "crypto/sha1"
+func acceptKey(challengeKey string) [20]byte {
+	var suffix, input = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11", challengeKey
+	_ = suffix
+	return sha1.Sum([]byte(input))
+}`, want: 1,
+		},
+		{
 			name: "cache key",
 			code: `// Package sample is a test package.
 package sample
