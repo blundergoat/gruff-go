@@ -1,59 +1,66 @@
 # Changelog
 
-## v0.9.0 - 2026-12-27
+## v0.9.0 - 2026-12-30
 
 ### Added
 
-- Enable `test-quality.self-comparison` to flag Testify `Equal` or `Equalf` calls that compare the same value on both sides.
+- New opt-in rule `test-quality.self-comparison` flags Testify `Equal` and `Equalf` calls that compare a value with itself. Set `enabled: true` to use it.
 
 ### Changed
 
-- `init` now writes a smaller config that inherits rule defaults on upgrade. `init --force` keeps local ignores and overrides that differ from current defaults, and lists each setting it removes.
-- Text reports show scan status and reviewed counts. Security findings come first, and selected documentation rules show at most ten examples each. Use `analyse --format json` for the complete list.
-- **BREAKING: Go baselines now use `gruff.baseline.v4`.** Fixing a warning on a variable could bring back a reviewed function with the same name. Version 0.9.0 numbers functions first. It still reads v3, shows a review again if a variable could have changed its number, and never replaces the v3 file, even with `--force`. No review came back in six projects. [Save the new file separately](UPGRADING.md#upgrade-a-go-v3-baseline).
-- `summary` now uses the project baseline. Totals and grades can change, and its JSON includes the applied baseline. Old baselines and files from another tool cause exit 2. Pass `--no-baseline` for the previous view or `--baseline PATH` to select a file. `summary --fail-on` counts only active findings. An empty `analyse .` no longer fails when only skipped children remain.
-- `analyse --generate-baseline` and `baseline --out` refuse to overwrite a baseline if a narrower scan would discard unchecked reviews. Repeat the original scan or pass `--force` to discard them.
-- `analyse --generate-baseline` now honours the CLI gate for findings the baseline cannot save.
-- `sensitive-data.private-key` also reports OpenPGP private keys.
-- `init` and `summary` suggest `analyse . --generate-baseline` and then a plain `analyse .`, because `analyse` finds `gruff-baseline.json` on its own.
-- `hook --diff -` now reports whole-file findings, such as `size.file-length`, for files that the patch adds, renames or copies, so `--fail-on` can stop on them. For files that the patch only edits, they stay hidden.
+- **BREAKING: Go baselines now use `gruff.baseline.v4`**, which 0.8.0 cannot read. Version 0.9.0 still reads v3, but saving over a v3 file exits `2`, even with `--force`. [Save the new file separately](UPGRADING.md#upgrade-a-go-v3-baseline).
+  - Fixing a warning on a variable no longer brings back reviewed findings on a function with the same name. Any v3 reviews this may have affected show again, which can fail a gate. None did in six projects.
+  - A few code-scanning alerts can close and reopen once.
+- **BREAKING: `summary` now uses the project baseline.** It leaves out findings in the baseline, so totals, grades and `--fail-on` results can change. The JSON output adds baseline details. A baseline from 0.5 or another Gruff tool makes it exit `2`. Pass `--no-baseline` for the previous view or `--baseline PATH` to select a file.
+- **BREAKING: Saving a baseline can now fail.** `analyse --generate-baseline` and `baseline --out` exit `2` if a narrower scan, such as one folder, would drop reviews it did not check. Repeat the full scan, or pass `--force` to drop them. `analyse --generate-baseline` also applies `--fail-on` to findings a baseline cannot hold, such as a private key, so it can exit `1` after saving.
+- **BREAKING: `init --force` removes settings that match the defaults.** It lists each one, and keeps ignored paths and other custom values. If you pinned a default on purpose, [add it back](UPGRADING.md#refresh-your-config-after-upgrading) to keep it when defaults change.
+- `init` now writes 40 lines instead of 486. Rules you leave alone pick up new defaults when you upgrade.
+- `init` and `summary` now suggest `analyse . --generate-baseline`, then a plain `analyse .`, which finds `gruff-baseline.json` on its own.
+- Text reports list security findings first, and show whether the scan finished and how many findings you have reviewed. Six documentation rules list up to ten findings each, then count the rest. Use `analyse --format json` for the full list.
+- `sensitive-data.private-key` also reports OpenPGP private keys, so a scan that used to pass can now exit `1`.
+- `hook --diff -` now reports whole-file findings, such as `size.file-length`, for files the patch adds, renames or copies, so `--fail-on` can stop on them. They stay hidden for files the patch only edits.
 
 ### Fixed
 
-- The refusal for another Gruff tool's baseline now names that tool and suggests a separate filename, whichever baseline format the file uses. It used to suggest a migration that could not work. `analyse --generate-baseline` now needs `--force` to replace such a file at any path, not only `gruff-baseline.json`.
-- `gruff-go <command> --help` and `gruff-go help <command>` now describe each flag. `--help` on `init`, `list-rules` and five other commands used to print to standard error and exit `2`. Every command now prints help to standard output and exits `0`, wherever `--help` appears among its flags.
-- A bare `--generate-baseline` now saves `gruff-baseline.json` at the project root. A missing `baseline --out` value exits `2` without creating a file named `--`.
-- **Fewer false positives in documentation rules** - `docs.missing-return-doc` accepts a summary that hands the value back in other words, such as “constructs a new sink”, “looks up the user”, “tests whether the key is set” or “fields of the user”, and an error returned by its Go name, such as `ErrCacheMiss`. `docs.missing-param-doc` matches a conventional short name to its full word, such as `dir` to “directory”.
+- `complexity.cognitive` and `complexity.nesting-depth` no longer skip labelled loops and everything inside them, so a scan that used to pass can now exit `1`.
+- `--help` now describes every flag, prints to standard output and exits `0` on every command, wherever it appears among the flags. `gruff-go help <command>` shows the same text. `init`, `list-rules` and five other commands used to print to standard error and exit `2`.
+- `analyse` and `hook` no longer skip a file with merge conflicts or stop with an unrelated error. `--diff unstaged` checks the whole file, and `--diff staged` exits `2` and names the file.
+- `hook --report-size-crossings` no longer mistakes adding or removing a same-named function for growth. It compares functions that share a name in order, and only if both versions have the same number of them.
+- `analyse .` no longer fails when everything in the folder is skipped.
+- A bare `--generate-baseline` now saves `gruff-baseline.json` at the project root. `baseline --out` without a value exits `2` instead of creating a file named `--`.
+- The error for another Gruff tool's baseline now names that tool and suggests a separate filename, instead of a migration that could not work. `analyse --generate-baseline` needs `--force` to replace such a file at any path, not only `gruff-baseline.json`.
+- gruff-go no longer hangs or runs out of memory when a config file, `.gitignore` or default baseline is a pipe or a link to a device. Scans treat the file as missing, and `init --force` and `--generate-baseline` do not overwrite it.
+- **Fewer false positives in documentation rules**:
+  - `docs.missing-return-doc` accepts more ways to describe a result, such as “constructs a new sink”, “looks up the user”, “tests whether the key is set” or “fields of the user”. It also accepts a returned error's Go name, such as `ErrCacheMiss`.
+  - `docs.missing-param-doc` matches common short names to full words, such as `dir` to “directory”.
+  - `docs.suppression-without-rationale` accepts a reason in a staticcheck `//lint:ignore` line beside the directive.
 - **Fewer false positives in test rules**:
-  - `test-quality.helper-missing-t-helper` no longer reports suite test methods, functions that fail only inside closures, or test bodies that every test calls on its own.
-  - `test-quality.sleep-in-test` reports a sleep only with evidence that it guesses how long started work takes: a `go` statement, `wg.Go(…)` or `Start…` call before it, a duration written out on the spot, and no loop or callback around it. A test may need real time to pass for many reasons a parser cannot see, so every other sleep is left alone, including some that are guesses.
-  - `test-quality.tempdir-misuse` no longer reports a short directory made for a Unix socket.
+  - `test-quality.helper-missing-t-helper` skips suite test methods, functions that fail only inside closures, and shared test bodies whose callers do nothing else.
+  - `test-quality.sleep-in-test` only reports a sleep that looks like a guess at how long background work takes: one that follows a `go` statement, `wg.Go(…)` or `Start…` call, has its duration written in place, and sits outside any loop or callback. It will miss some guesses.
+  - `test-quality.tempdir-misuse` skips short directories made for Unix sockets.
 - **Fewer false positives in security rules**:
-  - `security.open-redirect-candidate` and `security.request-controlled-url` work out what a target can look like and stay quiet when no visitor text can change the site, as in `"https://" + r.Host + r.URL.Path`, `loginURL + "?next=" + next` or `baseURL + r.URL.Path`. A redirect to the request's own path, as in `r.URL.Path + "/"`, reports only in middleware. Both rules also recognise a validator that returns an error.
-  - Rules about incoming requests skip a function that sends the request it was given, such as a retrying HTTP client.
-  - `security.http-client-no-timeout` and `security.http-server-no-timeout` accept a timeout set on the same variable afterwards.
+  - `security.open-redirect-candidate` and `security.request-controlled-url` skip URLs when a visitor cannot change the site, as in `"https://" + r.Host + r.URL.Path`, `loginURL + "?next=" + next` or `baseURL + r.URL.Path`. Both accept a validator that returns an error. A redirect to the request's own path, as in `r.URL.Path + "/"`, still reports.
+  - Rules about incoming requests skip functions that send the request they are given, such as a retrying HTTP client.
+  - `security.http-client-no-timeout` and `security.http-server-no-timeout` accept a timeout set later on the same variable.
   - `security.shell-command` skips a script written out in full at the call.
-  - `security.weak-crypto` skips the SHA-1 answer of a WebSocket handshake, and digests that only name a cache entry.
+  - `security.weak-crypto` skips the SHA-1 hash that a WebSocket handshake requires, and digests that only name a cache entry.
   - `security.plaintext-transport-literal` skips hosts without a dot or ending in `.sock`, which mostly stand in for a Unix socket.
-  - `security.xxe-candidate` accepts `xml.HTMLEntity`, `security.permissive-file-mode` accepts opening an existing file with the flags `0`, and `dependency.go-mod-remote-replace` accepts `..` as a local folder.
+  - `security.tls-insecure-config` skips `InsecureSkipVerify: true` when the same literal has a `VerifyConnection` callback that can refuse a connection.
+  - `security.xxe-candidate` accepts `xml.HTMLEntity`.
+  - `security.permissive-file-mode` accepts `os.OpenFile` with flags `0`, which cannot create a file.
+  - `security.github-actions-unpinned-action` skips actions from the GitHub owner in your `go.mod` module path.
+  - `dependency.go-mod-remote-replace` accepts `..` as a local folder.
   - `sensitive-data.secret-pattern` skips values that only name a secret, such as `process.env.OPENAI_API_KEY` or an AWS Secrets Manager ARN.
-  - `security.github-actions-unpinned-action` skips actions of the project's own GitHub owner. It reads the owner from the module path in `go.mod`.
-  - `sensitive-data.private-key` skips a block that is empty or holds only a mask, such as `...` or `****`, or a placeholder such as `<your key here>`. In Go code it also skips a PEM header that a `strings` or `bytes` call only looks for, as in `strings.HasPrefix(key, header)`, that a regular expression describes, or that the code puts around a key it receives.
+  - `sensitive-data.private-key` skips empty or masked blocks, such as `...` or `****`, and placeholders such as `<your key here>`. In Go code it also skips a PEM header that the code only looks for with `strings` or `bytes`, as in `strings.HasPrefix(key, header)`, matches with a regular expression, or puts around a key it receives.
 - **Fewer false positives elsewhere**:
-  - `naming.contextual-generic` calls a variable an accumulator only when the function builds it up, and no longer quotes an invented source name when a loop ranges over a literal.
-  - `maintainability.log-fatal-library` skips functions named for ending the process and exits that run because a signal arrived.
+  - The four `dead-code.unused-private-*` rules count uses in files the scan leaves out, such as generated code, assembly and linked files. `dead-code.unused-private-function` also skips functions exposed through `//export`, `//go:wasmexport` or `//go:linkname`.
+  - `dead-code.unreachable-code` reports once for all statements after the same exit.
   - `maintainability.context-todo-production` skips test helpers that import `testing`.
   - `maintainability.ignored-error` accepts a discard whose comment gives a reason.
-  - The four `dead-code.unused-private-*` rules count uses in files the scan leaves out, such as generated code, assembly and linked files. `dead-code.unused-private-function` skips functions that `//export`, `//go:wasmexport` or `//go:linkname` hands to other code.
-  - `dead-code.unreachable-code` reports once for all statements after the same exit.
-  - `naming.identifier-quality` accepts a placeholder name that repeats a word of its type or of the call that made it, such as `obj` for a `types.Object`.
-  - `docs.suppression-without-rationale` accepts the reason in a staticcheck `//lint:ignore` line beside the directive.
-  - `maintainability.loop-variable-address` no longer reports `return &item`, which ends the loop.
-  - `security.tls-insecure-config` skips `InsecureSkipVerify: true` when the same literal supplies a `VerifyConnection` callback that can refuse a connection.
-- `complexity.cognitive` and `complexity.nesting-depth` now measure labelled loops, which they used to skip together with everything inside them. A function with a labelled loop can cross the limit for the first time.
-- A config file, `.gitignore` or default baseline that is a pipe or a link to a device no longer makes gruff-go hang or run out of memory. Scans treat such a file as missing, and `init --force` and `--generate-baseline` do not overwrite it.
-- `analyse` and `hook` no longer skip a file with merge conflicts or stop with an unrelated error. `--diff unstaged` checks the whole file, and `--diff staged` exits `2` and names the file.
-- `hook --report-size-crossings` now compares functions that share a name in the order they appear, and only if both versions have the same number of them. Adding or removing one no longer looks like growth.
+  - `maintainability.log-fatal-library` skips functions named for ending the process, and exits that a signal triggers.
+  - `maintainability.loop-variable-address` skips `return &item`, which ends the loop.
+  - `naming.contextual-generic` calls a variable an accumulator only when the function builds it up, and no longer invents a source name when a loop ranges over a literal.
+  - `naming.identifier-quality` accepts a placeholder name that repeats a word from its type or the call that made it, such as `obj` for a `types.Object`.
 
 ## v0.8.0 - 2026-12-24
 
