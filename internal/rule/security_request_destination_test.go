@@ -121,6 +121,46 @@ func TestDestinationSiteSettledBeforeVisitorText(t *testing.T) {
 		http.Get(target + "?q=" + r.URL.RawQuery)
 		page, target = 2, r.FormValue("url")
 	}`, 1},
+		{"address that the header of a statement replaces", `target := "https://api.example.com/"
+	if target = r.FormValue("url"); target == "" {
+		return
+	} else {
+		http.Get(target + "?q=" + r.URL.RawQuery)
+	}
+	switch target = r.FormValue("url"); {
+	case target != "":
+		http.Get(target + "?q=" + r.URL.RawQuery)
+	}
+	for target = r.FormValue("url"); target != ""; {
+		http.Get(target + "?q=" + r.URL.RawQuery)
+	}`, 3},
+		{"address that the header of a loop replaces for the next round", `for target := "https://api.example.com/"; target != ""; target = r.FormValue("url") {
+		http.Get(target + "?q=" + r.URL.RawQuery)
+	}`, 1},
+		{"address that a loop starts with and then replaces", `var target string
+	for target = "https://api.example.com/"; target != ""; {
+		http.Get(target + "?q=" + r.URL.RawQuery)
+		target = r.FormValue("url")
+	}`, 1},
+		{"visitor's address that the header of an if replaces with a fixed one", `target := r.FormValue("url")
+	if target = "https://api.example.com/"; target != "" {
+		http.Get(target + "?q=" + r.URL.RawQuery)
+	}`, 0},
+		{"field whose address a function gets", `var target struct{ url, label string }
+	target.url = "https://api.example.com/"
+	fill(&target.label, r)
+	http.Get(target.url + "?q=" + r.URL.RawQuery)
+	fill(&target.url, r)
+	http.Get(target.url + "?q=" + r.URL.RawQuery)`, 2},
+		{"field beside one whose address a function gets", `var target struct{ url, label string }
+	target.url = "https://api.example.com/"
+	fill(&target.label, r)
+	http.Get(target.url + "?q=" + r.URL.RawQuery)`, 0},
+		{"field that a closure replaces", `var target struct{ url string }
+	target.url = "https://api.example.com/"
+	change := func() { target.url = r.FormValue("url") }
+	change()
+	http.Get(target.url + "?q=" + r.URL.RawQuery)`, 1},
 		{"address that a loop sets again in every round", `target := ""
 	for page := 0; page < 2; page++ {
 		target = "https://api.example.com/"

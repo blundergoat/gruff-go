@@ -57,6 +57,7 @@ var requestAddressMembers = map[string]string{
 // destinationReader spells out destinations for one handler. steps counts down the work left before it gives up.
 // isOutbound says that the handler sends a request to the destination, instead of redirecting the visitor there.
 // rangeTargets and loopWrites are what readLoops finds. isNextRound is set while the reader follows loopWrites, which it does one level deep.
+// headers and hiddenWrites are what readHeadersAndHiddenWrites finds.
 type destinationReader struct {
 	scope        *requestTaintScope
 	steps        int
@@ -64,6 +65,63 @@ type destinationReader struct {
 	rangeTargets map[*ast.Object]bool
 	loopWrites   []*ast.AssignStmt
 	isNextRound  bool
+	headers      []headerWrite
+	hiddenWrites []destinationValue
+}
+
+// headerWrite is the first write in the header of an if, for or switch statement, such as target = r.FormValue("url") in
+// if target = r.FormValue("url"); target != "".
+type headerWrite struct {
+	statement ast.Stmt
+	write     *ast.AssignStmt
+}
+
+// readHeadersAndHiddenWrites lists the writes in statement headers, and the variables and fields that change out of sight, because a pointer to
+// them is taken, as in fill(&target.url, r), or a closure assigns them. Like readLoops, it runs once for each destination.
+// Returns no value.
+func (d *destinationReader) readHeadersAndHiddenWrites() {
+	addHeader := func(statement, first ast.Stmt) {
+		if write, ok := first.(*ast.AssignStmt); ok {
+			d.headers = append(d.headers, headerWrite{statement: statement, write: write})
+		}
+	}
+	hide := func(target ast.Expr) {
+		if root, members := flattenChain(target); root != nil && root.Obj != nil {
+			d.hiddenWrites = append(d.hiddenWrites, destinationValue{binding: root.Obj, member: strings.Join(members, ".")})
+		}
+	}
+	ast.Inspect(d.scope.body, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.IfStmt:
+			addHeader(typed, typed.Init)
+		case *ast.ForStmt:
+			addHeader(typed, typed.Init)
+		case *ast.SwitchStmt:
+			addHeader(typed, typed.Init)
+		case *ast.UnaryExpr:
+			if typed.Op == token.AND {
+				hide(typed.X)
+			}
+		case *ast.FuncLit:
+			ast.Inspect(typed.Body, func(inner ast.Node) bool {
+				if assignment, ok := inner.(*ast.AssignStmt); ok {
+					for _, target := range assignment.Lhs {
+						hide(target)
+					}
+				}
+				return true
+			})
+		}
+		return true
+	})
+}
+
+// isWrittenOutOfSight reports whether hiddenWrites can change the field member of binding: the field itself, what holds it, or a part of it.
+func (d *destinationReader) isWrittenOutOfSight(binding *ast.Object, member string) bool {
+	return slices.ContainsFunc(d.hiddenWrites, func(hidden destinationValue) bool {
+		return hidden.binding == binding &&
+			(hidden.member == "" || strings.HasPrefix(member+".", hidden.member+".") || strings.HasPrefix(hidden.member+".", member+"."))
+	})
 }
 
 // readLoops lists the variables that a range loop such as for _, target = range links assigns, and the writes of request data inside any loop.
@@ -75,6 +133,7 @@ func (d *destinationReader) readLoops() {
 	inLoop := false
 	visit = func(node ast.Node) bool {
 		var body *ast.BlockStmt
+		var step ast.Stmt
 		switch statement := node.(type) {
 		case *ast.AssignStmt:
 			if inLoop && slices.ContainsFunc(statement.Rhs, func(value ast.Expr) bool { return !d.scope.exprCarriesNoRequestData(value) }) {
@@ -88,13 +147,16 @@ func (d *destinationReader) readLoops() {
 			}
 			body = statement.Body
 		case *ast.ForStmt:
-			body = statement.Body
+			body, step = statement.Body, statement.Post
 		}
 		if body == nil || inLoop {
 			return true
 		}
 		inLoop = true
 		ast.Inspect(body, visit)
+		if step != nil {
+			ast.Inspect(step, visit)
+		}
 		inLoop = false
 		return false
 	}
@@ -120,6 +182,7 @@ type destinationValue struct {
 func (s *requestTaintScope) siteIsSettled(destination ast.Expr, position token.Pos, settled *regexp.Regexp) bool {
 	reader := &destinationReader{scope: s, steps: destinationStepLimit, isOutbound: settled == requestSiteSettled}
 	reader.readLoops()
+	reader.readHeadersAndHiddenWrites()
 	hasRequestData := false
 	for _, shape := range reader.shapesOf(destination, destinationSite{position: position}) {
 		if cutHostEndsSite.MatchString(shape) || !settled.MatchString(strings.ReplaceAll(shape, textCutHost, textHost)) {
@@ -326,11 +389,12 @@ func (d *destinationReader) strongestMark(expression ast.Expr, site destinationS
 
 // shapesAfterWrites returns the shapes of value at position, given its shapes at start, by following the writes between the two in order.
 // A write inside an if, a loop or a switch may run or not, so the shapes without it count as well.
-// When position is inside a loop, a write further down the loop has happened by the next round.
+// When position is inside a loop, a write further down the loop, or in the last part of its header, has happened by the next round.
 func (d *destinationReader) shapesAfterWrites(value destinationValue, shapes []string, start, position token.Pos) []string {
 	var loop ast.Node
+	var body *ast.BlockStmt
 	if len(d.loopWrites) > 0 && !d.isNextRound {
-		loop = d.loopKeeping(value.binding, position)
+		loop, body = d.loopKeeping(value.binding, position)
 	}
 	enterLoop := func() {
 		if loop == nil {
@@ -338,18 +402,18 @@ func (d *destinationReader) shapesAfterWrites(value destinationValue, shapes []s
 		}
 		d.isNextRound = true
 		for _, assignment := range d.loopWrites {
-			if assignment.Pos() > position && nodeContainsPosition(loop, assignment.Pos()) {
+			if place := assignment.Pos(); nodeContainsPosition(loop, place) && (place > position || place < body.Pos()) {
 				shapes = mergeShapes(shapes, d.shapesAssigned(assignment, value, shapes))
 			}
 		}
 		d.isNextRound = false
 		loop = nil
 	}
-	for _, statement := range statementsDominatingSink(d.scope.body, position) {
+	for _, statement := range d.statementsBefore(position) {
 		if statement.Pos() <= start {
 			continue
 		}
-		if loop != nil && statement.Pos() > loop.Pos() {
+		if loop != nil && statement.Pos() > body.Pos() {
 			enterLoop()
 		}
 		if assignment, ok := statement.(*ast.AssignStmt); ok {
@@ -367,23 +431,43 @@ func (d *destinationReader) shapesAfterWrites(value destinationValue, shapes []s
 	return shapes
 }
 
-// loopKeeping returns the outermost loop around position that keeps binding from one round to the next, or nil when there is none.
-// A variable declared inside the loop starts again in every round. A nil binding stands for the request, which every loop keeps.
-func (d *destinationReader) loopKeeping(binding *ast.Object, position token.Pos) ast.Node {
+// statementsBefore returns the statements that have run when position is reached, in order, with the first writes in the headers around it.
+func (d *destinationReader) statementsBefore(position token.Pos) []ast.Stmt {
+	statements := statementsDominatingSink(d.scope.body, position)
+	count := len(statements)
+	for _, header := range d.headers {
+		if nodeContainsPosition(header.statement, position) && header.write.End() <= position {
+			statements = append(statements, header.write)
+		}
+	}
+	if len(statements) > count {
+		slices.SortStableFunc(statements, func(a, b ast.Stmt) int { return int(a.Pos() - b.Pos()) })
+	}
+	return statements
+}
+
+// loopKeeping returns the outermost loop around position that keeps binding from one round to the next, and its body, or nil when there is none.
+// A variable declared in the body, or by a range loop, starts again in every round. A nil binding stands for the request, which every loop keeps.
+func (d *destinationReader) loopKeeping(binding *ast.Object, position token.Pos) (ast.Node, *ast.BlockStmt) {
 	var loop ast.Node
+	var body *ast.BlockStmt
 	ast.Inspect(d.scope.body, func(node ast.Node) bool {
 		if loop != nil || node == nil || !nodeContainsPosition(node, position) {
 			return false
 		}
-		switch node.(type) {
-		case *ast.ForStmt, *ast.RangeStmt:
-			if binding == nil || !nodeContainsPosition(node, binding.Pos()) {
-				loop = node
+		switch statement := node.(type) {
+		case *ast.ForStmt:
+			if binding == nil || !nodeContainsPosition(statement.Body, binding.Pos()) {
+				loop, body = statement, statement.Body
+			}
+		case *ast.RangeStmt:
+			if binding == nil || !nodeContainsPosition(statement, binding.Pos()) {
+				loop, body = statement, statement.Body
 			}
 		}
 		return true
 	})
-	return loop
+	return loop, body
 }
 
 // shapesAssigned returns the shapes of value after assignment, which are the shapes before it when the assignment writes something else.
@@ -497,6 +581,9 @@ func (d *destinationReader) shapesOfField(selector *ast.SelectorExpr, root *ast.
 	}
 	if site.binding == root.Obj && site.member == member {
 		return site.shapes
+	}
+	if d.isWrittenOutOfSight(root.Obj, member) {
+		return []string{textVisitor}
 	}
 	start := ast.Expr(root)
 	if !isPlainField(selector) {
