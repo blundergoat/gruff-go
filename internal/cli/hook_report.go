@@ -5,7 +5,10 @@
 package cli
 
 import (
+	"slices"
+
 	"github.com/blundergoat/gruff-go/internal/analysis"
+	"github.com/blundergoat/gruff-go/internal/baseline"
 	"github.com/blundergoat/gruff-go/internal/diff"
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/rule"
@@ -158,17 +161,18 @@ type hookReportInput struct {
 // Returns the report with findings and comparison metadata, or a zero report and an error when baseline classification fails.
 func buildHookReport(input hookReportInput) (hookReport, error) {
 	analysisReport := input.analysisReport
-	visibleFindings, changedScopeSuppressed, err := hookFindings(analysisReport.Findings, input.ruleDefinitions, input.changedLines, input.changedScopeEnabled, input.hookBaseline)
+	visibleFindings, changedScopeSuppressed, uncertain, err := hookFindings(analysisReport.Findings, input.ruleDefinitions, input.changedLines, input.changedScopeEnabled, input.hookBaseline)
 	// Return the classification failure so the agent never receives a report that claims the baseline was applied.
 	if err != nil {
 		return hookReport{}, err
 	}
+	notice := analysis.ReviewNotice(baseline.UncertainNotice(uncertain, true))
 	return hookReport{
 		ContractVersion: hookContractVersion,
 		Analyzer:        hookAnalyzer{Name: analysisReport.Tool.Name, Version: analysisReport.Tool.Version},
 		Run:             hookRunFor(analysisReport, input.hookFlags, input.changedScopeEnabled, input.hookBaseline),
 		Findings:        visibleFindings,
-		Diagnostics:     hookDiagnostics(analysisReport.Diagnostics),
+		Diagnostics:     hookDiagnostics(append(slices.Clone(analysisReport.Diagnostics), notice...)),
 		Suppressed:      hookSuppressed{Count: changedScopeSuppressed},
 		Suppressions:    hookSuppressions(analysisReport.Suppressions),
 		Ignored:         hookIgnored{Paths: hookIgnoredPaths(analysisReport.Paths.Skipped)},

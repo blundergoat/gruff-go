@@ -386,5 +386,5 @@ analysis, or internal failures remain exit `2`.
 | `gruff.analysis.v3`      | `json` | `internal/analysis/report.go` |
 | `gruff.summary.v3`       | `summary-json`, `summary --format json` | `internal/analysis/report.go` |
 | `gruff-go.config.v0.1`   | `.gruff-go.yaml` config loader | `internal/config/config.go` |
-| `gruff.baseline.v3` | `baseline` subcommand, `--generate-baseline` | `internal/baseline/baseline.go` |
+| `gruff.baseline.v4` | `baseline` subcommand, `--generate-baseline` | `internal/baseline/baseline.go` |
 | `sarif-2.1.0`            | `sarif` | `internal/report/machine.go` |

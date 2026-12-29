@@ -45,7 +45,8 @@ func (hookBaseline hookFindingBaseline) runBaseline() hookRunBaseline {
 		return hookRunBaseline{}
 	}
 
-	schemaVersion := baseline.SchemaVersion
+	// The format read, not the one written, tells a consumer whether some reviews need checking again.
+	schemaVersion := hookBaseline.file.SchemaVersion
 	applied := hookRunBaseline{Applied: true, SchemaVersion: &schemaVersion}
 
 	// A git-derived base has no file the user can open, so its path stays null rather than naming a temporary export.
@@ -58,16 +59,17 @@ func (hookBaseline hookFindingBaseline) runBaseline() hookRunBaseline {
 }
 
 // newFindings returns all currentFindings without a baseline. Otherwise it returns the findings that survive comparison and their baseline statuses.
+// The second result holds the v3 reviews that match by name but may belong to another declaration.
 // If baseline.Apply cannot classify the findings, the hook returns an error instead of treating them all as new.
-func (hookBaseline hookFindingBaseline) newFindings(currentFindings []finding.Finding) ([]finding.Finding, error) {
+func (hookBaseline hookFindingBaseline) newFindings(currentFindings []finding.Finding) ([]finding.Finding, []baseline.Occurrence, error) {
 	// Without a baseline or git base, every current finding remains hook-visible and none carries a status.
 	if !hookBaseline.enabled {
-		return currentFindings, nil
+		return currentFindings, nil, nil
 	}
 	result, err := baseline.Apply(currentFindings, hookBaseline.file)
 	// A baseline from another language may load but cannot classify Go findings, so the caller publishes a fatal diagnostic.
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(hookBaseline.sizes) != 0 {
 		currentSizes := uniqueFunctionSizes(currentFindings)
@@ -82,7 +84,7 @@ func (hookBaseline hookFindingBaseline) newFindings(currentFindings []finding.Fi
 			}
 		}
 	}
-	return stampHookBaselineStatuses(currentFindings, result), nil
+	return stampHookBaselineStatuses(currentFindings, result), result.Uncertain, nil
 }
 
 // stampHookBaselineStatuses records on each surviving finding what the baseline made of it.

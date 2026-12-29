@@ -87,7 +87,7 @@ func TestHookBaselineConsumesIdentityPairsOneToOne(t *testing.T) {
 			if err != nil {
 				t.Fatalf("prior base: %v", err)
 			}
-			visibleFindings, _, err := hookFindings(testCase.currentFindings, nil, diff.ChangedLines{}, false, hookBaseline)
+			visibleFindings, _, _, err := hookFindings(testCase.currentFindings, nil, diff.ChangedLines{}, false, hookBaseline)
 			// The hook must complete classification before the user can inspect duplicate findings.
 			if err != nil {
 				t.Fatal(err)
@@ -114,7 +114,7 @@ func TestHookNeverHidesASensitiveFinding(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	visibleFindings, _, err := hookFindings([]finding.Finding{secret}, nil, diff.ChangedLines{}, false, hookBaseline)
+	visibleFindings, _, _, err := hookFindings([]finding.Finding{secret}, nil, diff.ChangedLines{}, false, hookBaseline)
 	// An ineligible finding stays visible in a successful hook response.
 	if err != nil {
 		t.Fatal(err)

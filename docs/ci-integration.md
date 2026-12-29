@@ -30,12 +30,13 @@ Adopting a static analysis tool on a real codebase usually buries the team in ex
    and the text report names it, as `baseline: default gruff-baseline.json;
    suppressed N findings`. Pass `--no-baseline` to see every finding.
 
-   `gruff.baseline.v3` matches findings by a line-insensitive 16-hex SHA-256
+   `gruff.baseline.v4` matches findings by a line-insensitive 16-hex SHA-256
    `identity` (tool language, rule ID, project-relative path, and symbol plus
    declaration ordinal or normalized message) with a count budget. Harmless line
    or measured-value shifts therefore stay reviewed, while duplicate occurrences
-   past the recorded count report as new. Non-v3 baselines fail closed until
-   migrated with `gruff-go baseline --migrate-baseline`.
+   past the recorded count report as new. Baselines from `0.5` fail closed until
+   migrated with `gruff-go baseline --migrate-baseline`. A v3 baseline still
+   loads, but [save its replacement to a separate file](../UPGRADING.md#upgrade-a-go-v3-baseline).
 
 3. **Drift-down** - periodically regenerate the baseline as the team fixes findings.
 

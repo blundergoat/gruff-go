@@ -3,8 +3,13 @@ package cli
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -209,5 +214,158 @@ func TestBaselineWriteGate(t *testing.T) {
 	writeFile(t, root, ".gruff-go.yaml", "schemaVersion: gruff-go.config.v0.1\nfailOn:\n  analyse: none\nrules:\n  sensitive-data.aws-access-key:\n    enabled: true\n")
 	if out, err, code := runGoldenCLI("baseline", "--out", "reviewed.json"); code != 0 || !strings.Contains(out, "1 sensitive") {
 		t.Fatal(code, out, err)
+	}
+}
+
+// sharedNameSource returns a.go with two local variables of the given name, functions named tmp and Other, and a method named tmp.
+// Both functions take one parameter too many, and tmp is a placeholder name for a variable. No other rule warns.
+func sharedNameSource(variable string) string {
+	return `// Package sample holds two variables and two wide functions.
+package sample
+
+// Total returns three.
+func Total() int {
+	` + variable + ` := 3
+	return ` + variable + `
+}
+
+// Count returns four.
+func Count() int {
+	` + variable + ` := 4
+	return ` + variable + `
+}
+
+// tmp returns the sum of a, b, c, d, e, f, g, h and i.
+func tmp(a, b, c, d, e, f, g, h, i int) int { return a + b + c + d + e + f + g + h + i }
+
+// Other returns the sum of a, b, c, d, e, f, g, h and i.
+func Other(a, b, c, d, e, f, g, h, i int) int { return tmp(a, b, c, d, e, f, g, h, i) }
+
+// Box holds nothing.
+type Box struct{}
+
+// tmp returns five.
+func (Box) tmp() int { return 5 }
+`
+}
+
+// writeV3Baseline saves rows of rule and subject for a.go in the format gruff-go 0.8 wrote.
+// rel is the new file's path under root. It returns the bytes written.
+func writeV3Baseline(t *testing.T, root, rel string, rows ...[2]string) []byte {
+	t.Helper()
+	occurrences := []map[string]any{}
+	for _, row := range rows {
+		digest := sha256.Sum256([]byte("go\x00" + row[0] + "\x00a.go\x00" + row[1]))
+		occurrences = append(occurrences, map[string]any{"identity": hex.EncodeToString(digest[:])[:16], "count": 1, "ruleId": row[0], "path": "a.go", "subject": row[1]})
+	}
+	slices.SortFunc(occurrences, func(left, right map[string]any) int {
+		return strings.Compare(left["identity"].(string), right["identity"].(string))
+	})
+	saved, err := json.Marshal(map[string]any{
+		"schemaVersion": "gruff.baseline.v3", "toolLanguage": "go", "generatedAt": "2026-12-28T08:10:45Z", "occurrences": occurrences,
+		"sensitive": map[string]any{"eligible": false, "reason": "x", "counts": map[string]any{"total": 0, "byRule": map[string]any{}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, root, rel, string(saved))
+	return saved
+}
+
+// TestFixingAVariableKeepsTheReviewOfItsNamesake reviews warnings on two variables and a function named tmp, then renames the variables.
+// The function used to take a variable's number, so its reviewed warning came back as new.
+// Returns no value.
+func TestFixingAVariableKeepsTheReviewOfItsNamesake(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeFile(t, root, "a.go", sharedNameSource("tmp"))
+	generateUserBaseline(t, "saved.json")
+	reviewed, _ := runBaselineGateAnalyse(t, "analyse", "--no-config", "--format", "json", "--baseline", "saved.json")
+	writeFile(t, root, "a.go", sharedNameSource("sum"))
+	report, _ := runBaselineGateAnalyse(t, "analyse", "--no-config", "--format", "json", "--baseline", "saved.json")
+	if len(reviewed.Findings) != 0 || len(report.Findings) != 0 || report.Baseline.ResolvedFindings != 2 {
+		t.Fatalf("before = %#v, after = %#v, resolved = %d; want only the two variables resolved", reviewed.Findings, report.Findings, report.Baseline.ResolvedFindings)
+	}
+}
+
+// TestAV3ReviewOfASharedNameNeedsCheckingAgain reads a v3 file in which two variables came before the function with their name.
+//
+// Those reviews show as new and are never counted as resolved, one notice counts them, and every other review still applies.
+// Returns no value.
+func TestAV3ReviewOfASharedNameNeedsCheckingAgain(t *testing.T) {
+	const parameters, naming = "size.parameter-count", "naming.identifier-quality"
+	after := [][2]string{{parameters, "tmp#1"}, {naming, "tmp#2"}, {parameters, "Other#1"}}
+	mixed := [][2]string{{naming, "tmp#1"}, {naming, "tmp#2"}, {parameters, "tmp#3"}, {parameters, "Other#1"}}
+	// The v3 method had number three and no warning, so no row shows that the function above it had number two.
+	beforeMethod := [][2]string{{naming, "tmp#1"}, {parameters, "tmp#2"}, {parameters, "Other#1"}}
+	optional := [][2]string{{"naming.acronym-case", "tmp#1"}, {parameters, "tmp#2"}, {parameters, "Other#1"}}
+	for name, journey := range map[string]struct {
+		variable         string
+		rows             [][2]string
+		shown, uncertain int
+		// hookNotice says whether a finding in the edit could be the one an uncertain review was about.
+		hookNotice bool
+	}{
+		"the variables still warn":    {"tmp", mixed, 3, 3, true},
+		"the variables were fixed":    {"sum", mixed, 1, 3, true},
+		"a clean method came last":    {"sum", beforeMethod, 1, 2, true},
+		"an optional rule warned":     {"sum", optional, 1, 2, true},
+		"the variable came after":     {"sum", after, 0, 0, false},
+		"no variable was ever warned": {"sum", [][2]string{{parameters, "tmp#1"}, {parameters, "Other#1"}}, 0, 0, false},
+	} {
+		root := t.TempDir()
+		t.Chdir(root)
+		writeFile(t, root, "a.go", sharedNameSource(journey.variable))
+		writeV3Baseline(t, root, "saved.json", journey.rows...)
+		report, _ := runBaselineGateAnalyse(t, "analyse", "--no-config", "--format", "json", "--baseline", "saved.json")
+		if len(report.Findings) != journey.shown || (journey.uncertain > 0 && report.Baseline.ResolvedFindings != 0) {
+			t.Errorf("%s: findings = %#v, resolved = %d; want %d shown and no uncertain review resolved", name, report.Findings, report.Baseline.ResolvedFindings, journey.shown)
+		}
+		notice := fmt.Sprintf("Cannot confirm declaration ownership for %d Go v3 review(s)", journey.uncertain)
+		if shown := strings.Contains(fmt.Sprintf("%+v", report.Diagnostics), notice); shown != (journey.uncertain > 0) {
+			t.Errorf("%s: diagnostics = %+v, want %q only when a review is uncertain", name, report.Diagnostics, notice)
+		}
+
+		// A hook reports the format it read, and mentions only the reviews of the lines it was asked about.
+		for ranges, noticed := range map[string]bool{"1-99": journey.hookNotice, "2-2": false} {
+			out, _, code := runGoldenCLI("hook", "--no-config", "--baseline", "saved.json", "--changed-ranges", ranges, "a.go")
+			if code != 0 || !strings.Contains(out, "\"gruff.baseline.v3\"") || strings.Contains(out, "baseline-review-required") != noticed {
+				t.Errorf("%s: hook over %s exited %d: %s", name, ranges, code, out)
+			}
+		}
+	}
+}
+
+// TestTheV3BaselineIsNeverReplaced saves over gruff-go's own v3 file by its default name, another name and a link.
+// Version 0.8 cannot read v4, so not even --force may take away the file a developer would go back to.
+// Returns no value.
+func TestTheV3BaselineIsNeverReplaced(t *testing.T) {
+	root := t.TempDir()
+	t.Chdir(root)
+	writeFile(t, root, "a.go", sharedNameSource("sum"))
+	for _, rel := range []string{"gruff-baseline.json", "reviewed.json"} {
+		saved := writeV3Baseline(t, root, rel, [2]string{"size.parameter-count", "tmp#1"})
+		link := "link-to-" + rel
+		if err := os.Symlink(rel, link); err != nil {
+			t.Skip("this system does not allow links")
+		}
+		for _, command := range [][]string{
+			{"baseline", "--no-config", "--force", "--out", rel, "a.go"},
+			{"baseline", "--no-config", "--force", "--out", link, "a.go"},
+			{"analyse", "--no-config", "--force", "--generate-baseline", rel, "a.go"},
+		} {
+			_, stderr, code := runGoldenCLI(command...)
+			if code != 2 || !strings.Contains(stderr, "Keep the Go v3 baseline for rollback") {
+				t.Errorf("%v exited %d: %s", command, code, stderr)
+			}
+		}
+		if kept, err := os.ReadFile(rel); err != nil || !bytes.Equal(kept, saved) {
+			t.Errorf("%s changed: %v", rel, err)
+		}
+	}
+	generateUserBaseline(t, "separate.json", "a.go")
+	generateUserBaseline(t, "separate.json", "a.go")
+	if written, err := os.ReadFile("separate.json"); err != nil || !bytes.Contains(written, []byte("\"gruff.baseline.v4\"")) {
+		t.Errorf("a new file must be v4: %v", err)
 	}
 }

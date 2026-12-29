@@ -10,6 +10,7 @@
 
 - `init` now writes a smaller config that inherits rule defaults on upgrade. `init --force` keeps local ignores and overrides that differ from current defaults, and lists each setting it removes.
 - Text reports show scan status and reviewed counts. Security findings come first, and selected documentation rules show at most ten examples each. Use `analyse --format json` for the complete list.
+- **BREAKING: Go baselines now use `gruff.baseline.v4`.** Fixing a warning on a variable could bring back a reviewed function with the same name. Version 0.9.0 numbers functions first. It still reads v3, shows a review again if a variable could have changed its number, and never replaces the v3 file, even with `--force`. No review came back in six projects. [Save the new file separately](UPGRADING.md#upgrade-a-go-v3-baseline).
 - `summary` now uses the project baseline. Totals and grades can change, and its JSON includes the applied baseline. Old baselines and files from another tool cause exit 2. Pass `--no-baseline` for the previous view or `--baseline PATH` to select a file. `summary --fail-on` counts only active findings. An empty `analyse .` no longer fails when only skipped children remain.
 - `analyse --generate-baseline` and `baseline --out` refuse to overwrite a baseline if a narrower scan would discard unchecked reviews. Repeat the original scan or pass `--force` to discard them.
 - `analyse --generate-baseline` now honours the CLI gate for findings the baseline cannot save.
@@ -19,6 +20,7 @@
 
 ### Fixed
 
+- The refusal for another Gruff tool's baseline now names that tool and suggests a separate filename, whichever baseline format the file uses. It used to suggest a migration that could not work. `analyse --generate-baseline` now needs `--force` to replace such a file at any path, not only `gruff-baseline.json`.
 - `gruff-go <command> --help` and `gruff-go help <command>` now describe each flag. `--help` on `init`, `list-rules` and five other commands used to print to standard error and exit `2`. Every command now prints help to standard output and exits `0`, wherever `--help` appears among its flags.
 - A bare `--generate-baseline` now saves `gruff-baseline.json` at the project root. A missing `baseline --out` value exits `2` without creating a file named `--`.
 - **Fewer false positives in documentation rules** - `docs.missing-return-doc` accepts a summary that hands the value back in other words, such as “constructs a new sink”, “looks up the user”, “tests whether the key is set” or “fields of the user”, and an error returned by its Go name, such as `ErrCacheMiss`. `docs.missing-param-doc` matches a conventional short name to its full word, such as `dir` to “directory”.

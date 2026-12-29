@@ -4,11 +4,34 @@ Use the section for your current version and review the [changelog](CHANGELOG.md
 
 ## From 0.8.x to 0.9.0
 
-Your config and `gruff.baseline.v3` baseline from `0.8.0` still load.
+Your config from `0.8.0` still loads.
 
+- **BREAKING: new baselines use `gruff.baseline.v4`.** Version 0.9.0 still reads your Go `gruff.baseline.v3` file, but it refuses to replace that file, even with `--force`. A gate such as `--fail-on-new` can fail on the first scan if a review has to be checked again. [Save the new file separately](#upgrade-a-go-v3-baseline). A few code-scanning alerts can also close and reopen once.
 - `summary` now uses your project baseline, so its totals and grade can change. It exits with code `2` if the baseline has an old format or comes from another tool. Pass `--no-baseline` for the previous view.
 - `analyse --generate-baseline` and `baseline --out` exit with code `2` if a narrower scan would drop reviews that it did not check. Repeat the original scan, or pass `--force` to drop them.
 - Unchanged code can get new findings, so a gate that used to pass can now fail. `complexity.cognitive` and `complexity.nesting-depth` now measure labelled loops, which they used to skip. Review the new findings. If you use a baseline, save it again.
+
+### Upgrade a Go v3 baseline
+
+Gruff numbers the functions and variables that share a name, so that a review of one never covers another. A warning on a variable used to take a number before a function that came later. When you fixed the variable, the reviewed function came back as new. Version 0.9.0 numbers functions first.
+
+A v3 file does not say which numbers a variable took. If a variable that had a warning may have moved the numbers of functions with its name, Gruff shows every review of that name as new and reports `baseline-review-required`. It never counts those reviews as resolved. All other reviews still apply.
+
+1. Run `gruff-go analyse .` and review any findings that come back.
+2. Save to a new file. This accepts every current finding, so fix the ones you do not accept first.
+
+   ```bash
+   gruff-go analyse --generate-baseline gruff-baseline.v4.json .
+   ```
+
+3. Make the new file the default. Keep the old one, because 0.8.0 cannot read v4.
+
+   ```bash
+   mv gruff-baseline.json gruff-baseline.v3.json
+   mv gruff-baseline.v4.json gruff-baseline.json
+   ```
+
+To roll back, reinstall 0.8.0 and move the v3 file back to its old name.
 
 ## From 0.7.x to 0.8.0
 

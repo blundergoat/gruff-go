@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/blundergoat/gruff-go/internal/baseline"
 	"github.com/blundergoat/gruff-go/internal/diff"
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/rule"
@@ -18,16 +19,17 @@ import (
 // hookFindings returns the findings an agent sees after applying hookBaseline and changed-region filtering to currentFindings.
 // ruleDefinitions supply remediation. changedLines limits locations only when changedScopeEnabled is true.
 //
-// The count records findings hidden by changed scope. A comparison error returns no findings rather than claiming they were checked.
-func hookFindings(currentFindings []finding.Finding, ruleDefinitions []rule.Definition, changedLines diff.ChangedLines, changedScopeEnabled bool, hookBaseline hookFindingBaseline) ([]hookFinding, int, error) {
+// The count records findings hidden by changed scope. The occurrences are the uncertain v3 reviews that the findings shown could need, since a notice about
+// any other review would block an unrelated edit. A comparison error returns no findings rather than claiming they were checked.
+func hookFindings(currentFindings []finding.Finding, ruleDefinitions []rule.Definition, changedLines diff.ChangedLines, changedScopeEnabled bool, hookBaseline hookFindingBaseline) ([]hookFinding, int, []baseline.Occurrence, error) {
 	definitionsByID := hookDefinitionsByID(ruleDefinitions)
-	visibleFindings := []hookFinding{}
+	visibleFindings, shown := []hookFinding{}, []finding.Finding{}
 	changedScopeSuppressed := 0
 	// Match occurrences before narrowing the scope so an edit cannot claim the baseline match of an unchanged duplicate.
-	candidates, err := hookBaseline.newFindings(currentFindings)
+	candidates, uncertain, err := hookBaseline.newFindings(currentFindings)
 	// An incompatible baseline stops the hook report before any finding is labeled reviewed or new.
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, nil, err
 	}
 	for _, currentFinding := range candidates {
 		findingScope := hookScope(currentFinding)
@@ -45,9 +47,10 @@ func hookFindings(currentFindings []finding.Finding, ruleDefinitions []rule.Defi
 			continue
 		}
 		visibleFindings = append(visibleFindings, toHookFinding(currentFinding, findingScope, definitionsByID[currentFinding.RuleID]))
+		shown = append(shown, currentFinding)
 	}
 	slices.SortFunc(visibleFindings, compareHookFindings)
-	return visibleFindings, changedScopeSuppressed, nil
+	return visibleFindings, changedScopeSuppressed, baseline.ReviewsOf(uncertain, shown), nil
 }
 
 // functionSize holds a function-length rule's adjusted line measurement and native band.

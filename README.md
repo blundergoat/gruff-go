@@ -31,7 +31,7 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 | Rule catalogue | 80 rules across 10 pillars; 61 enabled by default |
 | Primary config | `.gruff-go.yaml` |
 | Analysis schema | `gruff.analysis.v3` |
-| Baseline schema | `gruff.baseline.v3` |
+| Baseline schema | `gruff.baseline.v4` for new saves, `gruff.baseline.v3` for older input |
 | Severity gate | `--fail-on` with `advisory`, `warning`, `error`, `none` |
 | Dashboard | `127.0.0.1:8765` by default |
 
@@ -249,7 +249,7 @@ go tool gruff-go analyse --generate-baseline gruff-baseline.json .
 go tool gruff-go analyse --baseline gruff-baseline.json .
 ```
 
-`analyse` also applies a root `gruff-baseline.json` without `--baseline`; pass `--no-baseline` to see every finding. Matching is count-aware and line-insensitive. `gruff.baseline.v3` records each reviewed finding under a 16-hex SHA-256 `identity` (tool language, rule ID, project-relative path, and symbol plus declaration ordinal or normalized message) and an occurrence `count`. Reviewed findings stay quiet after line or metric shifts, while extra duplicates past the recorded count report as new. Older `0.5` baselines fail closed until migrated with `gruff-go baseline --migrate-baseline`. The agent hook uses the same matcher for baseline and git-base new-only filtering.
+`analyse` also applies a root `gruff-baseline.json` without `--baseline`; pass `--no-baseline` to see every finding. Matching is count-aware and line-insensitive. `gruff.baseline.v4` records each reviewed finding under a 16-hex SHA-256 `identity` (tool language, rule ID, project-relative path, and symbol plus declaration ordinal or normalized message) and an occurrence `count`. Reviewed findings stay quiet after line or metric shifts, while extra duplicates past the recorded count report as new. Older `0.5` baselines fail closed until migrated with `gruff-go baseline --migrate-baseline`. A v3 baseline from `0.8.0` still loads, but [save its replacement to a separate file](UPGRADING.md#upgrade-a-go-v3-baseline). The agent hook uses the same matcher for baseline and git-base new-only filtering.
 
 Run `analyse . --generate-baseline` to save `gruff-baseline.json` at the project root. The next scan loads it automatically. In a folder shared with another Gruff tool, use a separate filename for each tool. For example, save with `--generate-baseline gruff-go-baseline.json` and load with `--baseline gruff-go-baseline.json`. Both paths start in the directory where you run the command.
 

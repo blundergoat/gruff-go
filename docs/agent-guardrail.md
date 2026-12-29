@@ -137,7 +137,7 @@ gruff-go analyse --generate-baseline gruff-baseline.json .
 gruff-go analyse --baseline gruff-baseline.json --fail-on advisory .
 ```
 
-Baseline and hook new-only filtering share one `gruff.baseline.v3` matcher: each entry stores a line-insensitive 16-hex SHA-256 `identity` and an occurrence `count`. A reviewed finding can move lines without resurfacing, and extra duplicates past the recorded count report as new. Non-v3 baselines fail closed until migrated with `gruff-go baseline --migrate-baseline`.
+Baseline and hook new-only filtering share one `gruff.baseline.v4` matcher: each entry stores a line-insensitive 16-hex SHA-256 `identity` and an occurrence `count`. A reviewed finding can move lines without resurfacing, and extra duplicates past the recorded count report as new. Baselines from `0.5` fail closed until migrated with `gruff-go baseline --migrate-baseline`. The hook also reads a v3 baseline and names the format it read in `run.baseline.schemaVersion`. It reports `baseline-review-required` when a v3 review of a shown finding [has to be checked again](../UPGRADING.md#upgrade-a-go-v3-baseline).
 
 ## How the rules serve the mission
 

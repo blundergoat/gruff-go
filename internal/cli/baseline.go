@@ -98,7 +98,7 @@ type baselineScanOptions struct {
 	paths      []string
 	outPath    string
 	// migratePath names a 0.5 baseline whose reviewed findings are carried into
-	// the v3 file at outPath; empty means generate from the scan alone.
+	// the new file at outPath; empty means generate from the scan alone.
 	migratePath string
 	// force permits dropping unchecked reviews and replacing a protected destination.
 	force               bool
@@ -130,6 +130,10 @@ func writeBaselineFromScan(opts baselineScanOptions, stdout, stderr io.Writer) i
 	root := scan.Run.WorkingDirectory
 	if opts.outPath == "" {
 		opts.outPath = filepath.Join(root, baseline.DefaultFilename)
+	}
+	if err := baseline.RequireSeparateDestination(opts.outPath); err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
 	}
 	if err := baseline.RequireOverwritableDefaultPath(opts.outPath, opts.force); err != nil {
 		fmt.Fprintln(stderr, err)

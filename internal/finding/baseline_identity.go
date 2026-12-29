@@ -97,14 +97,14 @@ func (f Finding) ComputeBaselineIdentityFor(toolLanguage string) (string, error)
 	if err != nil {
 		return "", err
 	}
-	hasher := sha256.New()
-	for index, field := range []string{toolLanguage, f.RuleID, f.File, subject} {
-		if index > 0 {
-			hasher.Write([]byte{0})
-		}
-		hasher.Write([]byte(field))
-	}
-	return hex.EncodeToString(hasher.Sum(nil))[:16], nil
+	return BaselineIdentityOf(toolLanguage, f.RuleID, f.File, subject), nil
+}
+
+// BaselineIdentityOf returns the first sixteen hex characters of the sha256 over toolLanguage, ruleID, path and subject, separated by NUL.
+// A saved review holds the same fields, so hashing them again shows whether its descriptive text can be trusted.
+func BaselineIdentityOf(toolLanguage, ruleID, path, subject string) string {
+	digest := sha256.Sum256([]byte(strings.Join([]string{toolLanguage, ruleID, path, subject}, "\x00")))
+	return hex.EncodeToString(digest[:])[:16]
 }
 
 // AssignSymbolOrdinals ranks each symbol-bearing finding's declaration among same-named declarations in its file.
@@ -124,15 +124,18 @@ func AssignSymbolOrdinals(findings []Finding, declarationPosition func(Finding) 
 // A listed declaration takes its slot whether or not it has a finding this run.
 // Without the inventory a clean earlier declaration takes no slot, so when it first warns it takes the later one's ordinal and stored review.
 //
+// Listed lines rank first, then unlisted ones, which have a slot only while they have a finding.
+// Ranking a warned variable among the functions of its name moved a later function's review as soon as someone fixed the variable.
+//
 // sameNamedPositions gives every same-named declaration line for a finding; lines below 1 are ignored, and nil ranks findings alone.
 // declarationPosition gives the line each finding's declaration begins on, and a position below 1 counts as line 1.
-// It returns a copy of findings with DeclarationPosition and SymbolOrdinal set on each symbol-bearing finding.
+// It returns a copy of findings with DeclarationPosition, SymbolOrdinal and OrdinalMoved set on each symbol-bearing finding.
 func AssignSymbolOrdinalsFromInventory(findings []Finding, declarationPosition func(Finding) int, sameNamedPositions func(Finding) []int) []Finding {
 	type symbolKey struct {
 		file   string
 		symbol string
 	}
-	positionsByKey := map[symbolKey][]int{}
+	listed, reported := map[symbolKey][]int{}, map[symbolKey][]int{}
 	positions := make([]int, len(findings))
 	for index, symbolFinding := range findings {
 		if symbolFinding.Symbol == "" {
@@ -145,20 +148,23 @@ func AssignSymbolOrdinalsFromInventory(findings []Finding, declarationPosition f
 		}
 		positions[index] = position
 		key := symbolKey{file: symbolFinding.File, symbol: symbolFinding.Symbol}
-		if !slices.Contains(positionsByKey[key], position) {
-			positionsByKey[key] = append(positionsByKey[key], position)
-		}
+		reported[key] = append(reported[key], position)
 		if sameNamedPositions == nil {
 			continue
 		}
 		for _, declared := range sameNamedPositions(symbolFinding) {
-			if declared >= 1 && !slices.Contains(positionsByKey[key], declared) {
-				positionsByKey[key] = append(positionsByKey[key], declared)
+			if declared >= 1 && !slices.Contains(listed[key], declared) {
+				listed[key] = append(listed[key], declared)
 			}
 		}
 	}
-	for key := range positionsByKey {
-		slices.Sort(positionsByKey[key])
+	ranked, v3Ranked := map[symbolKey][]int{}, map[symbolKey][]int{}
+	for key, lines := range reported {
+		slices.Sort(lines)
+		slices.Sort(listed[key])
+		unlisted := slices.DeleteFunc(slices.Compact(lines), func(line int) bool { return slices.Contains(listed[key], line) })
+		ranked[key] = slices.Concat(listed[key], unlisted)
+		v3Ranked[key] = slices.Sorted(slices.Values(ranked[key]))
 	}
 	assigned := make([]Finding, len(findings))
 	copy(assigned, findings)
@@ -168,7 +174,8 @@ func AssignSymbolOrdinalsFromInventory(findings []Finding, declarationPosition f
 		}
 		key := symbolKey{file: assigned[index].File, symbol: assigned[index].Symbol}
 		assigned[index].DeclarationPosition = positions[index]
-		assigned[index].SymbolOrdinal = slices.Index(positionsByKey[key], positions[index]) + 1
+		assigned[index].SymbolOrdinal = slices.Index(ranked[key], positions[index]) + 1
+		assigned[index].OrdinalMoved = slices.Index(v3Ranked[key], positions[index])+1 != assigned[index].SymbolOrdinal
 	}
 	return assigned
 }
@@ -201,6 +208,7 @@ func EnsureSymbolOrdinals(findings []Finding) []Finding {
 		if ranked[symbolKey{file: fallback[index].File, symbol: fallback[index].Symbol}] {
 			fallback[index].SymbolOrdinal = findings[index].SymbolOrdinal
 			fallback[index].DeclarationPosition = findings[index].DeclarationPosition
+			fallback[index].OrdinalMoved = findings[index].OrdinalMoved
 		}
 	}
 	return fallback

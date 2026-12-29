@@ -209,6 +209,35 @@ func TestAnEarlierCleanDeclarationKeepsItsOrdinalSlot(t *testing.T) {
 	}
 }
 
+// TestAnEditedV3RowLeavesOnlyFirstDeclarationsTrusted removes the description of one v3 row.
+//
+// That row could have named a variable, so no later declaration can be matched. A review on a first declaration still applies.
+// Returns no value.
+func TestAnEditedV3RowLeavesOnlyFirstDeclarationsTrusted(t *testing.T) {
+	run := []finding.Finding{ordinary("Process", 10), ordinary("Process", 20), ordinary("Other", 30)}
+	file, err := FromFindingsAt(run, stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.SchemaVersion = "gruff.baseline.v3"
+	result, err := Apply(run, file)
+	if err != nil || result.UnchangedCount() != 3 {
+		t.Fatalf("described rows: %d unchanged, %v; want all three", result.UnchangedCount(), err)
+	}
+	for index := range file.Occurrences {
+		if file.Occurrences[index].Subject == "Other#1" {
+			file.Occurrences[index].Subject = ""
+		}
+	}
+	result, err = Apply(run, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Findings) != 1 || result.Findings[0].Location.Line != 20 || result.ResolvedCount() != 0 {
+		t.Fatalf("visible = %#v, resolved = %d; want only the second Process", result.Findings, result.ResolvedCount())
+	}
+}
+
 // TestCollisionSuppressesNothingAndIsNamed forces the defect the ordinal prevents by handing two declarations the same ordinal.
 //
 // It expects both findings counted as collisions, so neither is suppressed, and one diagnostic naming the process#1 subject.
@@ -317,7 +346,7 @@ func TestForeignBaselineIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	file.ToolLanguage = "ts"
-	if _, err := Apply([]finding.Finding{ordinary("process", 10)}, file); err == nil || !strings.Contains(err.Error(), "written by ts") {
+	if _, err := Apply([]finding.Finding{ordinary("process", 10)}, file); err == nil || !strings.Contains(err.Error(), "written by gruff-ts") {
 		t.Fatalf("apply = %v, want refusal naming ts", err)
 	}
 }
@@ -629,6 +658,34 @@ func TestDefaultPathProtectionKeepsTheRetreatCopy(t *testing.T) {
 	}
 	if err := RequireOverwritableDefaultPath(defaultPath, false); err != nil {
 		t.Fatalf("regenerating v3 over v3 must be allowed: %v", err)
+	}
+}
+
+// TestAnotherToolsBaselineIsNamedInEitherFormat saves over and reads a TypeScript file, in the shared format and in its own newer one.
+//
+// Each refusal names the writer and suggests a separate filename, never a 0.5 migration, and leaves the file as it was.
+// Returns no value.
+func TestAnotherToolsBaselineIsNamedInEitherFormat(t *testing.T) {
+	for _, schema := range []string{"gruff.baseline.v3", "gruff.baseline.v4"} {
+		path := filepath.Join(t.TempDir(), DefaultFilename)
+		saved := []byte(`{"schemaVersion":"` + schema + `","toolLanguage":"ts","generatedAt":"2026-12-28T08:10:45Z","occurrences":[],"sensitive":{"eligible":false,"reason":"x","counts":{"total":0,"byRule":{}}}}`)
+		if err := os.WriteFile(path, saved, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		file, readErr := Load(path)
+		if readErr == nil {
+			_, readErr = Apply(nil, file)
+		}
+		_, typedErr := PriorReviews(path, false)
+		for action, err := range map[string]error{"save": RequireOverwritableDefaultPath(path, false), "save to a typed path": typedErr, "read": readErr} {
+			if err == nil || !strings.Contains(err.Error(), "written by gruff-ts") ||
+				!strings.Contains(err.Error(), "separate filename") || strings.Contains(err.Error(), "migrate") {
+				t.Errorf("%s over %s = %v, want the writer and a separate filename", action, schema, err)
+			}
+		}
+		if kept, err := os.ReadFile(path); err != nil || !bytes.Equal(kept, saved) {
+			t.Errorf("a refusal changed the %s file: %v", schema, err)
+		}
 	}
 }
 
