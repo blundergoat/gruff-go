@@ -50,7 +50,7 @@ gruff-go parses code with the Go it was built with. To scan code that declares g
 Pin the [published version](https://github.com/blundergoat/gruff-go/tags) as a project tool.
 
 ```bash
-go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0
+go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.9.0
 go tool gruff-go summary .
 ```
 
