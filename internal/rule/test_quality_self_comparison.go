@@ -15,13 +15,13 @@ import (
 // SelfComparisonRule reports reflexive equality checks on the same binding in runnable Go tests.
 type SelfComparisonRule struct{}
 
-// Definition returns this opt-in parser rule's catalogue entry and remediation for independent expectations.
+// Definition returns this parser rule's catalogue entry and remediation for independent expectations.
 func (SelfComparisonRule) Definition() Definition {
 	return Definition{
 		ID: "test-quality.self-comparison", Title: "Testify equality compares a value with itself",
 		Description: "Flags Testify Equal or Equalf calls comparing the same variable or constant whose type is inferred from a string, integer or rune literal in this file.",
 		Pillar:      finding.PillarTestQuality, Severity: finding.SeverityWarning, Confidence: finding.ConfidenceHigh,
-		Capability: CapabilityParser, DefaultEnabled: false, Tags: []string{"tests"},
+		Capability: CapabilityParser, DefaultEnabled: true, Tags: []string{"tests"},
 		Remediation: "Preserve the expected value before reading the actual result, and compare the two.",
 	}
 }

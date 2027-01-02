@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Opt in to `maintainability.exit-before-deferred-cleanup` to find failed commands that skip deferred temporary file removal. Run `go tool gruff-go analyse --include-rule maintainability.exit-before-deferred-cleanup --fail-on none .` to check just this rule.
+- Opt in to `test-quality.unread-case-field` to find Go test tables that vary an input or expected result without reading it. Run `go tool gruff-go analyse --include-rule test-quality.unread-case-field --fail-on none .` to check just this rule.
+
+### Changed
+
+- Go scans parse files in parallel and reuse the edited file when checking its package. This shortens full scans and edit checks in large packages.
+- **BREAKING:** `docs.missing-return-doc` now asks how a lookup signals a miss when the code returns `nil, nil` after searching the fetched rows. A comment that explains only a miss or only a failure can now fail an advisory gate. Describe both outcomes to clear the finding.
+- **BREAKING:** `test-quality.self-comparison` now warns by default about Testify assertions that compare a string or integer with itself.
+  A gate that fails on warnings can now fail after upgrading. To opt out, set `rules.test-quality.self-comparison.enabled` to `false`.
+
+### Fixed
+
+- `security.request-controlled-url` warns again when a type switch or a nested loop’s post statement replaces a fixed address with request data.
+
 ## v0.9.0 - 2026-12-30
 
 ### Added

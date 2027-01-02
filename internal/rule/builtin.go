@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/parser"
@@ -77,6 +78,10 @@ func (r FileLengthRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Findi
 	maxLines := r.maxLines()
 	// Non-Go inputs use their own checks and never show a Go file-length finding.
 	if unit.File.Type != source.FileTypeGo {
+		return nil
+	}
+	// A file with no more lines than the limit cannot have more substantive ones, which spares most files the comment masking.
+	if strings.Count(unit.Source, "\n") < maxLines {
 		return nil
 	}
 	codeLines := substantiveLineNumbers(unit)
@@ -639,6 +644,9 @@ func (r SensitiveDataRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Fi
 		if unit.File.Type != source.FileTypeGo && textLineIsComment(line) {
 			continue
 		}
+		if !mayAssignSecret(line) {
+			continue
+		}
 		// A line can hold several assignments, so a harmless first value must not hide a real key behind it.
 		for _, span := range secretPattern.FindAllStringSubmatchIndex(line, -1) {
 			match := line[span[2]:span[3]]
@@ -670,6 +678,65 @@ func (r SensitiveDataRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.Fi
 		}
 	}
 	return findings
+}
+
+// secretKeyEndings are the words every alternative of secretKeyPattern ends with.
+var secretKeyEndings = []string{"key", "token", "secret", "authorization", "bearer", "password"}
+
+// mayAssignSecret reports false only for a line that secretPattern cannot match, so that most lines skip the regular expression.
+//
+// It looks for a key ending right before := , = or : and, behind it, a Bearer prefix or 20 token characters.
+// A line with a byte outside ASCII always reports true, because case folding gives k and s further spellings.
+func mayAssignSecret(line string) bool {
+	for index := 0; index < len(line); index++ {
+		switch character := line[index]; {
+		case character >= utf8.RuneSelf:
+			return true
+		case character != '=' && character != ':':
+			continue
+		}
+		if !endsWithSecretKey(strings.TrimRight(line[:index], " \t\n\f\r")) {
+			continue
+		}
+		if startsSecretValue(line[index+1:]) || (line[index] == ':' && strings.HasPrefix(line[index+1:], "=") && startsSecretValue(line[index+2:])) {
+			return true
+		}
+	}
+	return false
+}
+
+// endsWithSecretKey reports whether text ends with one of secretKeyEndings in any ASCII letter case.
+func endsWithSecretKey(text string) bool {
+	for _, ending := range secretKeyEndings {
+		if len(text) >= len(ending) && strings.EqualFold(text[len(text)-len(ending):], ending) {
+			return true
+		}
+	}
+	return false
+}
+
+// startsSecretValue reports whether value, the text after a separator, can hold the 20 token characters secretPattern asks for.
+func startsSecretValue(value string) bool {
+	value = strings.TrimLeft(value, " \t\n\f\r")
+	if value != "" && (value[0] == '"' || value[0] == '\'') {
+		value = value[1:]
+	}
+	if len(value) >= len("bearer") && strings.EqualFold(value[:len("bearer")], "bearer") {
+		return true
+	}
+	if len(value) < 20 {
+		return false
+	}
+	for index := range 20 {
+		character := value[index]
+		switch {
+		case 'a' <= character|0x20 && character|0x20 <= 'z', '0' <= character && character <= '9',
+			character == '_', character == '.', character == '/', character == '+', character == '=', character == '-':
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // goSecretAssignmentLooksLiteral keeps the generic secret rule focused on literals in Go code.

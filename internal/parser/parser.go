@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/blundergoat/gruff-go/internal/source"
+	"github.com/blundergoat/gruff-go/internal/workers"
 )
 
 // ScanGoTokens calls visit for each lexical token in text, passing its byte offset.
@@ -61,7 +62,8 @@ type Unit struct {
 	Source string
 	// AST is the parsed Go syntax tree; nil for non-Go files and Go files kept as raw text by the deep-scan budget.
 	AST *ast.File
-	// FileSet is the position information backing AST; nil when AST is nil.
+	// FileSet belongs to this AST alone and is nil when AST is nil.
+	// Resolve token positions within their own unit before comparing locations across files.
 	FileSet *token.FileSet
 	// LineCount is the total line count of Source.
 	LineCount int
@@ -126,69 +128,82 @@ func Parse(files []source.File) ([]Unit, []Diagnostic) {
 //
 // When budget is enabled, a Go file over MaxLines lines or MaxBytes bytes keeps no AST and gets a non-fatal bounded-deep-scan Diagnostic.
 //
-// It returns a Unit for every file that was read, except Go files that failed to parse, in input order, with all parsed ASTs sharing one FileSet.
+// It returns a Unit for every file that was read, except Go files that failed to parse, in input order.
+// Each parsed AST has its own FileSet. Token positions from different files can overlap.
 // The diagnostics hold one entry per unreadable file, per parser error and per over-budget file, and are empty, never nil, when none occurred.
 func ParseWithBudget(files []source.File, budget DeepScanBudget) ([]Unit, []Diagnostic) {
+	type parsedFile struct {
+		unit        Unit
+		kept        bool
+		diagnostics []Diagnostic
+	}
+	parsed := make([]parsedFile, len(files))
+	workers.Each(len(files), func(index int) {
+		unit, kept, diagnostics := parseFile(files[index], budget)
+		parsed[index] = parsedFile{unit: unit, kept: kept, diagnostics: diagnostics}
+	})
 	units := make([]Unit, 0, len(files))
 	diagnostics := []Diagnostic{}
-	fset := token.NewFileSet()
-
-	for _, file := range files {
-		data, err := os.ReadFile(file.AbsPath)
-		// A file deleted or made unreadable after discovery gets a read failed diagnostic and no Unit; the remaining files still parse.
-		if err != nil {
-			diagnostics = append(diagnostics, Diagnostic{
-				File:    file.Path,
-				Message: "read failed: " + err.Error(),
-			})
-			continue
+	for _, file := range parsed {
+		if file.kept {
+			units = append(units, file.unit)
 		}
-		sourceText := string(data)
-		unit := Unit{
-			File:      file,
-			Source:    sourceText,
-			LineCount: countLines(sourceText),
-		}
-		if file.Type != source.FileTypeGo {
-			units = append(units, unit)
-			continue
-		}
-		// The Go toolchain rejects a NUL byte, so the file becomes a fatal diagnostic at that byte before the budget can keep it as raw text.
-		if offset := bytes.IndexByte(data, 0); offset >= 0 {
-			prefix := data[:offset]
-			diagnostics = append(diagnostics, Diagnostic{
-				File:    file.Path,
-				Line:    bytes.Count(prefix, []byte{'\n'}) + 1,
-				Column:  offset - bytes.LastIndexByte(prefix, '\n'),
-				Message: "Go source contains a NUL byte.",
-			})
-			continue
-		}
-		// An oversized Go file, such as a large generated file, skips AST rules; its NonFatal diagnostic does not invalidate the run.
-		if budget.Enabled && (unit.LineCount > budget.MaxLines || len(data) > budget.MaxBytes) {
-			diagnostics = append(diagnostics, Diagnostic{
-				Type:     BoundedDeepScanDiagnosticType,
-				File:     file.Path,
-				Line:     1,
-				NonFatal: true,
-				Message:  fmt.Sprintf("path=%s; lines=%d; bytes=%d; maxLines=%d; maxBytes=%d; override=%s. Text-level rules (size, sensitive-data, config) still ran; masking, block parsing, AST walking, and other deep script analysis were skipped.", file.Path, unit.LineCount, len(data), budget.MaxLines, budget.MaxBytes, budget.Override),
-			})
-			units = append(units, unit)
-			continue
-		}
-		parsed, err := stdparser.ParseFile(fset, file.AbsPath, data, stdparser.ParseComments)
-		// A syntax error, such as a missing closing brace, lands here: the file gets no Unit and one diagnostic per parser error.
-		if err != nil {
-			diagnostics = append(diagnostics, parseDiagnostics(file.Path, err)...)
-			continue
-		}
-		unit.AST = parsed
-		unit.FileSet = fset
-		unit.Functions = functions(fset, parsed)
-		units = append(units, unit)
+		diagnostics = append(diagnostics, file.diagnostics...)
 	}
-
 	return units, diagnostics
+}
+
+// parseFile reads and parses one file under budget, with its own FileSet so that files can be parsed at the same moment.
+//
+// It returns the unit and true, or false when the file could not be read or parsed, with the diagnostics for that file.
+func parseFile(file source.File, budget DeepScanBudget) (Unit, bool, []Diagnostic) {
+	data, err := os.ReadFile(file.AbsPath)
+	// A file deleted or made unreadable after discovery gets a read failed diagnostic and no Unit; the remaining files still parse.
+	if err != nil {
+		return Unit{}, false, []Diagnostic{{
+			File:    file.Path,
+			Message: "read failed: " + err.Error(),
+		}}
+	}
+	sourceText := string(data)
+	unit := Unit{
+		File:      file,
+		Source:    sourceText,
+		LineCount: countLines(sourceText),
+	}
+	if file.Type != source.FileTypeGo {
+		return unit, true, nil
+	}
+	// The Go toolchain rejects a NUL byte, so the file becomes a fatal diagnostic at that byte before the budget can keep it as raw text.
+	if offset := bytes.IndexByte(data, 0); offset >= 0 {
+		prefix := data[:offset]
+		return Unit{}, false, []Diagnostic{{
+			File:    file.Path,
+			Line:    bytes.Count(prefix, []byte{'\n'}) + 1,
+			Column:  offset - bytes.LastIndexByte(prefix, '\n'),
+			Message: "Go source contains a NUL byte.",
+		}}
+	}
+	// An oversized Go file, such as a large generated file, skips AST rules; its NonFatal diagnostic does not invalidate the run.
+	if budget.Enabled && (unit.LineCount > budget.MaxLines || len(data) > budget.MaxBytes) {
+		return unit, true, []Diagnostic{{
+			Type:     BoundedDeepScanDiagnosticType,
+			File:     file.Path,
+			Line:     1,
+			NonFatal: true,
+			Message:  fmt.Sprintf("path=%s; lines=%d; bytes=%d; maxLines=%d; maxBytes=%d; override=%s. Text-level rules (size, sensitive-data, config) still ran; masking, block parsing, AST walking, and other deep script analysis were skipped.", file.Path, unit.LineCount, len(data), budget.MaxLines, budget.MaxBytes, budget.Override),
+		}}
+	}
+	fset := token.NewFileSet()
+	parsed, err := stdparser.ParseFile(fset, file.AbsPath, data, stdparser.ParseComments)
+	// A syntax error, such as a missing closing brace, lands here: the file gets no Unit and one diagnostic per parser error.
+	if err != nil {
+		return Unit{}, false, parseDiagnostics(file.Path, err)
+	}
+	unit.AST = parsed
+	unit.FileSet = fset
+	unit.Functions = functions(fset, parsed)
+	return unit, true, nil
 }
 
 // parseDiagnostics converts a parser error or error list into per-file diagnostics with literal tokens sanitized.

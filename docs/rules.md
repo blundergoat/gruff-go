@@ -1,12 +1,12 @@
 # Rule Catalog
 
-`gruff-go` ships **80 rules** across **10 pillars**. **61 rules are enabled by default** and 19 rules are opt-in. Projects can disable default rules via `selection.excludeRules` or `rules.<id>.enabled: false`, and can enable opt-in rules with `rules.<id>.enabled: true`.
+`gruff-go` ships **82 rules** across **10 pillars**. **62 rules are enabled by default** and 20 rules are opt-in. Projects can disable default rules via `selection.excludeRules` or `rules.<id>.enabled: false`, and can enable opt-in rules with `rules.<id>.enabled: true`.
 
-Opt-in rules: `complexity.cyclomatic`, `dead-code.unused-private-const`, `dead-code.unused-private-type`, `dead-code.unused-private-var`, `modernisation.ioutil-deprecated`, `naming.acronym-case`, `naming.get-prefix`, `naming.package-stutter`, `naming.package-underscore`, `naming.receiver-consistency`, `sensitive-data.aws-access-key`, `sensitive-data.connection-string`, `sensitive-data.gcp-service-account`, `sensitive-data.github-token`, `sensitive-data.google-api-key`, `sensitive-data.phi-pattern`, `sensitive-data.pii-pattern`, `test-quality.self-comparison`, `test-quality.static-analysis-redundant-test`.
+Opt-in rules: `complexity.cyclomatic`, `dead-code.unused-private-const`, `dead-code.unused-private-type`, `dead-code.unused-private-var`, `maintainability.exit-before-deferred-cleanup`, `modernisation.ioutil-deprecated`, `naming.acronym-case`, `naming.get-prefix`, `naming.package-stutter`, `naming.package-underscore`, `naming.receiver-consistency`, `sensitive-data.aws-access-key`, `sensitive-data.connection-string`, `sensitive-data.gcp-service-account`, `sensitive-data.github-token`, `sensitive-data.google-api-key`, `sensitive-data.phi-pattern`, `sensitive-data.pii-pattern`, `test-quality.static-analysis-redundant-test`, `test-quality.unread-case-field`.
 
 Print the live registry any time with `gruff-go list-rules` (text) or `gruff-go list-rules --format json` (full metadata including thresholds, severities, capability labels, and any documented `falsePositiveShapes`). The listing is always the built-in release defaults; a project `.gruff-go.yaml` is validated but its overrides are not shown.
 
-The first summary sentence, the `Opt-in rules:` line, catalog rows, `### <rule-id>` headings, and exact `Pillar`, `Default severity`, `Default-enabled`, `Threshold`, `Confidence`, `Capability`, and `Tags` bullets form a narrow structured authoring contract. Tests compare those markers with the built-in no-config registry, including counts and the exact opt-in set. Keep both the catalog row and per-rule bullets in the same change as intentional registry metadata updates. Descriptions, remediation, examples, options, secondary pillars, and other explanatory prose remain free-form and are not parsed by this contract.
+The first summary sentence, the `Opt-in rules:` line, catalog rows, `### <rule-id>` headings, and exact `Pillar`, `Default severity`, `Default-enabled`, `Threshold`, `Confidence`, `Capability`, and `Tags` bullets form a narrow structured authoring contract. Tests compare those markers with the built-in no-config registry, including counts and the exact opt-in set. Keep both the catalog row and per-rule bullets in the same change as intentional registry metadata updates. Each rule section must also reproduce every `falsePositiveShapes` description and mitigation exactly. Other explanatory prose, examples and options remain free-form.
 
 ## Rule reference
 
@@ -37,6 +37,7 @@ Generated Go files are skipped by default when their leading comments contain bo
 | [`docs.suppression-without-rationale`](#docssuppression-without-rationale) | documentation | advisory | parser | - | `nolint` and `nosec` suppression comments that do not explain why the suppression is intentional. |
 | [`docs.unexported-function-comment`](#docsunexported-function-comment) | documentation | advisory | parser | - | Unexported functions and methods without a doc comment. |
 | [`maintainability.context-todo-production`](#maintainabilitycontext-todo-production) | maintainability | advisory | parser | - | `context.TODO()` calls in production files. |
+| [`maintainability.exit-before-deferred-cleanup`](#maintainabilityexit-before-deferred-cleanup) | maintainability | warning | parser | - | A command exits on failure before removing its temporary file. |
 | [`maintainability.ignored-error`](#maintainabilityignored-error) | maintainability | advisory | parser | - | Error-looking values assigned directly to the blank identifier. |
 | [`maintainability.log-fatal-library`](#maintainabilitylog-fatal-library) | maintainability | advisory | parser | - | `log.Fatal*` and `os.Exit` calls outside command entrypoints and tests. |
 | [`maintainability.loop-variable-address`](#maintainabilityloop-variable-address) | maintainability | advisory | parser | - | Storing, sending, or appending the address of a range variable copy. |
@@ -98,6 +99,7 @@ Generated Go files are skipped by default when their leading comments contain bo
 | [`test-quality.sleep-in-test`](#test-qualitysleep-in-test) | test-quality | advisory | parser | - | `time.Sleep` calls that wait a written-out time for work the test started. |
 | [`test-quality.static-analysis-redundant-test`](#test-qualitystatic-analysis-redundant-test) | test-quality | advisory | parser | - | Opt-in candidate for test assertions that restate parser-visible code-shape facts. |
 | [`test-quality.tempdir-misuse`](#test-qualitytempdir-misuse) | test-quality | advisory | parser | - | `os.MkdirTemp("", …)` and `ioutil.TempDir("", …)` in tests where `t.TempDir()` is available. |
+| [`test-quality.unread-case-field`](#test-qualityunread-case-field) | test-quality | warning | parser | - | Opt-in check for varying test case fields that the test never reads. |
 
 Default size thresholds are production-oriented and stay unchanged for `_test.go` files. When a size rule defaults to `warning` or `error` (`size.function-length`, `size.file-length`), findings in `_test.go` files keep the same threshold, message, metadata, fingerprint identity, and catalogue confidence, but soften severity to `advisory` so table-driven and integration-test bulk does not carry production exit-code weight. Advisory defaults such as `size.parameter-count` are already advisory, and explicit severity overrides in config apply to test files as configured.
 
@@ -420,6 +422,9 @@ An alternative such as “or an error” describes the failure case and does not
 Explain errors separately. “Returns an error when the file is missing” describes the error alone, while “returns the error message” describes a value.
 Naming the error result, using a failure word such as `fails`, or returning a Go error by name also counts, as in “returns `ErrCacheMiss` when the key is absent”. The rule reports at most one finding per callable.
 
+For a direct lookup, explain how callers can tell a miss from a failed request. For example, “Returns the milestone by title, nil on a miss, or an error if the API request fails.”
+Gruff checks for this distinction when the function returns a matching row, propagates the fetch error and returns `nil, nil` after searching all rows. It skips the extra check for delegated lookups and ambiguous exits. “Without error” alone leaves the failure case unexplained.
+
 **Remediation.** Explain what each result means, including any special meaning of nil. If the call can fail, say when it returns an error. If it returns no value, say so and describe what it does.
 
 **Known precision limit.** A doc comment can explain the result with a verb the rule does not know, or in a language other than English, so the prose is not recognised as describing it. Keep the accurate summary. Spell out what the call returns and when it can fail. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
@@ -473,6 +478,40 @@ Flags unexported functions and methods, including exported methods on unexported
 Flags `context.TODO()` calls in production files. Test files, files that import `testing`, `testdata`, and example paths are skipped. The rule reports static evidence only: it does not claim cancellation is broken, only that ownership is still expressed as a TODO placeholder in production code.
 
 **Remediation.** Accept a caller-provided context or use a documented bootstrap context where cancellation is intentionally unavailable.
+
+### `maintainability.exit-before-deferred-cleanup`
+
+- **Pillar:** maintainability
+- **Default severity:** warning
+- **Default-enabled:** no
+- **Confidence:** medium
+- **Capability:** parser
+- **Tags:** `errors`, `lifecycle`
+
+In a Go command, `os.Exit(1)` skips deferred calls. If a command fails after you defer `os.Remove(file.Name())`, the temporary file can stay on disk even if you closed it.
+
+Run just this check with `go tool gruff-go analyse --include-rule maintainability.exit-before-deferred-cleanup --fail-on none .`.
+
+**Remediation.** Return the failure status from the function that created the file. Let the caller exit after the deferred removal runs. For example, replace an exit in the failed command branch with `return 1` and pass the status to `main`.
+
+```go
+func main() { os.Exit(install()) }
+
+func install() int {
+    file, err := os.CreateTemp("", "installer-*")
+    if err != nil {
+        return 1
+    }
+    defer os.Remove(file.Name())
+    // Write and close the file before running the installer.
+    if err := runInstaller(file.Name()); err != nil {
+        return 1
+    }
+    return 0
+}
+```
+
+**Known precision limit.** This check follows one local file at a time in a named function in `package main`. It looks for a direct `os.Exit` with a nonzero integer literal. It skips uncertain branches, reassigned files and visible child handoffs. A helper can remove the file through a path saved elsewhere. Check who owns the path and whether the helper already attempted removal before changing the exit.
 
 ### `maintainability.ignored-error`
 
@@ -1519,12 +1558,12 @@ The rule recognises the common `tc := tc` pattern as the local evidence that cap
 
 - **Pillar:** test-quality
 - **Default severity:** warning
-- **Default-enabled:** no
+- **Default-enabled:** yes
 - **Confidence:** high
 - **Capability:** parser
 - **Tags:** `tests`
 
-This opt-in rule checks Testify’s `assert.Equal`, `assert.Equalf`, `require.Equal` and `require.Equalf`, including package aliases. It reports two references to the same variable or constant declared in the file with a string, integer or rune literal and no explicit type. It skips shadowed imports, repeated calls and other initializers. Precision is unmeasured.
+This rule checks Testify’s `assert.Equal`, `assert.Equalf`, `require.Equal` and `require.Equalf`, including package aliases. It reports two references to the same variable or constant declared in the file with a string, integer or rune literal and no explicit type. It skips shadowed imports, repeated calls and other initializers. Precision is unmeasured.
 
 Save the expected value before reading the result. If a test overwrites `content` with a page readback, `assert.Equal(t, content, content)` accepts any page.
 
@@ -1583,6 +1622,31 @@ A directory that visibly holds a Unix socket is not reported, because the long p
 
 **Known precision limit.** A directory that needs a short path for a Unix socket is still reported when neither the call, the code that uses the directory, nor a comment beside the call mentions a socket. Keep the short directory, say in a comment beside the call why `t.TempDir` does not fit, and make cleanup explicit with `os.RemoveAll`. The same guidance is available as structured `falsePositiveShapes` metadata from `list-rules --format json`.
 
+### `test-quality.unread-case-field`
+
+- **Pillar:** test-quality
+- **Default severity:** warning
+- **Default-enabled:** no
+- **Confidence:** medium
+- **Capability:** parser
+- **Tags:** `tests`
+
+Run this check on its own from the module root.
+
+```sh
+go tool gruff-go analyse --include-rule test-quality.unread-case-field --fail-on none .
+```
+
+A table can offer several inputs while the test runs the same setup each time. In NATS, `TestSublistMatchWithEmptyTokens` sets `cache` to both `true` and `false`, but calls `NewSublist(true)` in both subtests. Changing that call to `NewSublist(test.cache)` exercises both settings.
+
+The warning points to the field declaration. It requires at least two different expressions supplied for that field in a local array or slice of anonymous structs. The table can appear directly in the range loop or in a local variable used only by that loop. Keyed and positional rows both work. An omitted value does not count as a second value.
+
+A read inside a callback counts. A different variable with the same name does not. The check skips common case labels, fields marked for manual review and tables where the whole row is passed along or copied.
+
+**Remediation.** Use the field in setup or an assertion. If an expected value has become obsolete, remove the field and its values.
+
+**Known precision limit.** A table can carry values for a person to check by hand. Mark the field with a comment explaining the manual check. Before removing a field, check whether its initializer does work such as registering a mock expectation. Preserve that setup.
+
 ## Confidence evidence
 
 A rule's confidence follows its measured precision: high at an error-adjusted score of 0.85 or more, medium from 0.70, low below, and a raise needs the lower bound of its 95% interval to clear the new band. Every finding carries its rule's confidence. These default-on rules have no measurement that sets their confidence, so the value below is inherited, not measured:
@@ -1630,6 +1694,7 @@ A rule's confidence follows its measured precision: high at an error-adjusted sc
 | `test-quality.empty-test` | high | too-few |
 | `test-quality.fatal-in-goroutine` | high | unmeasured |
 | `test-quality.parallel-range-capture` | medium | unmeasured |
+| `test-quality.self-comparison` | high | unmeasured |
 
 ## Configuring rules
 

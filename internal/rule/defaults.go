@@ -65,6 +65,7 @@ func defaultMaintainabilityUnitRules() []UnitRule {
 	return []UnitRule{
 		IgnoredErrorRule{},
 		ContextTODOProductionRule{},
+		ExitBeforeDeferredCleanupRule{},
 		LogFatalLibraryRule{},
 		LoopVariableAddressRule{},
 		IoutilDeprecatedRule{},
@@ -190,6 +191,7 @@ func defaultTestQualityUnitRules() []UnitRule {
 		TempDirMisuseRule{},
 		SleepInTestRule{},
 		SelfComparisonRule{},
+		UnreadCaseFieldRule{},
 	}
 }
 

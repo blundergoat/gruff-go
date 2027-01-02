@@ -6,6 +6,8 @@ package source
 
 import (
 	"bufio"
+	"errors"
+	"io"
 	"os"
 	"strings"
 )
@@ -19,7 +21,11 @@ import (
 // It reports false for empty source or any nonblank, non-comment line without the "package " prefix, even after both markers.
 // A line opening with /* is kept whole, so text after that comment on the same line, even a package clause, also counts.
 func HasGeneratedGoHeader(source string) bool {
-	scanner := bufio.NewScanner(strings.NewReader(source))
+	return hasGeneratedHeader(bufio.NewScanner(strings.NewReader(source)))
+}
+
+// hasGeneratedHeader applies HasGeneratedGoHeader to the lines scanner yields, reading no further than the header needs.
+func hasGeneratedHeader(scanner *bufio.Scanner) bool {
 	inBlockComment := false
 	var leadingComments strings.Builder
 	for scanner.Scan() {
@@ -61,12 +67,24 @@ func HasGeneratedGoHeader(source string) bool {
 // isGeneratedGo reads the Go file at path and applies the shared generated-code header contract.
 //
 // It reports true when HasGeneratedGoHeader finds both the generated and do not edit markers in the file's leading comments.
-// It reports false when os.ReadFile fails on path, such as a file deleted mid-run, so an unreadable file is never classed as generated.
+// It reports false if opening or reading the file fails, leaving the file in scope for read diagnostics.
 func isGeneratedGo(path string) bool {
 	// #nosec G304 -- scanner intentionally opens files selected by discovery.
-	data, err := os.ReadFile(path)
+	file, err := os.Open(path)
 	if err != nil {
 		return false
 	}
-	return HasGeneratedGoHeader(string(data))
+	defer file.Close()
+	scanner := bufio.NewScanner(file)
+	marked := hasGeneratedHeader(scanner)
+	// A read that fails partway leaves the file in scope, as a file that cannot be opened does.
+	if err := scanner.Err(); err != nil && !errors.Is(err, bufio.ErrTooLong) {
+		return false
+	}
+	if !marked {
+		return false
+	}
+	// A generated file skips parsing. Check the unread tail for I/O errors before excluding it.
+	_, err = io.Copy(io.Discard, file)
+	return err == nil
 }

@@ -147,24 +147,42 @@ func (f Finding) ComputeStableIdentity() string {
 // It returns the encoded object; secondaryPillars and metadata are always present, and an unset tier or stableIdentity is filled in.
 // It fails with the json.Marshal error and nil bytes when any field cannot be encoded, such as a channel or NaN float in Metadata.
 func (f Finding) MarshalJSON() ([]byte, error) {
-	payload := struct {
-		RuleID           string         `json:"ruleId"`
-		Message          string         `json:"message"`
-		File             string         `json:"file"`
-		Line             int            `json:"line"`
-		EndLine          *int           `json:"endLine,omitempty"`
-		Column           *int           `json:"column,omitempty"`
-		Symbol           *string        `json:"symbol,omitempty"`
-		Severity         Severity       `json:"severity"`
-		Pillar           Pillar         `json:"pillar"`
-		SecondaryPillars []Pillar       `json:"secondaryPillars"`
-		Tier             string         `json:"tier"`
-		Confidence       Confidence     `json:"confidence"`
-		Remediation      string         `json:"remediation"`
-		Fingerprint      string         `json:"fingerprint"`
-		StableIdentity   string         `json:"stableIdentity"`
-		Metadata         map[string]any `json:"metadata"`
-	}{
+	return json.Marshal(f.machineObject())
+}
+
+// machineObject is the canonical v3 JSON shape of one finding.
+type machineObject struct {
+	RuleID           string         `json:"ruleId"`
+	Message          string         `json:"message"`
+	File             string         `json:"file"`
+	Line             int            `json:"line"`
+	EndLine          *int           `json:"endLine,omitempty"`
+	Column           *int           `json:"column,omitempty"`
+	Symbol           *string        `json:"symbol,omitempty"`
+	Severity         Severity       `json:"severity"`
+	Pillar           Pillar         `json:"pillar"`
+	SecondaryPillars []Pillar       `json:"secondaryPillars"`
+	Tier             string         `json:"tier"`
+	Confidence       Confidence     `json:"confidence"`
+	Remediation      string         `json:"remediation"`
+	Fingerprint      string         `json:"fingerprint"`
+	StableIdentity   string         `json:"stableIdentity"`
+	Metadata         map[string]any `json:"metadata"`
+}
+
+// MachineObjects projects findings into the shape MarshalJSON writes, so an encoder can write a long list without a marshaler call for each.
+// It returns one object per finding in order, and an empty non-nil slice when findings is empty.
+func MachineObjects(findings []Finding) any {
+	objects := make([]machineObject, len(findings))
+	for index, item := range findings {
+		objects[index] = item.machineObject()
+	}
+	return objects
+}
+
+// machineObject returns the canonical v3 JSON fields for this finding.
+func (f Finding) machineObject() machineObject {
+	return machineObject{
 		RuleID:           f.RuleID,
 		Message:          f.Message,
 		File:             f.File,
@@ -182,7 +200,6 @@ func (f Finding) MarshalJSON() ([]byte, error) {
 		StableIdentity:   f.resolvedStableIdentity(),
 		Metadata:         canonicalMetadata(f.Metadata, f.Location),
 	}
-	return json.Marshal(payload)
 }
 
 // canonicalLine returns the scanner line when known and line 1 for a file-level finding, whose subject is the whole file rather than a span.

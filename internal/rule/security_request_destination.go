@@ -56,7 +56,8 @@ var requestAddressMembers = map[string]string{
 
 // destinationReader spells out destinations for one handler. steps counts down the work left before it gives up.
 // isOutbound says that the handler sends a request to the destination, instead of redirecting the visitor there.
-// rangeTargets and loopWrites are what readLoops finds. isNextRound is set while the reader follows loopWrites, which it does one level deep.
+// readLoops records range targets, loop writes and the body each post statement follows.
+// isNextRound is set while the reader follows loopWrites, which it does one level deep.
 // headers and hiddenWrites are what readHeadersAndHiddenWrites finds.
 type destinationReader struct {
 	scope        *requestTaintScope
@@ -64,6 +65,7 @@ type destinationReader struct {
 	isOutbound   bool
 	rangeTargets map[*ast.Object]bool
 	loopWrites   []*ast.AssignStmt
+	postBodies   map[ast.Stmt]*ast.BlockStmt
 	isNextRound  bool
 	headers      []headerWrite
 	hiddenWrites []destinationValue
@@ -98,6 +100,8 @@ func (d *destinationReader) readHeadersAndHiddenWrites() {
 			addHeader(typed, typed.Init)
 		case *ast.SwitchStmt:
 			addHeader(typed, typed.Init)
+		case *ast.TypeSwitchStmt:
+			addHeader(typed, typed.Init)
 		case *ast.UnaryExpr:
 			if typed.Op == token.AND {
 				hide(typed.X)
@@ -129,6 +133,7 @@ func (d *destinationReader) isWrittenOutOfSight(binding *ast.Object, member stri
 // Returns no value.
 func (d *destinationReader) readLoops() {
 	d.rangeTargets = map[*ast.Object]bool{}
+	d.postBodies = map[ast.Stmt]*ast.BlockStmt{}
 	var visit func(node ast.Node) bool
 	inLoop := false
 	visit = func(node ast.Node) bool {
@@ -148,6 +153,9 @@ func (d *destinationReader) readLoops() {
 			body = statement.Body
 		case *ast.ForStmt:
 			body, step = statement.Body, statement.Post
+			if step != nil {
+				d.postBodies[step] = body
+			}
 		}
 		if body == nil || inLoop {
 			return true
@@ -402,7 +410,12 @@ func (d *destinationReader) shapesAfterWrites(value destinationValue, shapes []s
 		}
 		d.isNextRound = true
 		for _, assignment := range d.loopWrites {
-			if place := assignment.Pos(); nodeContainsPosition(loop, place) && (place > position || place < body.Pos()) {
+			place := assignment.Pos()
+			// A post statement runs after its own body, even when the loop that keeps the value is further out.
+			if postBody := d.postBodies[assignment]; postBody != nil {
+				place = postBody.Rbrace
+			}
+			if nodeContainsPosition(loop, place) && (place > position || place < body.Pos()) {
 				shapes = mergeShapes(shapes, d.shapesAssigned(assignment, value, shapes))
 			}
 		}

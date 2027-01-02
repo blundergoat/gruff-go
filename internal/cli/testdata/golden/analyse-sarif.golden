@@ -525,6 +525,33 @@
               }
             },
             {
+              "id": "maintainability.exit-before-deferred-cleanup",
+              "name": "Exit skips deferred temporary file removal",
+              "shortDescription": {
+                "text": "Exit skips deferred temporary file removal"
+              },
+              "fullDescription": {
+                "text": "Flags a nonzero os.Exit in package main that skips a deferred os.Remove of a local temporary file."
+              },
+              "help": {
+                "text": "Return an error or status from the function that owns the file. Let the caller exit with the same nonzero status after deferred cleanup runs."
+              },
+              "properties": {
+                "pillar": "maintainability",
+                "defaultSeverity": "warning",
+                "confidence": "medium",
+                "capability": "parser",
+                "defaultEnabled": false,
+                "tags": [
+                  "errors",
+                  "lifecycle"
+                ]
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              }
+            },
+            {
               "id": "maintainability.ignored-error",
               "name": "Ignored error",
               "shortDescription": {
@@ -2146,7 +2173,7 @@
                 "defaultSeverity": "warning",
                 "confidence": "high",
                 "capability": "parser",
-                "defaultEnabled": false,
+                "defaultEnabled": true,
                 "tags": [
                   "tests"
                 ]
@@ -2233,6 +2260,32 @@
               },
               "defaultConfiguration": {
                 "level": "note"
+              }
+            },
+            {
+              "id": "test-quality.unread-case-field",
+              "name": "Test cases vary an unread field",
+              "shortDescription": {
+                "text": "Test cases vary an unread field"
+              },
+              "fullDescription": {
+                "text": "Flags fields with different supplied values that a local table-driven Go test never reads from its case variable."
+              },
+              "help": {
+                "text": "Use the field in the test setup or assertion, or remove it if it is obsolete."
+              },
+              "properties": {
+                "pillar": "test-quality",
+                "defaultSeverity": "warning",
+                "confidence": "medium",
+                "capability": "parser",
+                "defaultEnabled": false,
+                "tags": [
+                  "tests"
+                ]
+              },
+              "defaultConfiguration": {
+                "level": "warning"
               }
             }
           ]

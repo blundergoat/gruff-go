@@ -152,10 +152,15 @@ func (m *Matcher) ParseErrors() []string {
 // It returns whether rel is ignored and the root-relative path of the deciding .gitignore, which stays set when a negation rule wins.
 // The results are false and an empty string when no loaded rule matches.
 func (m *Matcher) matchPath(rel string, isDir bool) (bool, string) {
-	chain := ancestorChain(rel)
 	matched := false
 	source := ""
-	for _, dir := range chain {
+	for cut, more := 0, true; more; {
+		dir := rel[:cut]
+		if next := strings.IndexByte(rel[min(cut+1, len(rel)):], '/'); next >= 0 {
+			cut += 1 + next
+		} else {
+			more = false
+		}
 		file := m.load(dir)
 		if file == nil {
 			continue
@@ -221,6 +226,8 @@ type ignoreRule struct {
 	dirOnly  bool
 	anchored bool
 	parts    []string
+	// literals marks the parts without any pattern syntax, which match by plain comparison.
+	literals []bool
 	// spansDirectories is true when a part is **, the only part that can cover a varying number of path segments.
 	spansDirectories bool
 }
@@ -289,12 +296,14 @@ func parseIgnoreRule(raw string) (ignoreRule, error) {
 		rule.anchored = true
 	}
 	parts := strings.Split(line, "/")
+	rule.literals = make([]bool, len(parts))
 	for i, segment := range parts {
 		if segment == "**" {
 			rule.spansDirectories = true
 			continue
 		}
 		parts[i] = withPathMatchClassNegation(matchBytes(segment))
+		rule.literals[i] = !strings.ContainsAny(parts[i], `*?[\`)
 		if _, err := path.Match(parts[i], ""); err != nil {
 			return ignoreRule{}, fmt.Errorf("invalid pattern %q: %w", raw, err)
 		}
@@ -378,37 +387,38 @@ func matchBytes(input string) string {
 // Anchored rules must match from the first segment and unanchored ones from any segment, in both cases through the last segment.
 func (r ignoreRule) match(segments []string) bool {
 	if r.anchored {
-		return matchSegmentsAt(r.parts, 0, segments, 0)
+		return r.matchAt(0, segments, 0)
 	}
 	// Without ** a rule covers exactly as many segments as it has parts, so it can only start that many segments before the end.
 	if !r.spansDirectories {
 		start := len(segments) - len(r.parts)
-		return start >= 0 && matchSegmentsAt(r.parts, 0, segments, start)
+		return start >= 0 && r.matchAt(0, segments, start)
 	}
 	for i := 0; i < len(segments); i++ {
-		if matchSegmentsAt(r.parts, 0, segments, i) {
+		if r.matchAt(0, segments, i) {
 			return true
 		}
 	}
 	return false
 }
 
-// matchSegmentsAt recursively matches pattern segments against path segments.
+// matchAt recursively matches pattern segments against path segments.
 //
 // A terminal ** requires at least one remaining path segment, so foo/** targets descendants of foo rather than foo itself.
 // Without that, foo itself would be ignored, and as an ignored ancestor it would block a later !foo/a from re-including foo/a.
 //
-// pat and seg are the rule parts and path segments, compared from pi and si; an inner ** spans zero or more segments, others use path.Match.
+// Compare rule parts from pi with the path seg from si. An inner ** spans zero or more segments. Only patterns need path.Match.
 // It reports true when every part matches and seg is fully consumed, or when a terminal ** is reached with a segment left, and false otherwise.
 // It panics if pi is negative, or if si is negative when an ordinary pattern segment accesses seg.
-func matchSegmentsAt(pat []string, pi int, seg []string, si int) bool {
+func (r ignoreRule) matchAt(pi int, seg []string, si int) bool {
+	pat := r.parts
 	for pi < len(pat) {
 		if pat[pi] == "**" {
 			if pi == len(pat)-1 {
 				return si < len(seg)
 			}
 			for k := si; k <= len(seg); k++ {
-				if matchSegmentsAt(pat, pi+1, seg, k) {
+				if r.matchAt(pi+1, seg, k) {
 					return true
 				}
 			}
@@ -417,8 +427,11 @@ func matchSegmentsAt(pat []string, pi int, seg []string, si int) bool {
 		if si >= len(seg) {
 			return false
 		}
-		ok, _ := path.Match(pat[pi], seg[si])
-		if !ok {
+		if r.literals[pi] {
+			if pat[pi] != seg[si] {
+				return false
+			}
+		} else if ok, _ := path.Match(pat[pi], seg[si]); !ok {
 			return false
 		}
 		pi++
@@ -456,17 +469,6 @@ func escaped(line string, index int) bool {
 		backslashes++
 	}
 	return backslashes%2 == 1
-}
-
-// ancestorChain returns the directory ancestors of rel, from root down to its parent.
-// The root is the empty string, so a top-level rel such as main.go gives a one-entry chain holding only the root.
-func ancestorChain(rel string) []string {
-	parts := strings.Split(rel, "/")
-	out := []string{""}
-	for i := 1; i < len(parts); i++ {
-		out = append(out, strings.Join(parts[:i], "/"))
-	}
-	return out
 }
 
 // dirChain returns dir plus each of its ancestors, from root downward.
