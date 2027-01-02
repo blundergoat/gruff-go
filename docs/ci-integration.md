@@ -4,7 +4,7 @@
 
 This page is a copy-paste cheat sheet for common runners and the recommended rollout pattern for existing codebases.
 
-The install commands pin the published `v0.8.0` release. Before upgrading from `v0.7.0`, review the [GitHub Actions severity changes](../UPGRADING.md) for jobs that use `--fail-on warning`.
+The install commands pin the published `v0.9.0` release. Before upgrading from `v0.7.0`, review the [GitHub Actions severity changes](../UPGRADING.md) for jobs that use `--fail-on warning`.
 
 > **Flag ordering.** Flags may appear before, between, or after path arguments. `--` ends flag parsing; use `gruff-go analyse -- -leading-dash-path` when a path begins with `-`.
 
@@ -88,7 +88,7 @@ jobs:
           go-version: '1.27'  # the Go that builds gruff-go decides which syntax it can parse
 
       - name: Install gruff-go
-        run: go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0
+        run: go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.9.0
 
       - name: Scan (diff-mode for PRs, full for push)
         run: |
@@ -142,7 +142,7 @@ gruff-go:
   image: golang:1.27
   stage: test
   script:
-    - go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0
+    - go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.9.0
     - gruff-go analyse --baseline gruff-baseline.json --format sarif --fail-on none . > gruff-report.sarif
   artifacts:
     when: always
@@ -171,7 +171,7 @@ jobs:
       - checkout
       - run:
           name: Install gruff-go
-          command: go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0
+          command: go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.9.0
       - run:
           name: Scan
           command: gruff-go analyse --baseline gruff-baseline.json .
@@ -195,7 +195,7 @@ pipeline {
     stages {
         stage('gruff-go') {
             steps {
-                sh 'go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0'
+                sh 'go install github.com/blundergoat/gruff-go/cmd/gruff-go@v0.9.0'
                 sh 'gruff-go analyse --baseline gruff-baseline.json --format sarif . > gruff-report.sarif'
             }
             post {

@@ -293,6 +293,21 @@
             "remediation": "Accept a caller-provided context or use a documented bootstrap context where cancellation is intentionally unavailable."
           },
           {
+            "id": "maintainability.exit-before-deferred-cleanup",
+            "title": "Exit skips deferred temporary file removal",
+            "description": "Flags a nonzero os.Exit in package main that skips a deferred os.Remove of a local temporary file.",
+            "pillar": "maintainability",
+            "severity": "warning",
+            "confidence": "medium",
+            "capability": "parser",
+            "defaultEnabled": false,
+            "tags": [
+              "errors",
+              "lifecycle"
+            ],
+            "remediation": "Return an error or status from the function that owns the file. Let the caller exit with the same nonzero status after deferred cleanup runs."
+          },
+          {
             "id": "maintainability.ignored-error",
             "title": "Ignored error",
             "description": "Flags error-looking values that are assigned directly to the blank identifier.",
@@ -1221,7 +1236,7 @@
             "severity": "warning",
             "confidence": "high",
             "capability": "parser",
-            "defaultEnabled": false,
+            "defaultEnabled": true,
             "tags": [
               "tests"
             ],
@@ -1270,6 +1285,20 @@
               "tests"
             ],
             "remediation": "Use t.TempDir() for per-test isolation and automatic cleanup."
+          },
+          {
+            "id": "test-quality.unread-case-field",
+            "title": "Test cases vary an unread field",
+            "description": "Flags fields with different supplied values that a local table-driven Go test never reads from its case variable.",
+            "pillar": "test-quality",
+            "severity": "warning",
+            "confidence": "medium",
+            "capability": "parser",
+            "defaultEnabled": false,
+            "tags": [
+              "tests"
+            ],
+            "remediation": "Use the field in the test setup or assertion, or remove it if it is obsolete."
           }
         ]
       }

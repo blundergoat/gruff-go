@@ -277,7 +277,10 @@ func codeBearingLines(src string) map[int]bool {
 	var s scanner.Scanner
 	// Scanner errors are ignored because this pass only needs the line of each token, not a valid parse.
 	s.Init(file, []byte(src), func(token.Position, string) {}, 0)
-	out := map[int]bool{}
+	out := make(map[int]bool, strings.Count(src, "\n")+1)
+	// Without a //line comment a token's line is the count of newlines before it, so the tokens' order gives it without a search.
+	plainLines := !strings.Contains(src, "//line ") && !strings.Contains(src, "/*line ")
+	line, counted, marked := 1, 0, 0
 	for {
 		pos, tok, _ := s.Scan()
 		if tok == token.EOF {
@@ -286,7 +289,17 @@ func codeBearingLines(src string) map[int]bool {
 		if tok == token.ILLEGAL {
 			continue
 		}
-		out[file.Position(pos).Line] = true
+		if !plainLines {
+			out[file.Position(pos).Line] = true
+			continue
+		}
+		offset := file.Offset(pos)
+		line += strings.Count(src[counted:offset], "\n")
+		counted = offset
+		if line != marked {
+			out[line] = true
+			marked = line
+		}
 	}
 	return out
 }

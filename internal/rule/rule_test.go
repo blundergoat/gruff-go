@@ -175,13 +175,13 @@ func TestDefaultsCapability(t *testing.T) {
 
 // TestDefaultsPrecisionGuidance ensures every medium- or low-confidence rule tells catalogue users how to spot and mitigate its known context limit.
 //
-// The totals 80 and 45 are pinned so catalogue or confidence changes are visible.
+// The totals 82 and 47 are pinned so catalogue or confidence changes are visible.
 // Returns no value.
 func TestDefaultsPrecisionGuidance(t *testing.T) {
 	defaults := Defaults()
 	definitions := defaults.Definitions()
-	if len(definitions) != 80 {
-		t.Fatalf("definitions = %d, want 80", len(definitions))
+	if len(definitions) != 82 {
+		t.Fatalf("definitions = %d, want 82", len(definitions))
 	}
 
 	precisionRuleCount := 0
@@ -200,8 +200,8 @@ func TestDefaultsPrecisionGuidance(t *testing.T) {
 			}
 		}
 	}
-	if precisionRuleCount != 45 {
-		t.Fatalf("medium/low-confidence rules = %d, want 45", precisionRuleCount)
+	if precisionRuleCount != 47 {
+		t.Fatalf("medium/low-confidence rules = %d, want 47", precisionRuleCount)
 	}
 }
 

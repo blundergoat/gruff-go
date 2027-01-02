@@ -139,7 +139,7 @@ func duplicateTestBodyKey(unit parser.Unit, body *ast.BlockStmt) string {
 	file := token.NewFileSet().AddFile("", -1, end-start)
 	var scan scanner.Scanner
 	scan.Init(file, []byte(unit.Source[start:end]), nil, 0)
-	hash := sha256.New()
+	normalized := make([]byte, 0, 2*(end-start))
 	for {
 		pos, kind, value := scan.Scan()
 		if kind == token.EOF {
@@ -156,9 +156,12 @@ func duplicateTestBodyKey(unit parser.Unit, body *ast.BlockStmt) string {
 		if kind == token.SEMICOLON {
 			value = ";"
 		}
-		fmt.Fprintf(hash, "%d:%q;", kind, value)
+		normalized = strconv.AppendInt(normalized, int64(kind), 10)
+		normalized = append(normalized, ':')
+		normalized = strconv.AppendQuote(normalized, value)
+		normalized = append(normalized, ';')
 	}
-	return fmt.Sprintf("%x", hash.Sum(nil))
+	return fmt.Sprintf("%x", sha256.Sum256(normalized))
 }
 
 // duplicateTestLiteralValue preserves whitespace strings and distinguishes literal kinds.

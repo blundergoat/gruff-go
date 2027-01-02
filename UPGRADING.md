@@ -167,7 +167,7 @@ time, so a project using more than one of them moves once. This port's recorded 
 If the upgrade costs more than it is worth today, pin the line you came from and come back to it:
 
 ```bash
-go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.7.0
+go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.9.0
 ```
 
 Use `@v0.6.0` or `@v0.5.0` if you came from one of those. Keep the pre-upgrade config and baseline files.

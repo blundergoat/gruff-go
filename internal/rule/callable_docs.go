@@ -75,6 +75,8 @@ type documentedCallable struct {
 	doc *ast.CommentGroup
 	// fnType is the callable's signature.
 	fnType *ast.FuncType
+	// body is nil for signatures without an implementation, including interface methods.
+	body *ast.BlockStmt
 }
 
 // documentedCallables returns the documented callables of file in declaration order, as an empty slice when there are none.
@@ -87,7 +89,7 @@ func documentedCallables(file *ast.File) []documentedCallable {
 		candidates := []documentedCallable{}
 		switch d := decl.(type) {
 		case *ast.FuncDecl:
-			candidates = append(candidates, documentedCallable{kind: funcKind(d), symbol: functionName(d), pos: d.Pos(), doc: d.Doc, fnType: d.Type})
+			candidates = append(candidates, documentedCallable{kind: funcKind(d), symbol: functionName(d), pos: d.Pos(), doc: d.Doc, fnType: d.Type, body: d.Body})
 		case *ast.GenDecl:
 			candidates = funcLiteralVars(d)
 			for _, spec := range d.Specs {
@@ -152,7 +154,7 @@ func funcLiteralVars(decl *ast.GenDecl) []documentedCallable {
 			if !isLiteral || name.Name == "_" {
 				continue
 			}
-			callables = append(callables, documentedCallable{kind: "function variable", symbol: name.Name, pos: name.Pos(), doc: doc, fnType: literal.Type})
+			callables = append(callables, documentedCallable{kind: "function variable", symbol: name.Name, pos: name.Pos(), doc: doc, fnType: literal.Type, body: literal.Body})
 		}
 	}
 	return callables
@@ -356,6 +358,7 @@ func parameterPhrase(names []string) string {
 //
 // A single value is also explained by a summary whose verb hands it back, as in "constructs a new Sink" or "tests whether x is set",
 // and an error by its Go name, as in "returns ErrNotFound if absent".
+// A direct search that returns nil without error after exhausting its rows needs that outcome explained separately.
 type MissingReturnDocRule struct{}
 
 // Definition declares the docs.missing-return-doc rule.
@@ -382,14 +385,188 @@ func (MissingReturnDocRule) AnalyzeUnit(unit parser.Unit, _ Context) []finding.F
 	findings := []finding.Finding{}
 	for _, callable := range documentedCallables(unit.AST) {
 		gap := undocumentedReturns(callable.fnType, callable.doc)
+		if directLookup(callable) {
+			gap.miss, gap.failure = lookupGaps(callable.doc)
+		}
 		gap.failure = gap.failure && !returnsNamedError(callable.doc, callable.symbol[strings.LastIndex(callable.symbol, ".")+1:])
 		gap.value = gap.value && !summaryNamesProducedValue(callable.fnType, callable.doc, callable.symbol)
-		if !gap.value && !gap.failure && !gap.noValue {
+		if !gap.value && !gap.failure && !gap.noValue && !gap.miss {
 			continue
 		}
 		findings = append(findings, missingReturnFinding(unit, callable, gap))
 	}
 	return findings
+}
+
+// directLookup reports whether callable searches fetched rows and reserves nil, nil for exhaustion.
+// Check the statements in order so a callback, early exit or unrelated nil cannot supply one of the three returns.
+func directLookup(callable documentedCallable) bool {
+	results := callable.fnType.Results
+	if callable.body == nil || results.NumFields() != 2 || len(results.List) != 2 || !isErrorType(results.List[1].Type) {
+		return false
+	}
+	if _, pointer := results.List[0].Type.(*ast.StarExpr); !pointer {
+		return false
+	}
+	body := callable.body.List
+	if len(body) < 2 || !lookupReturn(body[len(body)-1], nil, nil) {
+		return false
+	}
+	body = body[:len(body)-1]
+	if pages, ok := body[len(body)-1].(*ast.ForStmt); ok {
+		return lookupSetup(body[:len(body)-1]) && pagedLookup(pages, callable.fnType.Params)
+	}
+	return len(body) >= 3 && lookupSetup(body[:len(body)-3]) && searchesRows(body[len(body)-3:], callable.fnType.Params)
+}
+
+// lookupSetup reports whether statements only prepare the request before the search begins.
+func lookupSetup(statements []ast.Stmt) bool {
+	for _, statement := range statements {
+		switch statement.(type) {
+		case *ast.ExprStmt, *ast.AssignStmt, *ast.DeclStmt:
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// pagedLookup reports whether loop searches each page by params until the response runs out of pages.
+func pagedLookup(loop *ast.ForStmt, params *ast.FieldList) bool {
+	body := loop.Body.List
+	if loop.Init != nil || loop.Cond != nil || loop.Post != nil || len(body) != 5 || !searchesRows(body[:3], params) {
+		return false
+	}
+	fetch, assigned := body[0].(*ast.AssignStmt)
+	end, ok := body[3].(*ast.IfStmt)
+	if !ok || !assigned || len(fetch.Lhs) != 3 || !simpleLookupGuard(end) {
+		return false
+	}
+	stop, ok := end.Body.List[0].(*ast.BranchStmt)
+	if !ok || stop.Tok != token.BREAK || stop.Label != nil {
+		return false
+	}
+	response, ok := fetch.Lhs[1].(*ast.Ident)
+	advance, assigns := body[4].(*ast.AssignStmt)
+	return ok && assigns && lastPage(end.Cond, response, advance)
+}
+
+// lastPage reports whether condition tests the same response field that advance uses to request the next page.
+func lastPage(condition ast.Expr, response *ast.Ident, advance *ast.AssignStmt) bool {
+	test, ok := condition.(*ast.BinaryExpr)
+	if !ok || advance.Tok != token.ASSIGN || len(advance.Rhs) != 1 {
+		return false
+	}
+	if test.Op == token.LOR {
+		empty, ok := test.X.(*ast.BinaryExpr)
+		if !ok || empty.Op != token.EQL || !identifierBinds(empty.X, response.Obj) || !isNilIdentifier(empty.Y) {
+			return false
+		}
+		test, ok = test.Y.(*ast.BinaryExpr)
+		if !ok {
+			return false
+		}
+	}
+	field, checks := test.X.(*ast.SelectorExpr)
+	next, uses := advance.Rhs[0].(*ast.SelectorExpr)
+	return checks && uses && test.Op == token.EQL && isZeroIndex(test.Y) && field.Sel.Name == next.Sel.Name &&
+		identifierBinds(field.X, response.Obj) && identifierBinds(next.X, response.Obj)
+}
+
+// searchesRows reports whether steps fetch rows, propagate the fetch error and return the row matching one of params.
+func searchesRows(steps []ast.Stmt, params *ast.FieldList) bool {
+	fetch, ok := steps[0].(*ast.AssignStmt)
+	if !ok || fetch.Tok != token.DEFINE || len(fetch.Rhs) != 1 || len(fetch.Lhs) < 2 {
+		return false
+	}
+	_, call := fetch.Rhs[0].(*ast.CallExpr)
+	rows, named := fetch.Lhs[0].(*ast.Ident)
+	failure, bound := fetch.Lhs[len(fetch.Lhs)-1].(*ast.Ident)
+	if !call || !named || !bound || !propagatesLookupError(steps[1], failure.Obj) {
+		return false
+	}
+	search, ok := steps[2].(*ast.RangeStmt)
+	if !ok || search.Tok != token.DEFINE || !identifierBinds(search.X, rows.Obj) || len(search.Body.List) != 1 {
+		return false
+	}
+	row, named := search.Value.(*ast.Ident)
+	match, ok := search.Body.List[0].(*ast.IfStmt)
+	return named && ok && simpleLookupGuard(match) && matchesLookupKey(match.Cond, row.Obj, params) &&
+		lookupReturn(match.Body.List[0], row.Obj, nil)
+}
+
+// simpleLookupGuard reports whether guard has one action and no side branches or shadowing declarations.
+func simpleLookupGuard(guard *ast.IfStmt) bool {
+	return guard.Init == nil && guard.Else == nil && len(guard.Body.List) == 1
+}
+
+// propagatesLookupError reports whether statement returns nil and failure exactly when failure is non-nil.
+func propagatesLookupError(statement ast.Stmt, failure *ast.Object) bool {
+	guard, ok := statement.(*ast.IfStmt)
+	if !ok || !simpleLookupGuard(guard) {
+		return false
+	}
+	test, ok := guard.Cond.(*ast.BinaryExpr)
+	return ok && test.Op == token.NEQ && identifierBinds(test.X, failure) && isNilIdentifier(test.Y) &&
+		lookupReturn(guard.Body.List[0], nil, failure)
+}
+
+// matchesLookupKey reports whether condition compares a field of row with one of params after optional nil checks.
+func matchesLookupKey(condition ast.Expr, row *ast.Object, params *ast.FieldList) bool {
+	test, ok := condition.(*ast.BinaryExpr)
+	if !ok {
+		return false
+	}
+	if test.Op == token.LAND {
+		return lookupNilGuards(test.X, row) && matchesLookupKey(test.Y, row, params)
+	}
+	field := test.X
+	if pointer, ok := field.(*ast.StarExpr); ok {
+		field = pointer.X
+	}
+	member, ok := field.(*ast.SelectorExpr)
+	if !ok || test.Op != token.EQL || !identifierBinds(member.X, row) {
+		return false
+	}
+	for _, param := range params.List {
+		for _, name := range param.Names {
+			if identifierBinds(test.Y, name.Obj) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// lookupNilGuards reports whether condition only guards row or its fields against nil.
+func lookupNilGuards(condition ast.Expr, row *ast.Object) bool {
+	test, ok := condition.(*ast.BinaryExpr)
+	if !ok {
+		return false
+	}
+	if test.Op == token.LAND {
+		return lookupNilGuards(test.X, row) && lookupNilGuards(test.Y, row)
+	}
+	value := test.X
+	if member, ok := value.(*ast.SelectorExpr); ok {
+		value = member.X
+	}
+	return test.Op == token.NEQ && identifierBinds(value, row) && isNilIdentifier(test.Y)
+}
+
+// lookupReturn reports whether statement returns exactly value and failure. A nil binding requires a literal nil.
+func lookupReturn(statement ast.Stmt, value, failure *ast.Object) bool {
+	result, ok := statement.(*ast.ReturnStmt)
+	if !ok || len(result.Results) != 2 {
+		return false
+	}
+	matches := func(expr ast.Expr, binding *ast.Object) bool {
+		if binding == nil {
+			return isNilIdentifier(expr)
+		}
+		return identifierBinds(expr, binding)
+	}
+	return matches(result.Results[0], value) && matches(result.Results[1], failure)
 }
 
 // returnDocGap records which parts of a callable's results its doc comment leaves unexplained.
@@ -400,7 +577,9 @@ type returnDocGap struct {
 	value bool
 	// noValue is true when a documented callable has no results and its prose does not say so.
 	noValue bool
-	// failure is true when an error result exists and the doc mentions neither a non-blank error result name nor any failureWords entry.
+	// miss is true when the prose leaves the nil result of an unsuccessful search unexplained.
+	miss bool
+	// failure is true when the prose leaves the error result unexplained.
 	failure bool
 }
 
@@ -418,7 +597,7 @@ var summaryVerbs = map[string]bool{
 
 // failureWords explain when a callable fails in natural prose.
 //
-// Any one of them anywhere in the doc comment satisfies the error half of docs.missing-return-doc.
+// For direct lookups, lookupGaps first separates words such as "without error" from actual failures.
 // After a return word they mark error prose, so "returns an error" does not describe the value.
 var failureWords = map[string]bool{
 	"error": true, "errors": true, "err": true, "fail": true, "fails": true, "failed": true, "failing": true,
@@ -709,7 +888,7 @@ func mentionsFailure(words map[string]bool) bool {
 	return false
 }
 
-// missingReturnFinding builds one finding that asks for the returned value, the error case, or both, as the callable's signature requires.
+// missingReturnFinding groups missing value details (including a lookup miss) and error advice in one finding.
 //
 // gap picks the asks and the value noun, unit supplies the file path and line lookup, and the metadata records value, error, or both.
 // It returns the finding at the callable's line, with its symbol and kind in metadata.
@@ -720,10 +899,14 @@ func missingReturnFinding(unit parser.Unit, callable documentedCallable, gap ret
 	missing := []string{}
 	if gap.noValue {
 		asks = append(asks, "say that it returns no value")
-		missing = append(missing, "value")
 	}
 	if gap.value {
 		asks = append(asks, "describe "+returnedValuePhrase(gap.values))
+	}
+	if gap.miss {
+		asks = append(asks, "say that no match returns nil without error")
+	}
+	if gap.noValue || gap.value || gap.miss {
 		missing = append(missing, "value")
 	}
 	if gap.failure {

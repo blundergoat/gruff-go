@@ -1,0 +1,148 @@
+// Package rule tests how table reads bind to Go range variables.
+package rule
+
+import (
+	"strings"
+	"testing"
+)
+
+// TestUnreadCaseFieldReportsAtDeclaration covers the NATS input and Vault expectation patterns.
+// t checks that each unused field appears just once, even across several cases and nested closures.
+// Returns no value.
+func TestUnreadCaseFieldReportsAtDeclaration(t *testing.T) {
+	unit := parseOne(t, "cache_test.go", `package cache
+import "testing"
+func TestCache(t *testing.T) {
+	for _, row := range []struct {
+		name string
+		cache bool
+	}{{"on", true}, {"off", false}} {
+		t.Run(row.name, func(t *testing.T) {
+			row := struct{cache bool}{true}
+			use(row.cache)
+		})
+	}
+	tests := []struct {
+		name string
+		duration, expectedCount int
+	}{
+		{name:"one", duration: 2, expectedCount:1},
+		{expectedCount:3, duration: 5, name:"many"},
+		{name:"none"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) { check(tc.duration) })
+	}
+}`)
+	got := UnreadCaseFieldRule{}.AnalyzeUnit(unit, Context{})
+	if len(got) != 2 {
+		t.Fatalf("want two unread fields, got %+v", got)
+	}
+	for i, field := range []string{"cache", "expectedCount"} {
+		if !strings.Contains(got[i].Message, field) || got[i].Symbol != "TestCache" || got[i].Location.Line != []int{6, 15}[i] {
+			t.Errorf("missing declaration for %s: %+v", field, got[i])
+		}
+	}
+}
+
+// TestUnreadCaseFieldWrites checks that assigning a new value does not read the original input.
+// t checks the flagged fields and the read-modify-write controls.
+// Returns no value.
+func TestUnreadCaseFieldWrites(t *testing.T) {
+	unit := parseOne(t, "row_test.go", `package sample
+import "testing"
+func TestRows(t *testing.T) {
+	for _, tc := range []struct {
+		cache bool
+		input any
+		count, index int
+	}{{false, 1, 1, 0}, {true, "1", 2, 1}} {
+		(tc.cache) = true
+		tc.count += 1
+		tc.index = tc.index + 1
+	}
+}`)
+	got := (UnreadCaseFieldRule{}).AnalyzeUnit(unit, Context{})
+	if len(got) != 2 || !strings.Contains(got[0].Message, "cache") || !strings.Contains(got[1].Message, "input") {
+		t.Fatalf("want only the overwritten cache and unread input, got %+v", got)
+	}
+}
+
+// TestUnreadCaseFieldAbstains checks reads, manual reviews and ambiguous table uses.
+// t fails if any control produces a finding.
+// Returns no value.
+func TestUnreadCaseFieldAbstains(t *testing.T) {
+	for name, body := range map[string]string{
+		"capture":      "run(func() { use((tc).cache) })",
+		"helper":       "check(tc)",
+		"alias":        "copy := tc; use(copy.cache)",
+		"pointer":      "use(&tc)",
+		"subtest copy": "tc := tc; run(func(){ use(tc.cache) })",
+		"another loop": "}\nfor _, tc := range tests { use(tc.cache)",
+		"other use":    "use(tests[0])",
+	} {
+		src := `package sample
+import "testing"
+func TestRows(t *testing.T) {
+	tests := []struct { cache bool }{{false}, {true}}
+	for _, tc := range tests { ` + body + ` }
+}`
+		if got := (UnreadCaseFieldRule{}).AnalyzeUnit(parseOne(t, "row_test.go", src), Context{}); len(got) != 0 {
+			t.Errorf("%s: %+v", name, got)
+		}
+	}
+	unit := parseOne(t, "log_test.go", `package sample
+import "testing"
+func TestExternal(t *testing.T)
+func TestLog(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		expectLogged bool // For manual inspection only
+		level int
+		optional int
+	}{
+		{name:"on", expectLogged:true, level:1, optional:2},
+		{name:"off", expectLogged:false, level:1},
+	} { t.Log(tc.level) }
+	for _, item := range []struct{ fixed int }{{1},{1}} { t.Log("constant") }
+	for _, row := range []struct{ testCase, doc, test string }{
+		{"empty buffer", "not set", "metric only"},
+		{"full length trace", "preserve other options", "metric with single series"},
+	} { t.Log("labels") }
+}
+func helper(t *testing.T) {
+	for _, tc := range []struct{ cache bool }{{true},{false}} { t.Log("helper") }
+}`)
+	if got := (UnreadCaseFieldRule{}).AnalyzeUnit(unit, Context{}); len(got) != 0 {
+		t.Fatalf("metadata, constant or absent values, and helpers should stay quiet: %+v", got)
+	}
+}
+
+// TestUnreadCaseFieldScope limits the check to one local declaration in an included test file.
+// t verifies that a package variable used twice is never mistaken for a local declaration and one range.
+// Returns no value.
+func TestUnreadCaseFieldScope(t *testing.T) {
+	const src = `package sample
+import "testing"
+var common = []struct{ n int }{{1},{2}}
+func TestCache(t *testing.T) {
+	for _, item := range common { log(item.n) }
+	for _, item := range common { log("second") }
+	var tests = [...]struct{ n int; label string }{{1,"a"},{2,"b"}}
+	for _, row := range tests { t.Log(row.label) }
+	for _, item := range later { log(item.n) }
+	for _, item := range later { log("second") }
+}
+var later = []struct{ n int }{{1},{2}}`
+	rule := UnreadCaseFieldRule{}
+	if got := rule.AnalyzeUnit(parseOne(t, "cache.go", src), Context{}); len(got) != 0 {
+		t.Fatalf("non-test source: %+v", got)
+	}
+	unit := parseOne(t, "cache_test.go", "// Code generated by fixture. DO NOT EDIT.\n"+src)
+	if got := rule.AnalyzeUnit(unit, Context{}); len(got) != 0 {
+		t.Fatalf("generated source: %+v", got)
+	}
+	if got := rule.AnalyzeUnit(unit, Context{IncludeIgnored: true}); len(got) != 1 || got[0].Location.Line != 8 {
+		t.Fatalf("expected only the local array field: %+v", got)
+	}
+}

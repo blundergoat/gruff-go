@@ -5,6 +5,7 @@
 package rule
 
 import (
+	"math/rand/v2"
 	"strings"
 	"testing"
 
@@ -82,5 +83,41 @@ func TestSensitiveDataRuleFlagsSecretContainingPlaceholderSubstring(t *testing.T
 	}
 	if got := (SensitiveDataRule{}).AnalyzeUnit(unit, Context{}); len(got) != 1 {
 		t.Fatalf("a real secret merely containing a placeholder word should still flag, got %#v", got)
+	}
+}
+
+// TestSecretPrefilterKeepsEveryKey checks the quick test against the rule's own expression.
+// Every alternative must produce a match before the seeded variations can exercise it.
+// A false positive costs a regex search. A false negative loses a finding.
+// Returns no value.
+func TestSecretPrefilterKeepsEveryKey(t *testing.T) {
+	random := rand.New(rand.NewPCG(22, 10))
+	pick := func(values ...string) string { return values[random.IntN(len(values))] }
+	for _, alternative := range strings.Split(secretKeyPattern, "|") {
+		for _, join := range []string{"", "-", "_"} {
+			key := strings.ReplaceAll(alternative, "[_-]?", join)
+			value := strings.Repeat("a", 20)
+			line := key + "=" + value
+			if !secretPattern.MatchString(line) {
+				t.Fatalf("extend the key generator for %q", alternative)
+			}
+			if !mayAssignSecret(line) {
+				t.Errorf("quick check missed %q", key)
+			}
+			for range 250 {
+				name := pick(key, strings.ToUpper(key), strings.ReplaceAll(key, "k", "K"), strings.ReplaceAll(key, "s", "ſ"))
+				prefix := pick("", " ", "x.", "x_", "x-", "\t", "unrelated=x ; ")
+				separator := pick("=", ":=", ":", " : ", "\t=\f", "=\r", "==")
+				start := pick("", "'", "\"", "Bearer ", "\"bEaReR\t")
+				token := strings.Repeat(pick("a", "Z", "9", "_", ".", "/", "+", "=", "-", "!"), 19+random.IntN(4))
+				line := prefix + name + separator + start + token
+				if secretPattern.MatchString(line) && !mayAssignSecret(line) {
+					t.Fatalf("quick check missed %q with prefix %q, separator %q and value prefix %q", name, prefix, separator, start)
+				}
+			}
+			if key == alternative {
+				break
+			}
+		}
 	}
 }

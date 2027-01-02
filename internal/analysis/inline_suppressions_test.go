@@ -5,6 +5,7 @@
 package analysis
 
 import (
+	"regexp/syntax"
 	"strings"
 	"testing"
 
@@ -27,6 +28,43 @@ func TestDotenvVariantSuppressions(t *testing.T) {
 	// A dotenv value and an actual directive share the same text, but only the directive can hide a finding.
 	if len(comments[1]) != 0 || len(comments[2]) != 1 {
 		t.Fatalf("comments = %#v, want only the directive on line 2", comments)
+	}
+}
+
+// TestGruffDirectivePrefilterKeepsAllSpellings checks each letter case and each offset in the five-byte search window.
+// The reference expression must accept each directive and the quick check must keep it visible.
+// Returns no value.
+func TestGruffDirectivePrefilterKeepsAllSpellings(t *testing.T) {
+	// A top-level literal is mandatory in every match, including any future suffix alternatives.
+	expr, err := syntax.Parse(gruffDirective.String(), syntax.Perl)
+	if err != nil {
+		t.Fatal(err)
+	}
+	required := false
+	for _, part := range expr.Sub {
+		if part.Op == syntax.OpLiteral && strings.EqualFold(string(part.Rune), "gruff") {
+			required = true
+		}
+	}
+	if expr.Op != syntax.OpConcat || !required {
+		t.Fatal("the directive expression must require gruff for the quick check to be safe")
+	}
+
+	for mask := range 1 << len("gruff") {
+		word := []byte("gruff")
+		for index := range word {
+			if mask&(1<<index) != 0 {
+				word[index] -= 'a' - 'A'
+			}
+		}
+		for _, action := range []string{"disable", "disable-next", "disable-file"} {
+			for offset := range len(word) {
+				text := "// frugf " + strings.Repeat(" ", offset) + string(word) + " :\t" + action + " = size.function-length"
+				if !gruffDirective.MatchString(text) || !hasGruffDirective(text) {
+					t.Fatalf("missed valid directive %q", text)
+				}
+			}
+		}
 	}
 }
 

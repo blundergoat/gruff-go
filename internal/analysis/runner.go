@@ -1144,7 +1144,17 @@ func parseWithProjectContext(ctx context.Context, opts Options, primary []source
 	if !sameSourceFileSet(primary, projectFiles) {
 		var projectParseDiagnostics []parser.Diagnostic
 
-		projectUnits, projectParseDiagnostics = parser.ParseWithBudget(projectFiles, parserBudget(opts.DeepScanBudget))
+		// The primary files are parsed already, and both sets may share their units, as they do when no sibling is added.
+		parsedPrimary := reportableFileSet(primary)
+		siblings := slices.DeleteFunc(slices.Clone(projectFiles), func(file source.File) bool {
+			_, isPrimary := parsedPrimary[file.Path]
+			return isPrimary
+		})
+		projectUnits, projectParseDiagnostics = parser.ParseWithBudget(siblings, parserBudget(opts.DeepScanBudget))
+		projectUnits = append(projectUnits, units...)
+		slices.SortStableFunc(projectUnits, func(left, right parser.Unit) int {
+			return strings.Compare(left.File.Path, right.File.Path)
+		})
 		parseDiagnostics = append(parseDiagnostics, contextOnlyParseDiagnostics(projectParseDiagnostics, primary)...)
 	}
 

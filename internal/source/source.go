@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/blundergoat/gruff-go/internal/pathfilter"
+	"github.com/blundergoat/gruff-go/internal/workers"
 )
 
 // FileType labels discovered files as Go source or generic text/config content.
@@ -107,8 +108,14 @@ func CheckIgnore(rootAbs, rel string, isDir bool, options Options) IgnoreDecisio
 // Unlike CheckIgnore, .gitignore, default and third-party exclusions all apply to the file.
 // rootAbs anchors the .gitignore matcher, and options supplies the config ignore patterns and IncludeIgnored.
 func ContextIgnore(rootAbs, rel string, options Options) IgnoreDecision {
+	return ContextIgnorer(rootAbs, options)(rel)
+}
+
+// ContextIgnorer returns a function that checks paths under rootAbs against options.
+// It reuses the .gitignore files read while checking earlier paths in this scan.
+func ContextIgnorer(rootAbs string, options Options) func(rel string) IgnoreDecision {
 	walker := newDiscoveryWalker(context.Background(), rootAbs, options)
-	return walker.decideIgnore(rel, false, false)
+	return func(rel string) IgnoreDecision { return walker.decideIgnore(rel, false, false) }
 }
 
 // Result is the discovery output containing files, missing inputs, and skipped paths.
@@ -202,6 +209,9 @@ func Discover(options Options) (Result, error) {
 		}
 	}
 	walker.flushParseErrors()
+	if err := walker.skipGenerated(); err != nil {
+		return Result{}, err
+	}
 	walker.normalize()
 	return walker.result, nil
 }
@@ -416,7 +426,7 @@ func (w *discoveryWalker) normalize() {
 	w.result.Skipped = dedupeSkipped(w.result.Skipped)
 }
 
-// decideIgnore is the single path-only ignore engine shared by discovery and check-ignore; generated-file detection stays in addFile.
+// decideIgnore is the single path-only ignore engine shared by discovery and check-ignore. Discovery checks headers in skipGenerated.
 //
 // Order: config globs, VCS internals, in-root .gitignore, third-party, build-output and minified names, then the no-gitignore fallback.
 // Explicit files and IncludeIgnored stop after VCS internals, and only the fallback defers to a governing .gitignore.
@@ -493,12 +503,7 @@ func (w *discoveryWalker) fallbackIgnoredDirPath(rel string, isDir bool) (string
 	return "", false
 }
 
-// addFile adds a file that passed decideIgnore to Result.Files, unless its type is unsupported or it is a generated Go file.
-//
-// path is the absolute file path, and its display form becomes File.Path.
-//
-// An unsupported file is dropped without a record; a generated Go file is recorded in Skipped as generated unless IncludeIgnored is set.
-// Generated-file detection reads the file outside check-ignore's path-only engine; a read failure leaves the Go file in Result.Files.
+// addFile records a supported file that passed decideIgnore. The absolute path becomes AbsPath and its display name becomes Path.
 // Returns no value.
 func (w *discoveryWalker) addFile(path string) {
 	rel := displayPath(w.rootAbs, path)
@@ -506,11 +511,35 @@ func (w *discoveryWalker) addFile(path string) {
 	if !ok {
 		return
 	}
-	if fileType == FileTypeGo && !w.options.IncludeIgnored && isGeneratedGo(path) {
-		w.result.Skipped = append(w.result.Skipped, SkippedPath{Path: rel, Reason: "generated", Source: OriginGenerated})
-		return
-	}
 	w.result.Files = append(w.result.Files, File{Path: rel, AbsPath: path, Type: fileType})
+}
+
+// skipGenerated moves Go files with a generated-code header to Skipped unless IncludeIgnored keeps them in scope.
+//
+// Each worker checks for cancellation before opening a file. A read failure leaves the file in scope for diagnostics.
+// Returns the context error if discovery was canceled, or nil once all headers have been checked.
+func (w *discoveryWalker) skipGenerated() error {
+	if w.options.IncludeIgnored {
+		return w.ctx.Err()
+	}
+	files := w.result.Files
+	generated := make([]bool, len(files))
+	workers.Each(len(files), func(index int) {
+		generated[index] = files[index].Type == FileTypeGo && w.ctx.Err() == nil && isGeneratedGo(files[index].AbsPath)
+	})
+	if err := w.ctx.Err(); err != nil {
+		return err
+	}
+	kept := files[:0]
+	for index, file := range files {
+		if generated[index] {
+			w.result.Skipped = append(w.result.Skipped, SkippedPath{Path: file.Path, Reason: "generated", Source: OriginGenerated})
+			continue
+		}
+		kept = append(kept, file)
+	}
+	w.result.Files = kept
+	return nil
 }
 
 // repoRelative reports whether rel is a clean repository-relative path that the repository .gitignore may judge.

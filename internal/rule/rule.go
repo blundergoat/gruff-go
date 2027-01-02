@@ -6,15 +6,14 @@ package rule
 
 import (
 	"fmt"
-	"runtime"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/blundergoat/gruff-go/internal/finding"
 	"github.com/blundergoat/gruff-go/internal/parser"
+	gosource "github.com/blundergoat/gruff-go/internal/source"
+	"github.com/blundergoat/gruff-go/internal/workers"
 )
 
 // Context carries the project information rules need to explain a user's scan.
@@ -73,6 +72,8 @@ type unitFacts struct {
 	source string
 	// codeBearingLines computes the file's code-bearing line set on the first call and returns that same set afterwards.
 	codeBearingLines func() map[int]bool
+	// generatedHeader reads the file's leading comments on the first call and returns that same answer afterwards.
+	generatedHeader func() bool
 }
 
 // newUnitFacts prepares the shared facts for one file's source without computing any of them.
@@ -83,6 +84,7 @@ func newUnitFacts(source string, compute func(string) map[int]bool) *unitFacts {
 	return &unitFacts{
 		source:           source,
 		codeBearingLines: sync.OnceValue(func() map[int]bool { return compute(source) }),
+		generatedHeader:  sync.OnceValue(func() bool { return gosource.HasGeneratedGoHeader(source) }),
 	}
 }
 
@@ -358,7 +360,7 @@ func (r *Registry) Analyze(units []parser.Unit, context Context) []finding.Findi
 // The analysis caller filters findings to reportable files; an empty sibling set supplies no extra proof.
 //
 // units feed the unit rules, projectUnits feed the project rules and become context.ProjectUnits, and context is passed to every rule.
-// Unit rules run on several goroutines when there are several files; project and composite rules then run one at a time.
+// Unit and project rules may run together. Composite rules run after both sets of findings have been joined.
 // Composite rules see only the unit and project findings, never other composite output.
 //
 // It returns every finding with definition metadata applied, sorted by CompareFindings; the slice is empty, not nil, when no rule fires.
@@ -366,12 +368,25 @@ func (r *Registry) AnalyzeWithProjectContext(units []parser.Unit, projectUnits [
 	context.ProjectUnits = projectUnits
 	context.runFacts = newRunFacts()
 	findings := r.analyzeUnits(units, context)
+	return r.finishFindings(findings, context)
+}
+
+// analyzeProject runs active project rules over projectUnits with the shared scan context.
+// It returns the findings in rule order with definition metadata applied.
+func (r *Registry) analyzeProject(projectUnits []parser.Unit, context Context) []finding.Finding {
+	var findings []finding.Finding
 	for _, entry := range r.activeProjectRules {
 		definition := entry.definition
 		for _, item := range entry.rule.AnalyzeProject(projectUnits, context) {
 			findings = append(findings, applyDefinition(item, definition, r.isSeverityConfigured(definition.ID)))
 		}
 	}
+	return findings
+}
+
+// finishFindings runs composite rules on findings with the shared scan context.
+// It returns all findings in report order.
+func (r *Registry) finishFindings(findings []finding.Finding, context Context) []finding.Finding {
 	// Composite rules read this copy, taken before any of them run, so a composite finding never feeds another composite rule.
 	baseFindings := append([]finding.Finding(nil), findings...)
 	for _, entry := range r.activeCompositeRules {
@@ -446,53 +461,37 @@ func addDefinition(definition Definition, seen map[string]struct{}, definitions 
 	return definition, nil
 }
 
-// maxUnitWorkers caps how many files are analysed at once, however many CPUs the machine has.
-const maxUnitWorkers = 8
-
-// unitWorkerCount returns the concurrency limit for fileCount files, capped by maxUnitWorkers and GOMAXPROCS.
-// A single-file hook scan stays on the calling goroutine.
+// unitWorkerCount returns the shared worker limit for fileCount files.
+// A single-file hook runs both kinds of rule on the calling goroutine.
 func unitWorkerCount(fileCount int) int {
-	return min(fileCount, maxUnitWorkers, runtime.GOMAXPROCS(0))
+	return workers.Count(fileCount)
 }
 
-// analyzeUnits returns findings for units in file order and then rule order, regardless of when workers finish.
-// context carries scan options and run-wide facts. The result is a non-nil empty slice when no rule reports.
-// After the workers finish, the first worker panic is raised with its stack on the calling goroutine so a dashboard request can recover.
+// analyzeUnits checks units and the project files in context under a single worker limit.
+// It returns findings in file order followed by project findings, even if the project finishes first.
 func (r *Registry) analyzeUnits(units []parser.Unit, context Context) []finding.Finding {
 	findings := []finding.Finding{}
-	workers := unitWorkerCount(len(units))
-	if workers <= 1 {
+	if unitWorkerCount(len(units)) <= 1 {
 		for _, unit := range units {
 			findings = r.appendUnitFindings(findings, unit, context)
 		}
-		return findings
+		return append(findings, r.analyzeProject(context.ProjectUnits, context)...)
 	}
+
+	// Give project work the first slot so it can overlap file checks without adding a ninth worker.
 	perUnit := make([][]finding.Finding, len(units))
-	var started atomic.Int64
-	var rulePanic atomic.Pointer[string]
-	var pool sync.WaitGroup
-	for range workers {
-		pool.Go(func() {
-			defer func() {
-				if cause := recover(); cause != nil {
-					message := fmt.Sprintf("%v\n\nstack of the rule worker:\n%s", cause, debug.Stack())
-					rulePanic.CompareAndSwap(nil, &message)
-				}
-			}()
-			// Each worker writes only the slot of the file it took, so the slots need no lock.
-			for index := int(started.Add(1)) - 1; index < len(units); index = int(started.Add(1)) - 1 {
-				perUnit[index] = r.appendUnitFindings(nil, units[index], context)
-			}
-		})
-	}
-	pool.Wait()
-	if message := rulePanic.Load(); message != nil {
-		panic(*message)
-	}
+	var projectFindings []finding.Finding
+	workers.Each(len(units)+1, func(index int) {
+		if index == 0 {
+			projectFindings = r.analyzeProject(context.ProjectUnits, context)
+			return
+		}
+		perUnit[index-1] = r.appendUnitFindings(nil, units[index-1], context)
+	})
 	for _, unitFindings := range perUnit {
 		findings = append(findings, unitFindings...)
 	}
-	return findings
+	return append(findings, projectFindings...)
 }
 
 // appendUnitFindings runs every active unit rule on one file, in rule order, and appends what they report to findings.

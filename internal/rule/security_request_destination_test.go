@@ -198,7 +198,7 @@ func handle(w http.ResponseWriter, r *http.Request, port int, boxes chan *box, v
 	}
 }
 
-// TestRequestHostFollowsWritesInTheFunction checks requests whose host comes from a parameter, named result, package variable or field.
+// TestRequestHostFollowsWritesInTheFunction checks which writes can change the host before a request, including writes in statement headers.
 //
 // A line marked "reports" is reached after the visitor's text was written to that host. The other requests keep a host the visitor did not pick.
 // Returns no value.
@@ -229,6 +229,40 @@ func result(r *http.Request) (host string) {
 func variable(r *http.Request) {
 	shared = r.FormValue("host")
 	http.Get("https://" + shared + "/status?" + r.URL.RawQuery) // reports
+}
+
+func plainSwitch(r *http.Request, v int) {
+	target := "https://api.example.com/" + r.FormValue("page")
+	switch target = r.FormValue("url"); v {
+	case 1:
+		http.Get(target) // reports
+	}
+}
+
+func typeSwitch(r *http.Request, v any) {
+	target := "https://api.example.com/" + r.FormValue("page")
+	switch target = r.FormValue("url"); v.(type) {
+	case int:
+		http.Get(target) // reports
+	}
+}
+
+func loop(r *http.Request, pages int) {
+	target := "https://api.example.com/" + r.FormValue("page")
+	for i := 0; i < pages; target = r.FormValue("url") {
+		http.Get(target) // reports
+		i++
+	}
+}
+
+func nestedLoop(r *http.Request, pages int) {
+	target := "https://api.example.com/" + r.FormValue("page")
+	for range 3 {
+		for i := 0; i < pages; target = r.FormValue("url") {
+			http.Get(target) // reports
+			i++
+		}
+	}
 }
 
 func (s *service) field(r *http.Request) {

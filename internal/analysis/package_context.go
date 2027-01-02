@@ -37,6 +37,7 @@ func projectContextFiles(root string, opts Options, primary []source.File) ([]so
 		IgnorePatterns: opts.IgnorePaths,
 		IncludeIgnored: opts.IncludeIgnored,
 	}
+	contextIgnore := source.ContextIgnorer(root, ignoreOpts)
 	paths := []string{}
 	for dir := range dirs {
 		entries, err := os.ReadDir(filepath.Join(root, filepath.FromSlash(dir)))
@@ -51,7 +52,7 @@ func projectContextFiles(root string, opts Options, primary []source.File) ([]so
 			rel := filepath.ToSlash(filepath.Join(dir, entry.Name()))
 			// Respect .gitignore and config ignore rules for context-only siblings so single-file scans match whole-repo discovery.
 			if _, isPrimary := primarySet[rel]; !isPrimary && !opts.IncludeIgnored {
-				if source.ContextIgnore(root, rel, ignoreOpts).Ignored {
+				if contextIgnore(rel).Ignored {
 					continue
 				}
 			}

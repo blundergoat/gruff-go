@@ -18,5 +18,8 @@ func shouldSkipGeneratedUnit(unit parser.Unit, ctx Context) bool {
 	if ctx.IncludeIgnored || unit.File.Type != source.FileTypeGo {
 		return false
 	}
+	if ctx.unitFacts != nil && ctx.unitFacts.source == unit.Source {
+		return ctx.unitFacts.generatedHeader()
+	}
 	return source.HasGeneratedGoHeader(unit.Source)
 }

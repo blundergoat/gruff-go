@@ -73,6 +73,38 @@ var zizmorDirective = regexp.MustCompile(`^#\s*zizmor:\s*ignore\[([^\]]*)\]`)
 // gruffDirective matches a gruff:disable=, gruff:disable-next= or gruff:disable-file= comment, ignoring case, and captures its rule list.
 var gruffDirective = regexp.MustCompile(`(?i)\bgruff\s*:\s*disable(?:-next|-file)?\s*=([^\r\n]*)`)
 
+// hasGruffDirective reports whether gruffDirective matches text, and runs the regular expression only when text holds the word gruff.
+//
+// The expression starts with a case-insensitive word, so it has no literal prefix to jump to and would otherwise step through every byte.
+func hasGruffDirective(text string) bool {
+	return holdsGruff(text) && gruffDirective.MatchString(text)
+}
+
+// holdsGruff reports whether text contains gruff in any letter case.
+//
+// It looks at the last letter of each five-byte window first and skips ahead by the distance that letter allows.
+// Every match of gruffDirective contains that word, and no character outside ASCII folds to one of its letters.
+func holdsGruff(text string) bool {
+	for end := 4; end < len(text); {
+		switch text[end] | 0x20 {
+		case 'f':
+			if strings.EqualFold(text[end-4:end+1], "gruff") {
+				return true
+			}
+			end++
+		case 'u':
+			end += 2
+		case 'r':
+			end += 3
+		case 'g':
+			end += 4
+		default:
+			end += 5
+		}
+	}
+	return false
+}
+
 // gruffRuleID matches a well-formed rule ID such as size.function-length: lowercase, dot- or dash-separated, with no wildcards.
 var gruffRuleID = regexp.MustCompile(`^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$`)
 
@@ -91,7 +123,7 @@ func unknownGruffSuppressions(units []parser.Unit, definitions []rule.Definition
 	var diagnostics []Diagnostic
 	for _, unit := range units {
 		// Only Go files are checked, so a gruff:disable comment with an unknown ID in a YAML or dotenv file draws no warning.
-		if !strings.EqualFold(filepath.Ext(unit.File.Path), ".go") || !gruffDirective.MatchString(unit.Source) {
+		if !strings.EqualFold(filepath.Ext(unit.File.Path), ".go") || !hasGruffDirective(unit.Source) {
 			continue
 		}
 		for line, comments := range suppressionCommentsByLine(unit.File.Path, unit.Source) {
@@ -217,7 +249,7 @@ type inlineComment struct {
 // A nil or empty result means the file supplies no suppression comments for the findings.
 func suppressionCommentsByLine(path, text string) map[int][]inlineComment {
 	// Most files contain no directive text, so they need no comment scan.
-	if !strings.Contains(text, "#nosec") && !strings.Contains(text, "nolint") && !strings.Contains(text, "zizmor") && !gruffDirective.MatchString(text) {
+	if !strings.Contains(text, "#nosec") && !strings.Contains(text, "nolint") && !strings.Contains(text, "zizmor") && !hasGruffDirective(text) {
 		return nil
 	}
 	comments := map[int][]inlineComment{}

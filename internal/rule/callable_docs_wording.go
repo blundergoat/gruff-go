@@ -39,6 +39,31 @@ func abbreviationMatchesDoc(token string, words map[string]bool) bool {
 	return false
 }
 
+// missCondition ties a nil result to an unsuccessful search in the same sentence.
+var missCondition = regexp.MustCompile(`\b(miss|missing|absent|not found|not present|not exist|none|nothing|no matching \w+|no (\w+ )?(match(es)?|(is |was )?found|exists?)|nil otherwise|otherwise nil)\b`)
+
+// noLookupError removes assurances about success before looking for a description of failure.
+var noLookupError = regexp.MustCompile(`\b((without (an? )?|with no |no |nil )(err|errors?|failures?)|(err|error) (is )?nil)\b`)
+
+// lookupGaps reports whether doc omits the ordinary miss and whether it omits failure.
+// A nil on API failure says nothing about a miss. Likewise, "without error" only describes success.
+func lookupGaps(doc *ast.CommentGroup) (miss, failure bool) {
+	miss, failure = true, true
+	for _, sentence := range sentenceEnd.Split(declarationProse(doc), -1) {
+		words := proseWords(strings.ToLower(sentence))
+		prose := strings.Join(words, " ")
+		if slices.Contains(words, "nil") && missCondition.MatchString(prose) {
+			miss = false
+		}
+		for _, word := range strings.Fields(noLookupError.ReplaceAllString(prose, " ")) {
+			if failureWords[word] {
+				failure = false
+			}
+		}
+	}
+	return miss, failure
+}
+
 // goErrorName matches Go's own spellings of an error value or type, such as ErrNotFound, SyntaxError and io.EOF.
 var goErrorName = regexp.MustCompile(`\b(Err[A-Z]\w*|[A-Z]\w*Error|(?:Unexpected)?EOF)\b`)
 

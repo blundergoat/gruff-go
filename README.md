@@ -28,7 +28,7 @@ gruff is heuristic static analysis, not a proof: it can create the artifact a re
 | Runtime | Go `1.25+` |
 | Module | `github.com/blundergoat/gruff-go` |
 | Binary | `gruff-go` |
-| Rule catalogue | 80 rules across 10 pillars; 61 enabled by default |
+| Rule catalogue | 82 rules across 10 pillars; 62 enabled by default |
 | Primary config | `.gruff-go.yaml` |
 | Analysis schema | `gruff.analysis.v3` |
 | Baseline schema | `gruff.baseline.v4` for new saves, `gruff.baseline.v3` for older input |
@@ -50,7 +50,7 @@ gruff-go parses code with the Go it was built with. To scan code that declares g
 Pin the [published version](https://github.com/blundergoat/gruff-go/tags) as a project tool.
 
 ```bash
-go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.8.0
+go get -tool github.com/blundergoat/gruff-go/cmd/gruff-go@v0.9.0
 go tool gruff-go summary .
 ```
 
@@ -216,10 +216,10 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 
 ## Rules And Pillars
 
-`gruff-go` ships 80 rules across 10 pillars. The 61 rules enabled by default include all 23 security rules. You can enable the other 19 rules in `.gruff-go.yaml`. The opt-in set covers the following checks.
+`gruff-go` ships 82 rules across 10 pillars. The 62 rules enabled by default include all 23 security rules and `test-quality.self-comparison`, which flags Testify assertions that compare a value with itself. You can enable the other 20 rules in `.gruff-go.yaml`. The opt-in set covers the following checks.
 
-- Convention-only naming and modernisation checks, parser-only dead-code candidates, PII/PHI sensitive-data detectors, and the static-analysis-redundant test candidate.
-- `test-quality.self-comparison` checks Testify equality calls where both operands refer to the same name declared with an inferred string, integer or rune literal.
+- Convention-only naming and modernisation checks, parser-only dead-code candidates, PII/PHI sensitive-data detectors, and test checks for redundant assertions and unread case fields.
+- `maintainability.exit-before-deferred-cleanup` warns when a command exits on failure before its deferred temporary file removal can run.
 - Five sensitive-data rules turned off in 0.6.0 after scoring below 50% accuracy on small samples (fewer than ten findings each).
 - `complexity.cyclomatic`, turned off in 0.6.0 after its upper-band findings measured below the accuracy floor.
 
@@ -228,13 +228,13 @@ See [`docs/configuration.md`](https://github.com/blundergoat/gruff-go/blob/main/
 | `complexity` | 3 |
 | `dead-code` | 6 |
 | `documentation` | 8 |
-| `maintainability` | 4 |
+| `maintainability` | 5 |
 | `modernisation` | 2 |
 | `naming` | 7 |
 | `security` | 23 |
 | `sensitive-data` | 15 |
 | `size` | 3 |
-| `test-quality` | 9 |
+| `test-quality` | 10 |
 
 See [`docs/rules.md`](https://github.com/blundergoat/gruff-go/blob/main/docs/rules.md) for rule IDs, severities, thresholds, and remediation guidance.
 

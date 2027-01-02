@@ -128,6 +128,130 @@ func LastOrFail() (*SyntaxError, error) { return nil, nil }
 	})
 }
 
+// TestMissingReturnDocRuleLookup checks both partial repairs and a concise description of all three outcomes.
+// Returns no value.
+func TestMissingReturnDocRuleLookup(t *testing.T) {
+	const source = `package client
+// Find returns the milestone by title. COMMENT
+func Find(title string) (*Milestone, error) {
+	rows, err := list()
+	if err != nil { return nil, err }
+	for _, row := range rows {
+		if row != nil && row.Title == title { return row, nil }
+	}
+	return nil, nil
+}`
+	const miss = "It returns nil without error if no milestone matches."
+	const failure = "It returns an error when the API request fails."
+	const prefix = `doc comment on function "Find" does not `
+	const askMiss = "say that no match returns nil without error"
+	const askFailure = "say when an error is returned"
+	for _, tc := range []struct {
+		comment string
+		want    []string
+	}{
+		{"", []string{prefix + askMiss + " or " + askFailure}},
+		{miss, []string{prefix + askFailure}},
+		{failure, []string{prefix + askMiss}},
+		{miss + " " + failure, nil},
+		{"It returns nil without error if there is no matching milestone. " + failure, nil},
+		{"Nil on a miss, error on API failure.", nil},
+		{"It returns nil, nil if the title is not found.", []string{prefix + askFailure}},
+		{"It returns nil if no milestone is found and fails on API errors.", nil},
+		{"It returns nil with a nil error on a miss.", []string{prefix + askFailure}},
+		{"It returns nil on API failure.", []string{prefix + askMiss}},
+		{"It returns nil with no error when absent, or ErrRequest on failure.", nil},
+	} {
+		t.Run(tc.comment, func(t *testing.T) {
+			got := analyseMissingReturnDoc(t, "client/find.go", strings.Replace(source, "COMMENT", tc.comment, 1))
+			assertReturnDocMessages(t, got, tc.want)
+		})
+	}
+}
+
+// TestMissingReturnDocRulePagedLookup requires the page exit and all three returns to belong to the search.
+// Returns no value.
+func TestMissingReturnDocRulePagedLookup(t *testing.T) {
+	const source = `package client
+// Find returns a milestone by title or an error if listing fails.
+func Find(title string) (*Milestone, error) {
+	opts := &Options{}
+	for {
+		rows, reply, err := fetch(func() error { return nil })
+		if err != nil { return nil, err }
+		for _, row := range rows {
+			if row != nil && row.Title != nil && *row.Title == title { return row, nil }
+		}
+		if reply == nil || reply.Next == 0 { break }
+		opts.Page = reply.Next
+	}
+	return nil, nil
+}`
+	got := analyseMissingReturnDoc(t, "client/page.go", source)
+	assertReturnDocMessages(t, got, []string{`doc comment on function "Find" does not say that no match returns nil without error`})
+	for _, change := range [][2]string{
+		{"reply.Next == 0", "cancelled"},
+		{"return row, nil", "return other, nil"},
+		{"return nil, err", "return nil, otherErr"},
+		{"range rows", "range cached"},
+		{"return nil, nil", "return nil, ErrNotFound"},
+	} {
+		got := analyseMissingReturnDoc(t, "client/page.go", strings.Replace(source, change[0], change[1], 1))
+		assertReturnDocMessages(t, got, nil)
+	}
+}
+
+// TestMissingReturnDocRuleLookupBoundaries keeps unrelated nil results and other callables out of the lookup check.
+// Returns no value.
+func TestMissingReturnDocRuleLookupBoundaries(t *testing.T) {
+	got := analyseMissingReturnDoc(t, "client/list.go", `package client
+
+// Load returns a milestone or an error on failure.
+func Load(title string) (*Milestone, error) { return find(title) }
+
+// Empty returns a milestone or an error.
+func Empty() (*Milestone, error) { return nil, nil }
+
+// Reset clears the current milestone and returns no value.
+func Reset() { clear(cache) }
+
+// Read returns a milestone or an error on failure.
+func Read(title string) (*Milestone, error) {
+	lookup := func() (*Milestone, error) {
+		rows, err := list()
+		if err != nil { return nil, err }
+		for _, row := range rows {
+			if row.Title == title { return row, nil }
+		}
+		return nil, nil
+	}
+	return lookup()
+}
+
+// Get returns a milestone or an error on failure.
+func Get(title string) (*Milestone, error) {
+	if disabled { return nil, nil }
+	rows, err := list()
+	if err != nil { return nil, err }
+	for _, row := range rows {
+		if row.Title == title { return row, nil }
+	}
+	return nil, nil
+}
+
+// First returns the first active milestone or an error on failure.
+func First(title string) (*Milestone, error) {
+	rows, err := list()
+	if err != nil { return nil, err }
+	for _, row := range rows {
+		if row.Active == true { return row, nil }
+	}
+	return nil, nil
+}
+`)
+	assertReturnDocMessages(t, got, nil)
+}
+
 // TestMissingReturnDocRuleReadsProducingSummaries confirms a summary whose verb hands the value back describes it.
 // Returns no value.
 func TestMissingReturnDocRuleReadsProducingSummaries(t *testing.T) {
